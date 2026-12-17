@@ -135,7 +135,7 @@ export class Crew {
       };
     });
     mergeRig(this.group);   // all four drawn in one mesh and one outline, each arm and leg still swinging (merge.js)
-    this.feet = new Float32Array(4 * 48); this.nFeet = 0;   // x, z, r, machine index
+    this.feet = new Float32Array(4 * 64); this.nFeet = 0;   // x, z, r, machine index
     this.vel = new Map();                                     // machine -> { x, z, vx, vz }
     this.velT = 0;
     this.lively = 0;
@@ -175,8 +175,8 @@ export class Crew {
       const m = this.fleet[mi];
       const p = m.root.position, h = m.heading || 0, s = Math.sin(h), c = Math.cos(h);
       if (m.root.userData.busy && m.state !== 'asleep' && m.state !== 'sleeping' && !m.parked) busy = true;   // not a sleeping machine settling
-      if (m.discs) for (const [zb, rb] of m.discs) { if (n < 48) { f[n * 4] = p.x + s * zb; f[n * 4 + 1] = p.z + c * zb; f[n * 4 + 2] = rb; f[n * 4 + 3] = mi; n++; } }
-      else if (n < 48) { f[n * 4] = p.x; f[n * 4 + 1] = p.z; f[n * 4 + 2] = m.radius ?? 1.9; f[n * 4 + 3] = mi; n++; }
+      if (m.discs) for (const [zb, rb] of m.discs) { if (n < 64) { f[n * 4] = p.x + s * zb; f[n * 4 + 1] = p.z + c * zb; f[n * 4 + 2] = rb; f[n * 4 + 3] = mi; n++; } }
+      else if (n < 64) { f[n * 4] = p.x; f[n * 4 + 1] = p.z; f[n * 4 + 2] = m.radius ?? 1.9; f[n * 4 + 3] = mi; n++; }
       if (upd) {
         let v = this.vel.get(m);
         if (!v) { v = { x: p.x, z: p.z, vx: 0, vz: 0 }; this.vel.set(m, v); }

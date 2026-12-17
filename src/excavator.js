@@ -27,7 +27,7 @@ import { feet, frameNo, settle, settled, takenBy, overlapAt, blocked, traffic, b
 const YELLOW = 0xf2b705, YELLOW_DK = 0xd99a00, DARK = 0x3a3e45, BLACK = 0x1f2124, STEEL = 0xd7dce3, RED = 0xc8452f;
 // count what goes into the bucket by kind of ground (call before adding vol to o.load); the load is whatever most of it is
 function loadKind(o, k, vol) {
-  const t = o.loadK || (o.loadK = new Float32Array(4));
+  const t = o.loadK || (o.loadK = new Float32Array(GROUND.length));
   if (!(o.load > 1e-6)) { t.fill(0); o.loadMat = k; }
   t[k] += vol;
   if (t[k] > t[o.loadMat | 0]) o.loadMat = k;
@@ -1170,6 +1170,7 @@ export class Excavator {
       else if (!gw.asked) passGiveWay(gw.from, this);   // nowhere to pull over to: the other one does
       else { const b = backOff(this, gw.dir); if (b) goal.detour = { x: b[0], z: b[1], t: 0 }; }
     }
+    if (goal.hold === true) return { moving: 0, arrived: false };   // held by the winch cable (winch.js sets a plain true; hookOff lets go)
     if (goal.hold) {
       const H = goal.hold;
       H.t += dt;

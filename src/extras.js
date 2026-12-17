@@ -276,7 +276,7 @@ export class Extras {
     this.group = new THREE.Group();
     this.group.name = 'extras';
     this.toys = []; this.castles = []; this.mud = new Map();
-    this.feet = new Float32Array(3 * 40); this.nFeet = 0;
+    this.feet = new Float32Array(3 * 64); this.nFeet = 0;
     this.rain = { level: 0, left: 0, next: rnd(150, 300), drops: null, sound: 0, ripT: 0, band: 0 };
     this.play = 0;   // seconds of play (only counts while the day runs)
     this.gull = null; this.crabs = []; this.worker = null;
@@ -319,8 +319,8 @@ export class Extras {
     const f = this.feet;
     for (const m of this.fleet) {
       const p = m.root.position, h = m.heading || 0, s = Math.sin(h), c = Math.cos(h);
-      if (m.discs) for (const [zb, rb] of m.discs) { if (n < 40) { f[n * 3] = p.x + s * zb; f[n * 3 + 1] = p.z + c * zb; f[n * 3 + 2] = rb; n++; } }
-      else if (n < 40) { f[n * 3] = p.x; f[n * 3 + 1] = p.z; f[n * 3 + 2] = m.radius ?? 1.9; n++; }
+      if (m.discs) for (const [zb, rb] of m.discs) { if (n < 64) { f[n * 3] = p.x + s * zb; f[n * 3 + 1] = p.z + c * zb; f[n * 3 + 2] = rb; n++; } }
+      else if (n < 64) { f[n * 3] = p.x; f[n * 3 + 1] = p.z; f[n * 3 + 2] = m.radius ?? 1.9; n++; }
     }
     this.nFeet = n;
   }

@@ -77,7 +77,7 @@ export function loadLook(k) {
 }
 // count what goes into a load by kind (call before adding vol to o.load); the load is whatever most of it is
 export function loadKind(o, k, vol) {
-  const t = o.loadK || (o.loadK = new Float32Array(4));
+  const t = o.loadK || (o.loadK = new Float32Array(GROUND.length));
   if (!(o.load > 1e-6)) { t.fill(0); o.loadMat = k; }
   t[k] += vol;
   if (t[k] > t[o.loadMat | 0]) o.loadMat = k;
