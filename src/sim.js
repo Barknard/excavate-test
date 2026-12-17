@@ -166,6 +166,7 @@ export function gritAt(gi, gj) {
 }
 
 export function restingTanG(g, m, w) {
+  if (m > G_MMAX[g]) m = G_MMAX[g];   // clamp: past the kind's limit the line ran on to a negative slope
   let t = m < G_MP[g] ? G_TD[g] + (G_TK[g] - G_TD[g]) * m * G_IMP[g] : G_TK[g] + (G_TS[g] - G_TK[g]) * (m - G_MP[g]) * G_IMQ[g];
   if (w > 0.03) { const f = 1 - (w - 0.03) / 0.06; t = f > 0 ? G_TL[g] + (t - G_TL[g]) * f : G_TL[g]; }
   return t;
@@ -896,7 +897,7 @@ export class Sand {
         const k = j * n + i;
         const a = vol * shape(i, j, d) / wsum;   // a lumpy cone, the shape stuff takes as it pours down
         const h0 = this.h[k];
-        const d0 = h0 < M_MIX ? h0 : M_MIX; this.m[k] = (this.m[k] * d0 + moist * a) / Math.max(1e-6, d0 + a);
+        const d0 = h0 < M_MIX ? h0 : M_MIX; { const mv = (this.m[k] * d0 + moist * a) / Math.max(1e-6, d0 + a), mxk = G_MMAX[this.mat[k]]; this.m[k] = mv > mxk ? mxk : mv; }
         this.h[k] = h0 + a;
         this.cover(k, g >= 0 ? g : this.mat[k], a);
         // dumped or poured stuff lies loose: 0.03 of it buries packed ground under loose. Sticky kinds land partly
@@ -1385,7 +1386,7 @@ export class Sand {
           let maxEx = 0, sumEx = 0, qMax = 0, farE = 0;
           // the sliding cell's kind of ground sets the resting angle (the same curve as restingTanG, inlined)
           // and how packed it is: loose heaps stand at their angle of repose, packed ground holds steeper faces
-          const g = mat[k], fp = pack[k] * (1 / 255), tL = G_TL[g], mP = G_MP[g], iP = G_IMP[g], iQ = G_IMQ[g];
+          const g = mat[k], fp = pack[k] * (1 / 255), tL = G_TL[g], mMx = G_MMAX[g], mP = G_MP[g], iP = G_IMP[g], iQ = G_IMQ[g];
           // with a little unevenness (real grains never all agree): it rounds what would be an eight-sided cone on this
           // grid and roughens the flanks. Fixed per cell (a hash, not a dice roll each frame), so a heap that has come to
           // rest stays at rest instead of creeping.
@@ -1420,7 +1421,7 @@ export class Sand {
               if (m2 < mn) mn = m2; else if (m2 > mx) mx = m2;
               if (w[k2] > 0.03) wa = true;
             }
-            const a = (mk + mn) * 0.5, b = (mk + mx) * 0.5;
+            let a = (mk + mn) * 0.5, b = (mk + mx) * 0.5; if (a > mMx) a = mMx; if (b > mMx) b = mMx;
             const fa = a < mP ? tD + (tK - tD) * a * iP : tK + (tS - tK) * (a - mP) * iQ;
             const fb = b < mP ? tD + (tK - tD) * b * iP : tK + (tS - tK) * (b - mP) * iQ;
             let tMin = fa < fb ? fa : fb;
@@ -1436,7 +1437,8 @@ export class Sand {
             ex[q] = 0;
             if (farE > 0 || i2 < 0 || j2 < 0 || i2 >= n || j2 >= n) continue;
             const k2 = j2 * n + i2;
-            const mm = (m[k] + m[k2]) * 0.5, ww = w[k] > w[k2] ? w[k] : w[k2];
+            let mm = (m[k] + m[k2]) * 0.5; if (mm > mMx) mm = mMx;   // never read wetter than the kind's own limit (it extrapolated to a negative slope on clay)
+            const ww = w[k] > w[k2] ? w[k] : w[k2];
             let tanA = mm < mP ? tD + (tK - tD) * mm * iP : tK + (tS - tK) * (mm - mP) * iQ;
             if (ww > 0.03) { const f = 1 - (ww - 0.03) / 0.06; tanA = f > 0 ? tL + (tanA - tL) * f : tL; }
             const e = hk - h[k2] - tanA * ND[q] - hcL;
