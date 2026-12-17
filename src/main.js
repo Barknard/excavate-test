@@ -1,0 +1,699 @@
+// Excavate: wires the sand, the machines, the hand tools, the light and the touch handling together.
+import * as THREE from 'three';
+import { Sand, BED } from './sim.js';
+import { Terrain } from './terrain.js';
+import { Excavator } from './excavator.js';
+import { Particles } from './particles.js';
+import { Audio } from './audio.js';
+import { Ambience } from './ambience.js';
+import { Scenery } from './scenery.js';
+import { createFleet } from './vehicles.js';
+import './feller.js';   // the feller buncher joins the preserve's machines (it lives in a file of its own)
+import { Toolbar } from './toolbar.js';
+import { Daylight } from './daylight.js';
+import { Input, SIZES, TOOLS } from './input.js';
+import { Store, ParentPanel } from './parent.js';
+import { Marker } from './marker.js';
+import { StopSign } from './stopsign.js';
+import { JobRing } from './jobring.js';
+import { Goodnight } from './goodnight.js';
+import { TurnMe } from './rotate.js';
+import { FullScreen } from './fullscreen.js';
+import { HomeTaps } from './homescreen.js';
+import { Extras } from './extras.js';
+import { TowerCrane } from './crane.js';
+import { Builder } from './build.js';
+import { Crew } from './crew.js';
+import { Radio } from './radio.js';
+import { Foreman } from './foreman.js';
+import { Teams } from './teamup.js';   // teams: a ring in the team's colour under each machine, and its unload flag
+import { track as trackRegions } from './region.js';
+import { PRESERVE, PRESERVE_SPAN, Preserve } from './preserve.js';   // the Nature Preserve (hidden address ?preserve=1)
+import { Weather } from './weather.js';   // weather hook: clouds, showers that make puddles, sunny spells that dry them
+import { playlog } from './playlog.js';   // row 64: frame times, draw calls, stuck machines and errors, saved from the parent panel
+
+// The site is huge: 64 x 64 units of sand. At the starting zoom you have to zoom out about four times
+// before the edges come into view.
+const N = 512, SIZE = 64, DEPTH = 0.9 + BED, SEED = 7;
+const H = SIZE / 2;
+const HOME = { x: -4, z: -4, heading: Math.random() * Math.PI * 2 };   // near the middle, facing a random way
+const CLOSE_SPAN = 16;     // world units across the shorter side of the screen in close-up view (zoom changes it)
+const MIN_SPAN = 6, MAX_SPAN = PRESERVE ? PRESERVE_SPAN : SIZE * 1.5;
+const LAYOUT = 5;          // bump when the world changes size, so old saved zoom and sand are left behind
+const AZ = Math.PI / 4;
+
+const store = new Store();
+if (store.data.layout !== LAYOUT) { store.data.layout = LAYOUT; store.data.sand = null; store.data.span = CLOSE_SPAN; store.data.brush = 'L'; store.save(); }
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+// sharpness: at most 2x, and no more than about 4.2 million pixels drawn (a big iPad Pro stays smooth)
+const PIXEL_BUDGET = 4.2e6;
+const dprCap = () => Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(PIXEL_BUDGET / (window.innerWidth * window.innerHeight))));
+let dpr = dprCap(), dprDrop = 0;   // dprDrop: how far a slow device has stepped the sharpness down
+renderer.setPixelRatio(dpr);
+
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 260);
+
+const sand = new Sand(N, SIZE);
+trackRegions(sand);   // painted areas lie over the sand where it is (the preserve's window moves)
+// every visit starts with a fresh sandbox (Eddie, Dec 14): nothing of the last game's sand is kept, only the grown-up settings
+if (store.data.sand || store.data.extras) { store.data.sand = null; store.data.extras = null; store.save(); }
+const savedSand = false;
+if (!savedSand) sand.fill(DEPTH, SEED);
+const audio = new Audio();
+audio.setVolume(store.data.volume);
+const particles = new Particles(sand);
+particles.audio = audio;   // row 69: worked-ground looks also make their touch sound (the preserve sets it again in fell.js)
+// the preserve lays its big map under the sand and slides the sand over it as a window; its terrain draws both
+// river rework: no seed passed, so the preserve picks a new random world each visit (?seed=123 brings one back)
+const preserve = PRESERVE ? new Preserve({ sand }) : null;
+const terrain = preserve ? preserve.terrain : new Terrain(sand);
+const scenery = new Scenery(SIZE);
+const excavator = new Excavator({ sand, audio, particles, terrain, home: { ...HOME } });
+const fleet = [excavator];
+excavator.fleet = fleet;
+// the tower crane stands in the middle of the sandbox (second in the tray); placed first so the others park clear of it.
+// It sits a little to screen right of the excavator's home, so its mast never hides the excavator from the camera.
+const crane = new TowerCrane({ sand, audio, particles, fleet, dotTexture: particles.dotTexture, home: { x: 3, z: -3 } });
+fleet.push(crane);
+createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME });
+particles.grains.setFleet(fleet);   // row 67: flung grains bounce off machine bodies from the first dig, not only after the first pour
+if (preserve) preserve.setupFleet(fleet);   // the preserve parks them all in rows in its yard
+for (const m of fleet) m.startHome = { ...m.home };
+const marker = new Marker(sand);
+fleet.onTeam = (a, b) => { marker.link(a, b); wakeRender(); };
+const teams = new Teams({ sand, fleet }); scene.add(teams.group);   // teams (teamup.js)   // a soft dotted line when one machine calls another to help
+const daylight = new Daylight(scene, SIZE);
+daylight.sessionLength = store.data.minutes * 60;
+// toys in the sand, castles, a seagull, crabs, a worker, mud and the odd shower
+const extras = new Extras({ sand, fleet, particles, audio, daylight, view: viewInfo, asleep: () => input.asleep });
+extras.load(savedSand ? store.data.extras : null);
+crane.props = extras;   // the rocks, sticks and toys it can hook on to
+if (preserve) preserve.addDestruction({ scene, extras, particles, audio });   // the preserve: trees tip into logs, rocks crack (fell.js)
+// quick build: a picked scene (lake, road, hill, ...) is laid out in front of the camera and the fleet builds it (build.js)
+const builder = new Builder({ sand, extras, fleet, audio, depth: DEPTH, camera, canvas });
+scene.add(builder.group);
+// the site crew strolling about, and the machines' walkie-talkie chatter (team.js and the radio's own watch call it)
+const sitePlaying = () => daylight.running && !daylight.over && !daylight.paused && !input.asleep;
+const crew = new Crew({ sand, fleet, extras, view: viewInfo, playing: sitePlaying });
+const radio = new Radio({ audio, camera, canvas, fleet, crew, playing: () => sitePlaying() && !panel.isOpen });
+const ambience = new Ambience({ audio, sand, daylight, focus: () => cam.target, zoom: () => cam.span,
+  world: preserve ? preserve.store.world : null, base: preserve ? preserve.yard.y : BED });   // wind, water, sea, birds
+fleet.radio = radio;
+// the site boss: orders the work in phases, runs the trucks' line at the digger, keeps the swing zone clear (foreman.js)
+const foreman = new Foreman({ sand, fleet });
+fleet.foreman = foreman;
+scene.add(crew.group);
+// weather hook: the slow cycle of clear, cloudy, a shower and a sunny spell (weather.js); it drives extras' shower.
+// zoom: how far out the camera is (clouds only show far out); drawing: whether the picture was drawn last frame.
+const weather = new Weather({ scene, sand, extras, daylight, terrain, preserve, playing: sitePlaying,
+  zoom: () => (cam.view === 'whole' ? 1e3 : cam.span), drawing: () => quiet <= 30 });
+
+scene.add(terrain.mesh, terrain.water, scenery.group, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group);
+for (const m of fleet) { scene.add(m.root); m.root.userData.machine = true; }
+// The scene's matrices are brought up to date by hand just before drawing (see drawScene), so a sleeping machine's
+// hundreds of parts are not recomputed every frame while another machine works.
+scene.matrixWorldAutoUpdate = false;
+function drawScene() {
+  for (const c of scene.children) {
+    const u = c.userData;
+    if (u.machine) {
+      const p = c.position, r = c.rotation;
+      const sig = p.x + p.y * 3.1 + p.z * 7.3 + r.x * 11.7 + r.y * 13.9 + r.z * 17.3;
+      if (!u.busy && u.sig === sig && u.drawn > 1) continue;
+      u.sig = sig; u.drawn = u.busy ? 0 : (u.drawn || 0) + 1;
+    }
+    c.updateMatrixWorld();
+  }
+  renderer.render(scene, camera);
+}
+scene.fog = new THREE.Fog(0xcfe3ea, 90, 150); // a soft haze far away, so the edges of the world melt into the sky
+terrain.contour.value = store.data.contours === false ? 0 : 1;
+
+// a ring under the mouse that shows how wide the brush is (mouse only; fingers cover it anyway)
+const RING_N = 64;
+const ringGeo = new THREE.BufferGeometry();
+ringGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RING_N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+const ring = new THREE.LineLoop(ringGeo, new THREE.LineBasicMaterial({ color: 0x2a2118, transparent: true, opacity: 0.55, depthTest: false }));
+ring.renderOrder = 5; ring.frustumCulled = false; ring.visible = false;
+scene.add(ring);
+let ringKey = '';
+function updateRing() {
+  const h = input.hover, hint = input.workHint;   // hint: a machine that only works some ground, can it here (input.js)
+  if (!h || panel.isOpen || !(input.tool || hint !== null)) { const was = ring.visible; ring.visible = false; return was; }
+  const r = input.tool ? input.brushR : input.paintR();
+  const key = h.x.toFixed(3) + h.z.toFixed(3) + r + sand.frame + hint;
+  ring.material.color.setHex(input.tool ? 0x2a2118 : hint ? 0x2f9e44 : 0xd8402f);   // green: it can work here, red: it can't
+  if (key === ringKey && ring.visible) return false;
+  ringKey = key;
+  const a = ringGeo.attributes.position.array;
+  for (let k = 0; k < RING_N; k++) {
+    const t = k / RING_N * Math.PI * 2, x = h.x + Math.cos(t) * r, z = h.z + Math.sin(t) * r;
+    a[k * 3] = x; a[k * 3 + 1] = (sand.inside(x, z) || sand.far ? sand.heightAt(x, z) : 0) + 0.02; a[k * 3 + 2] = z;
+  }
+  ringGeo.attributes.position.needsUpdate = true;
+  ring.visible = true;
+  return true;
+}
+
+// ---------------- selection box ----------------
+// Thick corner brackets around the selected machine, in its own frame. Row 51 (Eddie: "fix the selection box so i
+// don't see the far corners through the vehicles"): the brackets are depth-tested like any solid thing, drawn after
+// everything solid (transparent, high render order), so a corner behind the machine's body, its bed or anything else
+// is hidden and only the corners in view show. They write no depth, so the dark rim and the light core never hide each
+// other; a small depth pull (polygonOffset) keeps the bottom corners from sinking into the sand they stand on.
+const selBox = new THREE.Group();
+selBox.matrixAutoUpdate = false; selBox.visible = false; selBox.renderOrder = 20;
+const selMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: true, depthWrite: false, fog: false,
+  polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+const selMats = [selMat(0x2a2118), selMat(0xfff3c4)];
+let selFor = null, selT = 0;
+const selLocal = new THREE.Matrix4(), selQ = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
+function bracketGeometry(hx, hy, hz, t) {
+  // 8 corners, each with three arms running along the box edges
+  const pos = [];
+  const bar = (x0, y0, z0, x1, y1, z1) => {
+    const a = [Math.min(x0, x1) - t, Math.min(y0, y1) - t, Math.min(z0, z1) - t], b = [Math.max(x0, x1) + t, Math.max(y0, y1) + t, Math.max(z0, z1) + t];
+    const v = (i) => [i & 1 ? b[0] : a[0], i & 2 ? b[1] : a[1], i & 4 ? b[2] : a[2]];
+    for (const f of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) {
+      const [p, q, r, s] = f.map(v);
+      pos.push(...p, ...q, ...r, ...p, ...r, ...s);
+    }
+  };
+  const L = Math.min(hx, hz) * 0.55, Ly = hy * 0.3;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const top of [0, 1]) {
+    const x = sx * hx, z = sz * hz, y = top ? hy : 0.1, dy = top ? -Ly : Ly;   // the bottom ones sit on the ground, not in it
+    bar(x, y, z, x - sx * L, y, z);
+    bar(x, y, z, x, y, z - sz * L);
+    bar(x, y, z, x, y + dy, z);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return g;
+}
+function buildSelBox(m) {
+  for (const c of [...selBox.children]) { c.geometry.dispose(); selBox.remove(c); }
+  selFor = m; selT = 0;
+  if (!m) { selBox.visible = false; return; }
+  const hs = m.halfSize || { x: 1.3, y: 2.2, z: 2.2 }, pad = 0.22;
+  const outer = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, 0.09), selMats[0]);
+  const inner = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, 0.045), selMats[1]);
+  outer.renderOrder = 20; inner.renderOrder = 21;
+  for (const o of [outer, inner]) { o.frustumCulled = false; selBox.add(o); }
+  selBox.visible = true;
+}
+const stopSign = new StopSign({ camera, canvas, onDone() { audio.tock(); select(null); }, onStop(m) {
+  builder.release(m, false);   // a machine building a scene stops building it (the build goes on without it)
+  m.stopNow();
+  if (input.machine === m) marker.cancel();
+  audio.tock();
+  wakeRender();
+} });
+const _top = new THREE.Vector3();
+function updateSelBox(dt) {
+  if (!selFor) { stopSign.update(null); jobRing.update(null); return false; }
+  const m = selFor, o = m.boxOffset || { x: 0, y: 0, z: 0 };
+  m.root.updateMatrixWorld();
+  m.root.matrixWorld.decompose(_p, selQ, _s);
+  selLocal.compose(_p, selQ, ONE);
+  selBox.matrix.copy(selLocal).multiply(_t.makeTranslation(o.x, o.y, o.z));
+  selBox.matrixWorldNeedsUpdate = true;
+  selBox.visible = !input.asleep;
+  // the stop sign sits just above the top of the box
+  const hs = m.halfSize || { x: 1.3, y: 2.2, z: 2.2 };
+  _top.set(o.x, hs.y + 0.5, o.z).applyMatrix4(selLocal);
+  stopSign.update(m, _top, !input.asleep && !panel.isOpen && m.isAwake(), !input.asleep && !panel.isOpen);   // (row 93) the X shows while waking too
+  // the job ring (jobring.js) round the box, beside the stop sign; not in the whole-site view, where it would crowd
+  jobRing.update(m, selBox.matrix, { x: hs.x + 0.22, y: hs.y + 0.22, z: hs.z + 0.22 }, !input.asleep && !panel.isOpen && cam.view !== 'whole');
+  // a gentle glow for a moment after picking, then steady (no flashing)
+  selT += dt;
+  const pulse = selT < 2.4 ? 0.5 + 0.5 * Math.cos(selT * Math.PI * 1.25) : 1;
+  selMats[1].opacity = 0.75 + 0.25 * pulse; selMats[0].opacity = 0.5 + 0.2 * pulse;
+  return selT < 2.6;   // after that it only moves when its machine does, and the machine keeps the picture drawing
+}
+const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _t = new THREE.Matrix4();
+scene.add(selBox);
+
+// ---------------- camera ----------------
+const cam = {
+  target: new THREE.Vector3(HOME.x + 3, BED + 0.5, HOME.z + 3),
+  vel: new THREE.Vector3(),
+  ppu: 50,           // CSS pixels per world unit
+  view: store.data.view === 'whole' ? 'whole' : 'close',
+  span: THREE.MathUtils.clamp(+store.data.span || CLOSE_SPAN, MIN_SPAN, MAX_SPAN),
+  elev: 0.7,
+  follow: null,      // the machine the camera keeps in view, until someone looks around by hand
+};
+
+function layoutCamera() {
+  const w = window.innerWidth, h = window.innerHeight;
+  // a new screen size (rotating, resizing a window) gets its own pixel budget
+  const want = Math.max(1, dprCap() - dprDrop);
+  if (Math.abs(want - dpr) > 1e-3) { dpr = want; renderer.setPixelRatio(dpr); }
+  renderer.setSize(w, h, false);
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  const aspect = w / h;
+  if (cam.view === 'whole') {
+    cam.elev = THREE.MathUtils.clamp(Math.asin(Math.min(1, 1 / aspect)), THREE.MathUtils.degToRad(30), THREE.MathUtils.degToRad(55));
+    const across = preserve ? preserve.across : SIZE * Math.SQRT2 + 1.2;   // diamond width on screen (the preserve: its whole map)
+    const tall = across * Math.sin(cam.elev) + 2.2 * Math.cos(cam.elev) + 1.0;
+    cam.ppu = Math.min(w / across, h / tall);
+  } else {
+    cam.elev = THREE.MathUtils.degToRad(40);
+    // on a phone the same zoom shows a little less of the site, so the machines stay big enough for small fingers
+    const near = THREE.MathUtils.clamp(Math.min(w, h) / 700, 0.62, 1);
+    cam.ppu = Math.min(w, h) / (cam.span * near);
+  }
+  const hw = w / 2 / cam.ppu, hh = h / 2 / cam.ppu;
+  camera.left = -hw; camera.right = hw; camera.top = hh; camera.bottom = -hh;
+  camera.updateProjectionMatrix();
+  particles.uniforms.uScale.value = cam.ppu * renderer.getPixelRatio();
+  particles.waterfx.uniforms.uScale.value = cam.ppu * renderer.getPixelRatio();
+  const sc = daylight.sun.shadow.camera;
+  const r = cam.view === 'whole' ? (preserve ? preserve.across * 0.55 : H * 1.5 + 3) : Math.max(hw, hh) * 1.25 + 3;
+  sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.far = Math.max(sc.far, 160); sc.updateProjectionMatrix();
+  // haze only far beyond what is on screen, so the far edges melt away
+  const reach = Math.max(hw, hh / Math.sin(cam.elev));
+  scene.fog.near = cam.view === 'whole' ? 1e4 : 60 + reach * 0.9;
+  scene.fog.far = cam.view === 'whole' ? 2e4 : scene.fog.near + 30 + reach;
+  clampTarget(cam.target);
+  placeCamera();
+  wakeRender();
+}
+
+function placeCamera() {
+  const t = cam.view === 'whole' ? (preserve ? preserve.middle : new THREE.Vector3(0, BED + 0.5, 0)) : cam.target;
+  const D = 80;
+  camera.position.set(t.x + Math.sin(AZ) * Math.cos(cam.elev) * D, t.y + Math.sin(cam.elev) * D, t.z + Math.cos(AZ) * Math.cos(cam.elev) * D);
+  camera.lookAt(t);
+  camera.updateMatrixWorld();
+  snapToPixels();
+  snapShadowFocus(t.x, t.z);
+}
+
+// Row 15 (Eddie: "when i right click drag camera, the game has this weird artifacting"). Dragging or following moves
+// the camera by fractions of a screen pixel (any pixel ratio that is not a whole number, as a desktop's 125% or 150%
+// or the pixel budget gives, and every frame of the follow spring). The ground's fine grain (terrain.js: a speckle much
+// smaller than a pixel when zoomed out) is sampled afresh at each new fraction, so it sparkled and crawled like TV
+// static while the view moved. The drawn camera now sits on whole drawing-buffer pixels: the ground slides by whole
+// pixels and its grain stays put. It is less than a pixel from where the camera wants to be, so nothing else changes.
+const _ax = new THREE.Vector3(), _ay = new THREE.Vector3();
+function snapToPixels() {
+  const bw = canvas.width, bh = canvas.height;
+  if (!(bw > 0 && bh > 0)) return;
+  const pw = (camera.right - camera.left) / bw, ph = (camera.top - camera.bottom) / bh;
+  _ax.setFromMatrixColumn(camera.matrixWorld, 0); _ay.setFromMatrixColumn(camera.matrixWorld, 1);
+  const a = camera.position.dot(_ax), b = camera.position.dot(_ay);
+  camera.position.addScaledVector(_ax, Math.round(a / pw) * pw - a).addScaledVector(_ay, Math.round(b / ph) * ph - b);
+  camera.updateMatrixWorld();
+}
+// The same for the sun's shadow map, which follows the view: its middle moves in whole shadow-map texels, so the
+// shadows' edges do not swim while the view is dragged. The middle stays on the ground and moves less than a texel.
+const _L = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+function snapShadowFocus(x, z) {
+  const sun = daylight.sun, sc = sun.shadow.camera;
+  _L.subVectors(sun.position, sun.target.position);
+  const texel = (sc.right - sc.left) / (sun.shadow.mapSize.x || 2048);
+  if (_L.lengthSq() < 1e-6 || !(texel > 0)) { daylight.setFocus(x, z); return; }
+  _L.normalize();
+  _ax.crossVectors(_UP, _L).normalize();   // the shadow map's right (level), as the light's camera looks at its target
+  _ay.crossVectors(_L, _ax);               // and its up
+  const a = x * _ax.x + z * _ax.z, b = x * _ay.x + z * _ay.z;
+  const da = Math.round(a / texel) * texel - a, db = Math.round(b / texel) * texel - b;
+  // a step (gx, 0, gz) on the ground that moves the middle by da along the map's right and db along its up
+  const det = _ax.x * _ay.z - _ax.z * _ay.x;
+  if (Math.abs(det) < 0.05) { daylight.setFocus(x, z); return; }
+  daylight.setFocus(x + (da * _ay.z - db * _ax.z) / det, z + (db * _ax.x - da * _ay.x) / det);
+}
+
+// keep the middle of the screen over the sand, with a little grass showing at most
+function clampTarget(v) {
+  if (preserve) { preserve.clampTarget(v); return; }   // the preserve: over its map
+  const lim = H - 2;
+  v.x = THREE.MathUtils.clamp(v.x, -lim, lim); v.z = THREE.MathUtils.clamp(v.z, -lim, lim);
+}
+
+// the point the camera wants to keep in view: the followed machine, nudged toward where it is going
+const focus = new THREE.Vector3();
+function cameraFocus() {
+  const m = cam.follow;
+  if (!m) return null;
+  const p = m.root.position;
+  focus.set(p.x, 0.5, p.z);
+  if (m.focusAt) {
+    // the crane stands still: keep its hook in view, between the tower and where the hook is
+    const h = m.focusAt();
+    focus.x += (h.x - p.x) * 0.6; focus.z += (h.z - p.z) * 0.6;
+    return focus;
+  }
+  const goal = m.aim || m.target || (m.drive && (m.state === 'driving' || m.state === 'parking') ? m.drive : null);
+  if (goal) { focus.x += (goal.x - p.x) * 0.45; focus.z += (goal.z - p.z) * 0.45; }
+  return focus;
+}
+
+const right = new THREE.Vector3(1, 0, -1).normalize();   // screen right, on the ground
+const down = new THREE.Vector3(1, 0, 1).normalize();     // screen down, on the ground
+// the patch of sand on screen (for where the gull lands, crabs come up and the rain falls)
+function viewInfo() {
+  if (cam.view === 'whole') return { x: 0, z: 0, r: SIZE / 2 };
+  const hw = (camera.right - camera.left) / 2, hh = (camera.top - camera.bottom) / 2 / Math.sin(cam.elev);
+  return { x: cam.target.x, z: cam.target.z, r: Math.min(hw, hh) };
+}
+// where a quick-build scene grows: the middle of the sand above the tray, as big as the screen shows at the close zoom
+function buildArea() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const ppu = Math.min(w, h) / (CLOSE_SPAN * THREE.MathUtils.clamp(Math.min(w, h) / 700, 0.62, 1)), sin = Math.sin(THREE.MathUtils.degToRad(40));
+  const tb = !toolbar.tucked && toolbar.el.getBoundingClientRect ? toolbar.el.getBoundingClientRect() : null;
+  const hidden = tb && tb.top > h * 0.4 ? h - tb.top : 0;   // the tray covers the bottom of the screen
+  const c = cam.view === 'whole' ? new THREE.Vector3() : cam.target.clone().addScaledVector(down, -hidden / 2 / cam.ppu / Math.sin(cam.elev));
+  return { x: c.x, z: c.z, ra: w / 2 / ppu, rb: (h - hidden) / 2 / ppu / sin };
+}
+function panBy(dxPx, dyPx) {
+  if (cam.view === 'whole') return;
+  cam.follow = null; cam.vel.set(0, 0, 0);
+  cam.target.addScaledVector(right, -dxPx / cam.ppu).addScaledVector(down, -dyPx / cam.ppu / Math.sin(cam.elev));
+  clampTarget(cam.target);
+  placeCamera();
+  wakeRender();
+}
+
+function updateCamera(dt) {
+  if (cam.view === 'whole') return false;
+  const f = cameraFocus();
+  if (!f) { if (cam.vel.lengthSq() < 1e-6) return false; cam.vel.multiplyScalar(Math.max(0, 1 - dt * 6)); cam.target.addScaledVector(cam.vel, dt); placeCamera(); return true; }
+  const d = f.clone().sub(cam.target); d.y = 0;
+  // screen-space offset in world units, with a calm dead zone in the middle of the screen
+  const sx = d.dot(right), sy = d.dot(down) * Math.sin(cam.elev);
+  const hx = (camera.right - camera.left) / 2, hy = (camera.top - camera.bottom) / 2;
+  const zx = hx * 0.28, zy = hy * 0.24;
+  const ex = Math.sign(sx) * Math.max(0, Math.abs(sx) - zx);
+  const ey = Math.sign(sy) * Math.max(0, Math.abs(sy) - zy) / Math.sin(cam.elev);
+  const want = cam.target.clone().addScaledVector(right, ex).addScaledVector(down, ey);
+  clampTarget(want);
+  // slow, smooth follow (a critically damped spring): no snapping, nothing to make anyone dizzy.
+  // A long trip (picking a far-away machine) is allowed to go a bit quicker.
+  const k = 1.6, dist = want.distanceTo(cam.target);
+  const acc = want.clone().sub(cam.target).multiplyScalar(k * k).addScaledVector(cam.vel, -2 * k);
+  cam.vel.addScaledVector(acc, dt);
+  const cap = THREE.MathUtils.clamp(dist * 0.9, 3, 16);
+  const sp = cam.vel.length();
+  if (sp > cap) cam.vel.multiplyScalar(cap / sp);
+  cam.target.addScaledVector(cam.vel, dt);
+  placeCamera();
+  return sp > 0.01 || dist > 0.02;
+}
+
+// ---------------- what the finger does: a hand tool or a machine ----------------
+function select(s) {
+  // (row 93) null puts down the picked machine or tool: nothing picked, the machine's running orders carry on
+  if (s === null) {
+    if (input.sel === null) return;
+    input.setSelection(null);
+    for (const m of fleet) m.selected = false;
+    buildSelBox(null);   // the camera stays with it (cam.follow) until someone looks around by hand: no jump
+    stopSign.update(null); jobRing.update(null);   // hide the sign, X and ring now, not on the next drawn frame
+    toolbar.show(null, input.brushR);
+    wakeRender();
+    return;
+  }
+  if (typeof s !== 'string' && !fleet.includes(s)) return;
+  input.setSelection(s);
+  for (const m of fleet) m.selected = m === s;
+  if (typeof s === 'string') { buildSelBox(null); store.data.tool = s; }
+  else {
+    buildSelBox(s);
+    if (!s.isAwake() && !input.asleep) s.tapOnMachine();
+    cam.follow = s;
+    extras.onSelect(s);
+  }
+  toolbar.show(s, input.brushR);
+  if (typeof s !== 'string') updateSelBox(0);   // (rows 92, 93) the box, stop sign and X show at once, not on the next drawn frame
+  wakeRender();
+}
+function commanded(m) { builder.release(m, true); cam.follow = m; wakeRender(); }   // the child's order wins over building a scene
+
+// ---------------- session and saving ----------------
+let started = false, dirtySave = false, saveClock = 0;
+let waterClock = 0;   // the water ripples' own clock: it runs only while the picture is drawn, so ripples never jump when a drag wakes it
+function saveNow() {
+  store.save();   // settings only; the sand starts fresh on every visit
+  dirtySave = false;
+}
+
+function endOfDay() {
+  // the digger settles down right where it is and goes to sleep; taps only get a soft hush now
+  // every machine settles down right where it is and goes to sleep; taps only get a soft hush now
+  for (const m of fleet) { m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
+  marker.cancel();
+  input.putDownAll();   // the shovel's load and what the hand holds go down where they are (no sand is lost)
+  input.asleep = true;
+  input.updateCursor(null);
+  goodnight.show();   // a happy sleepy moon: time to stop
+  saveNow();
+}
+const goodnight = new Goodnight();
+// phones held upright: a picture asks to turn sideways, and the play clock waits
+const turnMe = new TurnMe((on) => { daylight.paused = on; wakeRender(); });
+daylight.paused = turnMe.on;
+// the full screen button (five taps to get back out)
+const fullScreen = new FullScreen();
+// the house button: five taps in a row go back to the start screen (the preserve counts taps on its yard button)
+if (!preserve) HomeTaps.button();
+
+// fresh sand raked nearly level: no holes, piles, water or orders. The machines stay where they are.
+function resetSandbox() {
+  for (const m of fleet) m.cancelOrders();
+  input.carry = 0; input.carryAt = null;
+  marker.cancel();
+  particles.clear();
+  if (preserve) preserve.reset(); else sand.fill(DEPTH, SEED, true);   // the preserve: its whole map as new
+  extras.reset();
+  builder.clear();
+  terrain.clearMarks();
+  terrain.updateAll();
+  saveNow();
+  wakeRender();
+}
+
+const panel = new ParentPanel(store, {
+  setting(k, v) {
+    if (k === 'minutes') daylight.sessionLength = v * 60;
+    if (k === 'volume') audio.setVolume(v);
+    if (k === 'view') { cam.view = v; cam.vel.set(0, 0, 0); layoutCamera(); }
+    if (k === 'brush') { input.setBrush(v); toolbar.show(input.sel, input.brushR); }
+    if (k === 'contours') { terrain.contour.value = v ? 1 : 0; wakeRender(); }
+  },
+  newSession() {
+    daylight.reset();
+    daylight.sunrise = 0;
+    daylight.sessionLength = store.data.minutes * 60;
+    for (const m of fleet) { m.unpark(); m.home = { ...m.startHome }; }
+    input.asleep = false;
+    input.updateCursor(null);
+    goodnight.hide();
+    extras.newDay();
+    started = false;
+    audio.setVolume(store.data.volume);
+  },
+  smooth() { resetSandbox(); },
+  opened() { wakeRender(); },
+  closed() { wakeRender(); },
+});
+
+// zoom: pinch, the mouse wheel, or + and -. Zooming all the way out shows the whole site.
+let zoomSaveT = null;
+function zoomBy(f) {
+  if (cam.view === 'whole') {
+    if (f >= 1) return;
+    cam.view = 'close'; cam.span = MAX_SPAN;
+  } else if (preserve && f > 1 && cam.span >= MAX_SPAN - 1e-3) { cam.view = 'whole'; cam.vel.set(0, 0, 0); layoutCamera(); return; }   // the preserve: out to its whole map
+  const s = THREE.MathUtils.clamp(cam.span * f, MIN_SPAN, MAX_SPAN);
+  if (Math.abs(s - cam.span) < 1e-3) return;
+  // keep the middle of the screen where it is
+  cam.span = s;
+  layoutCamera();
+  clearTimeout(zoomSaveT);
+  zoomSaveT = setTimeout(() => { store.data.span = +cam.span.toFixed(2); store.save(); }, 800);
+}
+
+const input = new Input({
+  canvas, camera, sand, fleet, scenery, audio, marker, particles,
+  hooks: {
+    touched() {
+      audio.unlock();
+      if (!started) { started = true; daylight.start(); }
+      dirtySave = true;
+      wakeRender();
+    },
+    wake: () => wakeRender(),
+    place: builder.work,   // quick build's plan waiting to be dragged into place (buildjob.js)
+    openParent: () => panel.open(),
+    newDay: () => { panel.actions.newSession(); wakeRender(); },
+    panelOpen: () => panel.isOpen,
+    pixelsPerUnit: () => cam.ppu,
+    setBrush(b) { input.setBrush(b); store.data.brush = input.brushR; store.save(); toolbar.show(input.sel, input.brushR); wakeRender(); },
+    zoomBy,
+    panBy,
+    select,
+    commanded,
+    poke: (w) => extras.poke(w) | crew.poke(w),
+    stamp: (w, r) => extras.stamp(w, r),
+    props: () => fleet.props || extras,   // what the hand can pick up (the preserve's logs and rocks join the toys)
+    trip: preserve ? (m, w) => preserve.trip(m, w) : null,
+    areaTrip: preserve ? (m, reg, go) => preserve.areaTrip(m, reg, go) : null,   // paint far away: drive there, then work it   // the preserve: a far tap is a long drive there (travel.js)
+  },
+});
+input.setBrush(store.data.brush || 'L');
+scene.add(input.load, input.hand);
+const toolbar = new Toolbar({
+  onTool(id) { audio.unlock(); select(id); },
+  onMachine(m) { audio.unlock(); if (!started) { started = true; daylight.start(); } select(m); },
+  onSize(v) { input.hooks.setBrush(v); },
+  onReset() { audio.unlock(); resetSandbox(); if (audio.ready) audio.tock(); },
+  tucked: !!store.data.trayTucked,
+  onTuck(v) { store.data.trayTucked = v; store.save(); },
+  // the ground picker: the next kind for the bucket (sand, soil, gravel, clay, rock), and the bucket in hand
+  onGround() { audio.unlock(); setGround(Toolbar.nextGround(input.bucketMat), true); select('bucket'); },
+  onBuild(id) { audio.unlock(); if (!started) { started = true; daylight.start(); } if (!preserve || preserve.canBuild()) builder.build(id, buildArea()); wakeRender(); },
+});
+builder.onChange = (id) => { if (toolbar.markBuild) toolbar.markBuild(id); wakeRender(); };   // the card of the scene being built
+function setGround(g, save) {
+  input.bucketMat = Toolbar.groundOk(g) ? g : 0;
+  if (save) { store.data.ground = input.bucketMat; store.save(); }
+  toolbar.showGround(input.bucketMat);
+}
+setGround(+store.data.ground || 0, false);
+toolbar.setMachines(fleet);
+// the job ring beside the picked machine: picks what its next tap or painted patch does (jobring.js)
+const jobRing = new JobRing({ camera, canvas, stop: stopSign, tray: toolbar, audio, ctx: { fleet, sand, paint: marker.paint },
+  onPick() { input.updateCursor(null); wakeRender(); } });
+input.jobs = jobRing;
+// iOS sometimes only lets sound start on the finger lifting
+for (const ev of ['pointerup', 'touchend', 'click']) window.addEventListener(ev, () => audio.unlock(), { capture: true });
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { audio.suspend(); saveNow(); } else { audio.resume(); last = performance.now(); wakeRender(); }
+});
+window.addEventListener('pagehide', saveNow);
+window.addEventListener('resize', layoutCamera);
+window.addEventListener('orientationchange', () => setTimeout(layoutCamera, 200));
+
+// ---------------- loop ----------------
+let glLost = false, frameErrs = 0;
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glLost = true; });
+canvas.addEventListener('webglcontextrestored', () => { glLost = false; last = performance.now(); location.reload(); });
+const STEP = 1 / 60;
+let awakeClock = 0;
+let last = performance.now(), acc = 0, time = 0, quiet = 0, slowFrames = 0, frameAvg = 16;
+function wakeRender() { quiet = 0; }
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (glLost) return;
+  try { frameBody(now); } catch (e) { if (++frameErrs < 5) console.error(e); }   // one bad frame must never white-screen the game
+}
+
+function frameBody(now) {
+  let dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (panel.isOpen && quiet > 30) { playlog.tick(dt, false); return; }
+
+  acc += dt; time += dt;
+  let steps = 0;
+  while (acc >= STEP && steps < 4) { sand.step(STEP); acc -= STEP; steps++; }
+  if (steps === 4) acc = 0;   // a slow moment: drop the backlog rather than spiral
+
+  let busy = false;
+  for (const m of fleet) { const b = m.update(dt, time); m.root.userData.busy = b; busy = b || busy; }
+  busy = particles.update(dt) || busy;
+  busy = scenery.update(dt) || busy;
+  busy = input.update(dt, time) || busy;
+  busy = updateCamera(dt) || busy;
+  busy = daylight.update(dt) || busy;
+  busy = extras.update(dt, time) || busy;
+  busy = weather.update(dt) || busy;   // weather hook: after daylight and extras (it softens their light), before the terrain
+  busy = builder.update(dt) || busy;
+  busy = teams.update(dt) || busy;   // teams (teamup.js): rings follow their machines, flags pop in
+  busy = crew.update(dt, time) || busy;
+  ambience.update(dt);   // the place's own quiet sounds (never keeps the picture drawing)
+  radio.update(dt);   // never keeps the picture drawing by itself
+  foreman.update(dt);   // a look round the site four times a second (it never keeps the picture drawing either)
+  busy = sand.busy() || busy;
+  busy = updateRing() || busy;
+  busy = marker.update(input.machine || excavator, fleet) || busy;
+  busy = updateSelBox(dt) || busy;
+  if ((awakeClock += dt) > 0.5) { awakeClock = 0; toolbar.refreshAwake(); }
+  if (terrain.updateMarks(dt)) busy = true;
+  if (daylight.justEnded) { daylight.justEnded = false; endOfDay(); busy = true; }
+
+  if (preserve) busy = preserve.update() || busy;   // the preserve's window slides and far ground (before terrain.update)
+  terrain.update();
+  scene.background = daylight.bg;
+  scene.fog.color.copy(daylight.bg);
+  particles.uniforms.uTint.value.copy(daylight.tint);
+  particles.waterfx.uniforms.uTint.value.copy(daylight.tint);
+  if (terrain.waterUniforms) { terrain.waterUniforms.uTime.value = waterClock; terrain.waterUniforms.uTint.value.copy(daylight.tint); }
+
+  saveClock += dt;
+  if (saveClock > 20) { saveClock = 0; if (dirtySave) saveNow(); }
+
+  // when nothing at all is moving, stop drawing to save the battery
+  quiet = busy ? 0 : quiet + 1;
+  if (quiet > 30) { playlog.tick(dt, false); return; }
+  audio.listenAt(cam.target.x, cam.target.z, cam.span);   // sounds pan and fade with what is in view (lane A)
+  drawScene();
+  waterClock += dt;
+  playlog.tick(dt, true);
+
+  // if this device struggles, draw at a lower resolution instead of stuttering
+  frameAvg += (dt * 1000 - frameAvg) * 0.05;
+  if (frameAvg > 24 && dpr > 1) { if (++slowFrames > 120) { dprDrop += 0.25; layoutCamera(); playlog.dprDrop(dpr); slowFrames = 0; frameAvg = 16; } }
+  else slowFrames = 0;
+}
+
+// the preserve's window and quick build: the window holds still under a build; while a plan is still being placed it
+// follows the plan (wherever the player puts it on the map), and the check waits while the window slides (buildjob.js)
+if (preserve) {
+  preserve.buildHold = () => builder.work.active && !builder.work.placing;
+  preserve.buildDrop = () => { builder.work.drop(); builder.busy = false; wakeRender(); };
+  // While a scene is built the window's focus is the scene, so the machines driving over from far away (the yard) do
+  // not pull the window off it; only a machine the player follows that is not building it can (then play has gone
+  // elsewhere, and if it goes far the build stops).
+  const focus0 = preserve.focus.bind(preserve);
+  preserve.focus = () => {
+    const W = builder.work, f = cam.follow;
+    if (W.placing) return W.placingAt();
+    const b = W.buildAt();
+    if (b) return f && fleet.includes(f) && !W.owns(f) ? f.root.position : b;
+    return focus0();
+  };
+  builder.windowBusy = () => preserve.win.busy;
+  // machines far from a scene being built drive over first (buildjob.js gather): the preserve's long drives
+  builder.farTrip = (m, x, z) => preserve.travel.go(m, x, z);
+  builder.driving = (m) => preserve.travel.driving(m);
+}
+if (preserve) preserve.attach({ scene, camera, cam, canvas, scenery, select, wake: wakeRender, layout: layoutCamera, hideFar: [selBox, crew.group, extras.group] });   // far ground, icons, yard button
+layoutCamera();
+select(TOOLS.includes(store.data.tool) ? store.data.tool : 'shovel');
+terrain.updateAll();
+playlog.attach({ renderer, fleet, mode: preserve ? 'preserve' : 'sandbox', seed: preserve ? preserve.seed : undefined });
+requestAnimationFrame((t) => { last = t; frame(t); });
+document.body.classList.add('ready');
+
+// offline play when installed from the real website (not inside a preview frame)
+try {
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window && !/claude/.test(location.hostname)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+} catch (e) { /* fine without it */ }
+
+// hidden test address ?animals=1: the Nature Preserve's small animals, a mix of them in the sandbox (animals.js)
+if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m) => m.sandboxTest({ scene, camera, sand, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));
+if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
+
+// for testing from the console
+window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog };   // weather hook: excavate.weather.set('rain') forces a state
