@@ -1,1 +1,1 @@
-test build 7: Sandbox world is different every visit
+test build 8: Load retry for transient script failures

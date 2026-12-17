@@ -502,6 +502,15 @@
       var it = document.getElementById('intro'); if (it) it.style.display = 'none';
       var gr = document.getElementById('grow'); if (gr) gr.style.display = 'none';
     }
+    // a flaky connection (or a site update landing mid-load) can fail the game's script once: try again twice before giving up
+    var retries = 0;
+    window.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && t.tagName === 'SCRIPT' && /src\/main\.js/.test(t.src || '') && retries < 2) {
+        retries++; e.stopImmediatePropagation();
+        setTimeout(function () { var s2 = document.createElement('script'); s2.type = 'module'; s2.src = './src/main.js?retry=' + retries + '-' + Date.now(); document.body.appendChild(s2); }, 1500 * retries);
+      }
+    }, true);
     window.addEventListener('error', function (e) { fail(e.message || (e.target && e.target.src ? 'could not load ' + e.target.src : '')); }, true);
     window.addEventListener('unhandledrejection', function (e) { fail(e.reason && e.reason.message); });
     setTimeout(function () { fail('still loading after 30 seconds'); }, 30000);
