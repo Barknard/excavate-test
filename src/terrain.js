@@ -186,6 +186,18 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           vec3 clayC = uGD[3] + uGE[3] * gt1 + uGF[3] * gt2, gravC = uGD[2] + uGE[2] * gt1 + uGF[2] * gt2, rockC = uGD[6] + uGE[6] * gt1 + uGF[6] * gt2;
           gcol = mix(gcol, mix(clayC, gravC, smoothstep(1.45, 1.75, dig)), soilF * 0.78 * smoothstep(0.42, 0.7, dig));
           gcol = mix(gcol, rockC * 0.92, 0.75 * (1.0 - smoothstep(0.08, 0.6, overRock)) * smoothstep(0.08, 0.3, dig) * (1.0 - (gm2.z + gm2.w) / gtot));` : '';
+    // Material look pass (PLAN Part 3b): soft two-scale mottling so soil and clay read as lumpy ground and not a flat
+    // colour (strongest on soil and clay, faint on sand), and steep faces of heaps go a little darker and warmer, the way
+    // freshly exposed damp ground does. Playtest build: it is OFF unless the address has ?look=new (so the two can be compared).
+    const LOOK2 = (typeof location !== 'undefined' && /[?&]look=new/.test(location.search || '')) ? `
+          vec2 lq1 = vXZ * 2.4, lq2 = vXZ * 7.0, li1 = floor(lq1), li2 = floor(lq2), lf1 = fract(lq1), lf2 = fract(lq2);
+          lf1 = lf1 * lf1 * (3.0 - 2.0 * lf1); lf2 = lf2 * lf2 * (3.0 - 2.0 * lf2);
+          float ln1 = mix(mix(sandHash(li1), sandHash(li1 + vec2(1.0, 0.0)), lf1.x), mix(sandHash(li1 + vec2(0.0, 1.0)), sandHash(li1 + vec2(1.0, 1.0)), lf1.x), lf1.y);
+          float ln2 = mix(mix(sandHash(li2 + 5.0), sandHash(li2 + vec2(6.0, 5.0)), lf2.x), mix(sandHash(li2 + vec2(5.0, 6.0)), sandHash(li2 + vec2(6.0, 6.0)), lf2.x), lf2.y);
+          float lamt = (0.35 * sw + 1.0 * gm.x + 0.9 * gm.z + 0.5 * gm.y) / gtot;
+          diffuseColor.rgb *= 1.0 + ((ln1 - 0.5) * 0.2 + (ln2 - 0.5) * 0.14) * lamt;
+          float lsteep = smoothstep(0.15, 0.55, wall);
+          diffuseColor.rgb *= vec3(1.0 - 0.10 * lsteep, 1.0 - 0.14 * lsteep, 1.0 - 0.18 * lsteep);` : '';
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 gmat;\nvarying float vH;\nvarying vec2 vXZ;\nvarying vec3 vMat;\nvarying float vPack;' + xV)
@@ -219,7 +231,7 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           float wall = 1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
           diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g)) * (1.0 - 0.2 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
           // packed ground (the roller) is a touch darker, freshly dug ground a touch lighter
-          diffuseColor.rgb *= 1.03 - 0.1 * vPack * vPack;`)
+          diffuseColor.rgb *= 1.03 - 0.1 * vPack * vPack;${LOOK2}`)
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           // sand grains: a fine speckle fixed to the ground, a few darker and a few brighter grains
           float sp = 0.965 + 0.05 * gs + 0.03 * gs2 + 0.06 * step(0.985, gs);
