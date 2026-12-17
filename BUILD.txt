@@ -1,1 +1,1 @@
-test build 5: Winch tow crash, all-material loads, foot caps
+test build 6: Pack blend in angle space (less pointy clods)

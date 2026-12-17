@@ -59,6 +59,14 @@ const G_TL = Float32Array.from(GROUND, (g) => rad(g.angSlurry));
 const G_LD = Float32Array.from(GROUND, (g) => rad(g.loose[0]));
 const G_LK = Float32Array.from(GROUND, (g) => rad(g.loose[1]));
 const G_LS = Float32Array.from(GROUND, (g) => rad(g.loose[2]));
+// Loose-to-packed resting slope, blended in ANGLE and then turned into a slope. Blending the slopes (tan) directly
+// overshoots: a lightly packed clay clod already stood near its fully packed 70 degrees, so dumped heaps came out far too
+// pointy. PACK_Q+1 steps per kind (D: dry, K: damp, S: soaked), read with a linear lookup (packTan).
+const PACK_Q = 32;
+const atanD = (t) => Math.atan(t);
+const mkPackLut = (L, T) => { const o = new Float32Array(GROUND.length * (PACK_Q + 1)); for (let g = 0; g < GROUND.length; g++) { const a0 = atanD(L[g]), a1 = atanD(T[g]); for (let q = 0; q <= PACK_Q; q++) o[g * (PACK_Q + 1) + q] = Math.tan(a0 + (a1 - a0) * q / PACK_Q); } return o; };
+const PK_D = mkPackLut(G_LD, G_TD), PK_K = mkPackLut(G_LK, G_TK), PK_S = mkPackLut(G_LS, G_TS);
+function packTan(T, g, fp) { const x = (fp > 1 ? 1 : fp) * PACK_Q, i = x | 0, o = g * (PACK_Q + 1) + i, f = x - i; return i >= PACK_Q ? T[o] : T[o] + (T[o + 1] - T[o]) * f; }
 // (row 98: moisture is read against each kind's own limit mMax, so clay at its limit is fully soaked; mPeak is the
 // dampest point as a share of that limit)
 const G_MP = Float32Array.from(GROUND, (g) => g.mPeak * g.mMax);
@@ -1407,7 +1415,7 @@ export class Sand {
             const back = hi - hk;
             if (back < 0) { const f = 1 + back * HC_IBACK; hcL *= f > HC_LONE ? f : HC_LONE; }
           }
-          const tD = (G_LD[g] + (G_TD[g] - G_LD[g]) * fp) * jit, tK = (G_LK[g] + (G_TK[g] - G_LK[g]) * fp) * jit, tS = (G_LS[g] + (G_TS[g] - G_LS[g]) * fp) * jit;
+          const tD = packTan(PK_D, g, fp) * jit, tK = packTan(PK_K, g, fp) * jit, tS = packTan(PK_S, g, fp) * jit;
           // a second quick test, exact: the gentlest angle this cell could rest at against any neighbour (the resting
           // angle over the range of their mixed wetness, or the slurry angle if water stands by) can't be beaten by its
           // drop to the lowest neighbour, so nothing below can slide. Most resting heap flanks stop here.
