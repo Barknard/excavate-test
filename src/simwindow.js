@@ -182,6 +182,10 @@ export class SimWindow {
     for (const name of FLOW_ARRAYS) shiftArray(s[name], ax, d, n, S);
     for (const a of [s.awake, s.dirty, s.wdirty]) shiftArray(a, ax, d, nb, BS);
     for (const name of WATER_BLOCKS) shiftArray(s[name], ax, d, nb, BS);
+    // per-block bookkeeping moves with the ground too (left behind, it pointed at the wrong blocks: water stuck, then a flood)
+    for (const nm of ['rainAt', 'rbM']) if (s[nm]) shiftArray(s[nm], ax, d, nb, BS);
+    if (s.dryB) shiftArray(s.dryB, ax, d, nb, BS);
+    if (s.wKey) s.wKey.fill(-1);   // the water rectangles are rebuilt for the new window
     shiftArray(this.touched, ax, d, SLOTS, 1); shiftArray(this.sig, ax, d, SLOTS, 1);
     if (ax === 'x') this.cx0 += d; else this.cz0 += d;
     if (s.ice) { s.iceStale = true; s.iceVer++; }   // (row 95: the ice's cells moved; sim.js iceCells finds them again)

@@ -37,7 +37,7 @@ const BOUND = 78;                     // machines stay this far each way from th
 // back to following the view once the view has been dragged PIN_LOOK units on from where it was
 const REACH_EDGE = 1.5, REACH_NOW = 2, PIN_LOOK = 6;
 const OUT = 1.5;                      // a machine this far past the window's edge waits (unless it is driving)
-const DRIVING = new Set(['driving', 'parking']);
+const DRIVING = new Set(['driving', 'parking', 'waking']);   // 'waking': a machine setting off from outside the window must be allowed to start
 const RESTING = new Set(['ready', 'asleep', 'sleeping']);
 const TRIP = 16;                      // a tap farther than this from the picked machine is a long drive there (not a job)
 const HOME_AGAIN = 5000;              // the yard button pressed again within this (ms): the fleet comes home too
@@ -436,6 +436,7 @@ export class Preserve {
     const far = Math.abs(x - mx) > lim + REACH_EDGE || Math.abs(z - mz) > lim + REACH_EDGE;
     if (far && !this.ready(x, z)) return false;   // too far for now: the window comes at its pace (pin)
     for (const [ax, d] of steps) W.slideNow(ax, d);
+    if (steps.length) this.riverEnds();   // the river's ends and springs belong to the new window (a stale spring pumped water into the wrong cells: the flash flood)
     if (steps.length || n) { this.floraDue = 1; if (this.wake) this.wake(); }
     return this.ready(x, z);
   }
@@ -500,7 +501,8 @@ export class Preserve {
       const c = cam.view === 'whole' ? this.middle : cam.target;
       view = { x: c.x, z: c.z, r: Math.hypot(hw, hh) };
     } else view = { x: this.sand.ox, z: this.sand.oz, r: 40 };
-    if (!slid && this.far.update(view, ppu)) busy = true;
+    if (slid) { if (this.far.indexDirty) { this.far.reindex(); busy = true; } }   // no one-frame hole in the far ground while the window slides
+    else if (this.far.update(view, ppu)) busy = true;
     // elevation lines fade out past the sandbox's widest zoom, where they would only darken the ground
     const span = cam ? (cam.view === 'whole' ? 1e3 : cam.span) : 16;
     const fade = THREE.MathUtils.clamp((PRESERVE_SPAN - span) / (PRESERVE_SPAN - 96), 0, 1);
