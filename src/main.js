@@ -610,7 +610,7 @@ function frameBody(now) {
   let busy = false;
   for (const m of fleet) { const b = m.update(dt, time); m.root.userData.busy = b; busy = b || busy; }
   busy = particles.update(dt) || busy;
-  busy = scenery.update(dt) || busy;
+  if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
   busy = input.update(dt, time) || busy;
   busy = updateCamera(dt) || busy;
   busy = daylight.update(dt) || busy;

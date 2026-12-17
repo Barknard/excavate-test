@@ -256,7 +256,7 @@
     } catch (e) { var tick = setInterval(function () { set(prog + 0.02); if (prog > 0.7) clearInterval(tick); }, 200); }
   })();
   (function () {
-    try { var c = document.createElement('canvas'); if (!c.getContext('webgl2')) throw 0; }
+    try { var c = document.createElement('canvas'), g = c.getContext('webgl2'); if (!g) throw 0; var lx = g.getExtension('WEBGL_lose_context'); if (lx) lx.loseContext(); }   // free the probe's GL context at once (iPad Safari allows only a few)
     catch (e) { document.getElementById('nogl').style.display = 'flex'; document.getElementById('title').style.display = 'none'; document.getElementById('intro').style.display = 'none'; }
   })();
   // the title stays for at least 3.6 s (letters land, the stripe slides in) and until the sandbox is ready. Then the letters

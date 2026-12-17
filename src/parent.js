@@ -13,6 +13,7 @@ export class Store {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) Object.assign(this.data, JSON.parse(raw));
+      if (!this.data.timerOptional) { this.data.minutes = 0; this.data.timerOptional = true; }   // one-time: the old 10-minute default is gone; a timer is only ever set on purpose
     } catch (e) { /* private mode or storage off: play without saving */ }
   }
   save() {
