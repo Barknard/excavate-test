@@ -36,7 +36,7 @@ import { logOrder } from './orderlog.js';   // (row 47) each call goes into the 
 const VOICE = {
   excavator: 1.0, crane: 0.92, bulldozer: 0.8, grader: 1.06, loader: 0.9, skidsteer: 1.38, backhoe: 1.16,
   dumptruck: 0.76, mixer: 0.86, watertruck: 1.0, roller: 1.24, worker: 1.3,
-  logtruck: 0.82, rockbreaker: 1.2, snowplow: 0.9, feller: 0.95,
+  logtruck: 0.82, rockbreaker: 1.2, snowplow: 0.9, feller: 0.95, driller: 0.95,
   pickup: 1.1,   // HOOK (row 28, foreman.js): the site manager's pickup, a brisk bright voice of its own
 };
 const GAP = [4, 8];           // seconds of quiet after an exchange, across the whole site

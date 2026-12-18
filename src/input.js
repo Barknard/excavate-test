@@ -459,7 +459,7 @@ export class Input {
   }
   toolStart(p) {
     p.last = p.cur.clone();
-    if (p.mode === 'shovel' && this.carry <= 0) { this.scoop(p.cur); p.scooped = true; }
+    if (p.mode === 'shovel') { this.digRemove(p.cur, 0.75); this.chunk(0.06); p.dug = true; }
     if (p.mode === 'water') this.pourWater(p.cur, 0.05, true);
   }
 
@@ -565,7 +565,7 @@ export class Input {
     if (!p.last) { p.last = w.clone(); return; }
     const d = Math.hypot(w.x - p.last.x, w.z - p.last.z);
     if (d < this.sand.dx * 0.8) return;
-    if (p.mode === 'shovel') this.shovelDrag(p, w);
+    if (p.mode === 'shovel') this.shovelDrag(p, w, d);
     else if (p.mode === 'bucket') this.bucketDrag(w, d);
     else if (p.mode === 'water') this.pourWater(w, d * 0.35, false);
     p.last = w.clone();
@@ -602,10 +602,6 @@ export class Input {
     const poked = quick && p.cur && this.hooks.poke && !craneTap && !workPick ? this.hooks.poke(p.cur) : false;
     if (p.mode === 'machine') { this.machineUp(p, quick); return; }
     if (p.mode === 'shovel') {
-      // what this press dug (a tap's scoop, a drag's trench) stays on the shovel, and so does a load dragged along;
-      // only a tap with a load on (no drag) puts it down, there
-      if (p.scooped || p.dug || p.moved) { if (p.cur && this.carry > 0) this.carryAt = p.cur.clone(); return; }
-      if (p.hadLoad && p.cur && this.carry > 0) { this.dump(p.cur); return; }
       if (quick && !p.cur) this.tapScenery(p.x, p.y);
       return;
     }
@@ -810,24 +806,26 @@ export class Input {
     return got;
   }
 
-  shovelDrag(p, w) {
-    // keep digging until the shovel is full (a part load is topped up), then just carry the load along
-    if (this.carry < this.capacity() * 0.97) {
-      const r = this.brushR, mo = { v: 0 };
-      const ground = this.sand.heightAt(w.x, w.z);
-      const got = this.sand.cutBelow(w.x, w.z, r * 0.8, Math.max(0, ground - r * 0.3), this.capacity() - this.carry, mo);
-      if (got > 0) {
-        // dragging the shovel throws a little of the sand up beside the furrow
-        const fly = Math.random() < 0.5 ? got * 0.15 : 0, keep = got - fly;
-        this.carryMoist = (this.carryMoist * this.carry + mo.v * keep) / (this.carry + keep);
-        this.carryKind(mo.mat, keep);
-        this.carry += keep;
-        p.dug = true;
-        this.scrapeLevel = Math.min(1, this.scrapeLevel + 0.4);
-        if (fly > 0) this.particles.spill({ x: w.x, y: ground + 0.08, z: w.z }, fly, mo.v, 3, 1.4, 2.6, 0, 0, mo.mat);
-      }
+  digRemove(w, scale = 1) {
+    const r = this.brushR, mo = { v: 0 };
+    const ground = this.sand.heightAt(w.x, w.z);
+    const cutDepth = r * 0.55;
+    const vol = Math.PI * r * r * 0.48 * scale / this.dx2;
+    const got = this.sand.cutBelow(w.x, w.z, r, Math.max(0, ground - cutDepth), vol, mo, { steep: true });
+    if (got > 0) {
+      this.particles.spray({ x: w.x, y: ground, z: w.z }, Math.max(2, Math.round((3 + r * 2) * Math.min(1, scale))), mo.mat);
+      if (mo.v < 0.5 && Math.random() < 0.65) this.particles.dust({ x: w.x, y: ground, z: w.z }, 1);
+      this.scrapeLevel = 1;
     }
-    this.carryAt = w.clone();
+    this.hooks.wake();
+    return got;
+  }
+
+  shovelDrag(p, w, d = 0.25) {
+    this.digRemove(w, Math.max(0.18, d * 0.75));
+    p.dug = true;
+    p.cur = w;
+    this.updateCursor(null);
     this.hooks.wake();
   }
 
@@ -1470,6 +1468,9 @@ export class Input {
       if (p.cur && p.mode === 'water') { this.pourWater(p.cur, dt * 0.9, false); busy = true; }
       if (p.cur && p.mode === 'bucket' && held > TAP_MS && (!p.moved || this.pourLevel < 0.5)) {
         this.pourSand(p.cur, Math.PI * this.brushR * this.brushR * 0.35 * dt / this.dx2); busy = true;
+      }
+      if (p.cur && p.mode === 'shovel' && held > 120) {
+        this.digRemove(p.cur, dt * 1.6); busy = true;
       }
     }
     // looking around with the keyboard (WASD; the arrows too with no machine picked), and (row 107) the arrows drive

@@ -399,6 +399,7 @@ export class Sand {
     this.farQ = 0; this.farHc = 0;   // row 98: the way down and the cohesion of the last face farFail found failing
     this.sedOut = 0;                       // ground the live river has carried out over the window's edge (bookkeeping, for tests)
     this.seeped = 0;                       // water that has soaked through walls so far (for tests)   // slumps found by settle, done after its sweep
+    this.userSprings = [];                 // user-drilled live artesian springs (addUserSpring / stepUserSprings)
     this.ground = new GroundQuery(this);    // row 70: the terrain query for route planning (ground.js)
     this.dryMul = 1;                       // weather hook (weather.js): how many times faster wet ground dries (a sunny spell)
     // the weather's hooks for the rain (weather.js, see rainBand; Lane N rows 43, 44): how many times faster each block's
@@ -511,6 +512,7 @@ export class Sand {
     this.makeBeach(depth);   // a fresh sandbox and a reset both get the beach and its strip of sea
     this.wetSpots();
     this.sed.fill(0);
+    this.userSprings.length = 0;
     this.resetWaterState();
     this.moistBand.fill(0); this.moistTotal = 0;
     this.awake.fill(1);
@@ -869,7 +871,7 @@ export class Sand {
 
   // Remove sand above a cutting height inside a disc. Returns the volume taken
   // (in cell-height units: sum of height removed), never more than maxVol.
-  cutBelow(x, z, r, cutY, maxVol, outMoist) {
+  cutBelow(x, z, r, cutY, maxVol, outMoist, opts) {
     if (maxVol <= 0) return 0;
     if (this.grainCut) this.grainCut(x, z, r, cutY);   // (row 67, the hybrid: loose grains lying here go in with the cut)
     const n = this.n;
@@ -878,11 +880,12 @@ export class Sand {
     const i0 = Math.max(0, Math.floor(ci - rc)), i1 = Math.min(n - 1, Math.ceil(ci + rc));
     const j0 = Math.max(0, Math.floor(cj - rc)), j1 = Math.min(n - 1, Math.ceil(cj + rc));
     const rock = this.rock;
+    const steep = !!(opts && opts.steep);
     let want = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(i - ci, j - cj) / rc;
       if (d > 1) continue;
-      const c = cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5; // rounded bucket edge
+      const c = steep ? cutY + Math.pow(Math.min(1, d), 4) * r * 0.25 : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
       const k = j * n + i;
       if (this.h[k] > c) want += this.h[k] - Math.max(0, c);
     }
@@ -894,7 +897,7 @@ export class Sand {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(i - ci, j - cj) / rc;
       if (d > 1) continue;
-      const c = cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
+      const c = steep ? cutY + Math.pow(Math.min(1, d), 4) * r * 0.25 : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
       const k = j * n + i;
       if (this.h[k] > c) {
         let take = (this.h[k] - Math.max(0, c)) * f, hard = 0;
@@ -910,9 +913,13 @@ export class Sand {
         // what the bite takes: the top layer first, then what lies under it
         if (hard > 0) { gs[2] += hard; this.biteKinds(k, take - hard, gs); } else this.biteKinds(k, take, gs);
         this.lose(k, take);
-        // dug ground is loose: a bite of 0.02 or more leaves it fully loose
+        // Preserve native bank compaction/cohesion on cohesive ground so cut walls stand steep; gently loosen granular rims
         const p = this.pack[k];
-        if (p) this.pack[k] = take >= 0.02 ? 0 : p * (1 - take * 50);
+        if (p) {
+          const mk = this.mat[k];
+          const coh = G_HD[mk] >= 0.1 || (G_HK[mk] >= 0.35 && (mk !== 0 || this.m[k] >= 0.08));
+          this.pack[k] = coh ? Math.max(p >= 118 ? 118 : p, Math.round(p * 0.94)) : Math.round(p * 0.72);
+        }
       }
     }
     if (outMoist) {
@@ -1490,6 +1497,7 @@ export class Sand {
   step(dt) {
     this.frame++;
     if (this.springs) this.stepSprings(dt * WATER_PACE);   // the preserve's live river (see setRiver)
+    if (this.userSprings.length) this.stepUserSprings(dt);
     if (this.waterOn) this.stepWater(dt * WATER_PACE);
     if (this.frame % SEEP_EVERY === 0) this.seep(dt * WATER_PACE * SEEP_EVERY);
     if (this.ice !== null && this.thaw > 0 && this.frame % ICE_EVERY === 0) this.meltIce(dt * WATER_PACE * ICE_EVERY);   // (row 95)
@@ -1645,8 +1653,11 @@ export class Sand {
             ex[q] = 1; exr[q] = farE < room ? farE : room; sumEx = 1; maxEx = exr[q]; qMax = q; farQ = q;
             if (maxEx <= 0) continue;
           }
-          // Smooth isotropic outflow strictly bounded at <= 0.42 * maxEx (never single-neighbor funneling).
-          let amount = Math.min(rock !== null ? hk - rock[k] : hk, wet ? maxEx * 0.42 : Math.min(maxEx * 0.42, maxEx * G_CHUNK[g] * (0.65 + Math.random() * 0.5)));
+          // Smooth isotropic outflow differentiated by material viscosity & pack state (never single-neighbor funneling).
+          const rate = wet ? 0.24
+            : fp >= 0.35 ? (g === 3 || g === 10 ? 0.032 : (g === 1 || g === 5 || g === 8 ? 0.075 : 0.18))
+            : (g === 3 || g === 10 ? 0.12 : (g === 1 || g === 4 || g === 5 || g === 8 ? 0.16 : 0.22));
+          let amount = Math.min(rock !== null ? hk - rock[k] : hk, maxEx * rate, wet ? maxEx * rate : maxEx * Math.min(rate, G_CHUNK[g] * (0.65 + Math.random() * 0.5)));
           // what slides is the top layer, or mostly what lies under it when the slide cuts deeper than the top
           const gd = under[k] !== g && top[k] < amount * 0.5 ? under[k] : g;
           const roll = Math.min(0.28, G_ROLL[gd]);
@@ -2460,6 +2471,56 @@ export class Sand {
     }
     if (added > 0) { this.seaIn += added; this.waterTotal += added; this.waterOn = true; }
     if (taken > 0) { this.seaOut += taken; this.waterTotal -= taken; this.waterOn = true; }
+  }
+
+  addUserSpring(x, z, flow = 28) {
+    if (!this.inside(x, z)) return;
+    if (this.userSprings.length >= 8) this.userSprings.shift();
+    const h0 = this.heightAt(x, z);
+    this.cutBelow(x, z, 0.45, Math.max(0.2, h0 - 0.55), 25, null, { steep: true });
+    this.userSprings.push({ x, z, q: flow, top: h0 + 0.65, r: 0.55 });
+    this.waterOn = true;
+    this.addWater(x, z, 0.45, 2.5);
+    if (this.onUserSpring) this.onUserSpring(x, z);
+  }
+
+  stepUserSprings(dt) {
+    if (!this.userSprings.length) return;
+    const n = this.n, nb = this.nb, B = BLOCK, h = this.h, w = this.w, dx = this.dx;
+    let added = 0;
+    for (let s = 0; s < this.userSprings.length; s++) {
+      const sp = this.userSprings[s];
+      if (!this.inside(sp.x, sp.z)) continue;
+      const [ci, cj] = this.toCell(sp.x, sp.z);
+      const rc = sp.r / dx, rc2 = rc * rc;
+      const i0 = Math.max(0, Math.floor(ci - rc)), i1 = Math.min(n - 1, Math.ceil(ci + rc));
+      const j0 = Math.max(0, Math.floor(cj - rc)), j1 = Math.min(n - 1, Math.ceil(cj + rc));
+      let cnt = 0;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        if ((i - ci) * (i - ci) + (j - cj) * (j - cj) > rc2) continue;
+        const k = j * n + i;
+        if (h[k] + w[k] < sp.top) cnt++;
+      }
+      if (!cnt) continue;
+      const a = sp.q * WATER_PACE * dt / cnt;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        if ((i - ci) * (i - ci) + (j - cj) * (j - cj) > rc2) continue;
+        const k = j * n + i;
+        if (h[k] + w[k] >= sp.top) continue;
+        w[k] += a;
+        added += a;
+        const b = ((j / B) | 0) * nb + ((i / B) | 0);
+        this.blockW[b] += a;
+        this.wetBlock[b] = 1;
+        this.wake[b] = W_WAKE;
+        this.wdirty[b] = 1;
+      }
+    }
+    if (added > 0) {
+      this.waterTotal += added;
+      this.poured += added;
+      this.waterOn = true;
+    }
   }
 
   // The current drawn along the river (r.pts: its whole course in world units, spring first). The sim holds the

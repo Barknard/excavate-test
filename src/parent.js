@@ -75,7 +75,7 @@ export class ParentPanel {
         <button class="wide done" data-a="close">Back to the sandbox</button>
       </div>
       <p class="note">No ads, no accounts, nothing sent anywhere. All sounds are made in code. Uses three.js (MIT licence).
-      Tip: iPad Guided Access (Settings, Accessibility) keeps little hands inside the game.</p>
+      Tip: iPad Guided Access (Settings, Accessibility) keeps little hands inside the game.<span data-build-info style="display:block;margin-top:6px;font-weight:600"></span></p>
     </div>`;
     document.body.appendChild(el);
     el.addEventListener('pointerdown', (e) => { if (e.target === el) this.close(); });
@@ -98,6 +98,12 @@ export class ParentPanel {
       this.actions[a]();
       this.close();
     }));
+    this.buildInfoLine();
+  }
+
+  buildInfoLine() {
+    const bi = this.el.querySelector('[data-build-info]');
+    if (bi) bi.textContent = this.actions && this.actions.buildInfo ? this.actions.buildInfo() : '';
   }
 
   refresh() {
@@ -107,7 +113,7 @@ export class ParentPanel {
     });
     const s = this.el.querySelector('[data-a="smooth"]');
     delete s.dataset.sure; s.textContent = 'Smooth all the sand flat again';
-    this.logLine(); this.logReset(); this.weatherRow(); this.seasonNote();
+    this.logLine(); this.logReset(); this.weatherRow(); this.seasonNote(); this.buildInfoLine();
   }
 
   // Row 54: the weather mode (weather.js, Lane N: weather.setMode(mode), weather.mode, WEATHER_MODES). The row shows only

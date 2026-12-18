@@ -28,6 +28,7 @@ export const SOLIDS = {
   bulldozer: (m) => [[m.root], { blade: m.blade }],
   grader: (m) => [[m.root], { blade: m.blade }],
   rockbreaker: (m) => [[m.root, m.upper], { boom: m.rboom, stick: m.rstick, hammer: m.rham }],
+  driller: (m) => [[m.root], { mast: m.dmast, head: m.dhead, auger: m.dauger, out0: m.dout && m.dout[0], out1: m.dout && m.dout[1], out2: m.dout && m.dout[2], out3: m.dout && m.dout[3] }],
   feller: (m) => [[m.root, m.upper], { boom: m.fboom, stick: m.fstick, head: m.fhang }],
   logtruck: (m) => [[m.root], { boom: m.kboom, jib: m.kjib, grab: m.kgrab }],
   snowplow: (m) => [[m.root], { plow: m.plow }],

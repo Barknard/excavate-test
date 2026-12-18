@@ -14,6 +14,7 @@ import { Toolbar } from './toolbar.js';
 import { Daylight } from './daylight.js';
 import { Input, SIZES, TOOLS } from './input.js';
 import { Store, ParentPanel } from './parent.js';
+import { BUILD, BUILD_LABEL } from './version.js';
 import { Marker } from './marker.js';
 import { StopSign } from './stopsign.js';
 import { JobRing } from './jobring.js';
@@ -83,9 +84,39 @@ particles.audio = audio;   // row 69: worked-ground looks also make their touch 
 // the preserve lays its big map under the sand and slides the sand over it as a window; its terrain draws both
 // river rework: no seed passed, so the preserve picks a new random world each visit (?seed=123 brings one back)
 const preserve = PRESERVE ? new Preserve({ sand }) : null;
+let activeSeed = preserve ? preserve.seed : SEED;
+const buildBadge = document.createElement('div');
+buildBadge.id = 'build-badge';
+buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.52);color:#fff8ec;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
+document.body.appendChild(buildBadge);
+function updateBadge() {
+  buildBadge.textContent = `${BUILD} · #${activeSeed}`;
+  if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
+}
+updateBadge();
 const terrain = preserve ? preserve.terrain : new Terrain(sand);
 const scenery = preserve ? { group: { visible: false }, update: () => false, coneAt: () => null, hitPoints: () => [] } : new Scenery(SIZE);
 const hose = new Hose(preserve ? { sand, audio, particles, x: -19.5, z: 19.5, y: sand.heightAt(-19.5, 19.5) - 0.1, dir: new THREE.Vector3(1, 0, -1).normalize() } : { sand, audio, particles });
+const wellCollars = new THREE.Group();
+const collarRingGeo = new THREE.TorusGeometry(0.56, 0.085, 8, 20);
+collarRingGeo.rotateX(Math.PI / 2);
+const collarRingMat = new THREE.MeshToonMaterial({ color: 0x8f8a82 });
+const collarSleeveGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.45, 16, 1, true);
+const collarSleeveMat = new THREE.MeshToonMaterial({ color: 0x3b3d42, side: THREE.DoubleSide });
+sand.onUserSpring = (x, z) => {
+  while (wellCollars.children.length >= 8) wellCollars.remove(wellCollars.children[0]);
+  const rimY = (sand.heightAt(x + 0.56, z) + sand.heightAt(x - 0.56, z) + sand.heightAt(x, z + 0.56) + sand.heightAt(x, z - 0.56)) * 0.25;
+  const g = new THREE.Group();
+  const ringMesh = new THREE.Mesh(collarRingGeo, collarRingMat);
+  ringMesh.castShadow = true;
+  ringMesh.receiveShadow = true;
+  const sleeveMesh = new THREE.Mesh(collarSleeveGeo, collarSleeveMat);
+  sleeveMesh.position.y = -0.18;
+  g.add(ringMesh, sleeveMesh);
+  g.position.set(x, rimY + 0.02, z);
+  wellCollars.add(g);
+  wakeRender();
+};
 const excavator = new Excavator({ sand, audio, particles, terrain, home: { ...HOME } });
 const fleet = [excavator];
 excavator.fleet = fleet;
@@ -127,7 +158,7 @@ scene.add(crew.group);
 const weather = new Weather({ scene, sand, extras, daylight, terrain, preserve, playing: sitePlaying,
   zoom: () => (cam.view === 'whole' ? 1e3 : cam.span), drawing: () => quiet <= 30 });
 
-scene.add(terrain.mesh, terrain.water, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group, hose.group);
+scene.add(terrain.mesh, terrain.water, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group, hose.group, wellCollars);
 if (!preserve) scene.add(scenery.group);
 for (const m of fleet) { scene.add(m.root); m.root.userData.machine = true; }
 // The scene's matrices are brought up to date by hand just before drawing (see drawScene), so a sleeping machine's
@@ -485,12 +516,16 @@ function resetSandbox() {
   input.carry = 0; input.carryAt = null;
   marker.cancel();
   hose.stop();
+  while (wellCollars.children.length) wellCollars.remove(wellCollars.children[0]);
+  sand.userSprings.length = 0;
   particles.clear();
   if (preserve) preserve.reset();
   else {
     const newSeed = URL_SEED || newRandSeed();
+    activeSeed = newSeed;
     sand.roughSeed(newSeed);
     sand.fill(DEPTH, newSeed, true);
+    updateBadge();
   }   // the preserve: its whole map as new
   extras.reset();
   builder.clear();
@@ -509,6 +544,7 @@ const panel = new ParentPanel(store, {
     if (k === 'contours') { terrain.contour.value = v ? 1 : 0; wakeRender(); }
     if (k === 'sunlight') { daylight.sunlight = v; wakeRender(); }
   },
+  buildInfo: () => `${BUILD_LABEL} · Seed #${activeSeed}`,
   newSession() {
     daylight.reset();
     daylight.sunrise = 0;
@@ -634,6 +670,20 @@ function frameBody(now) {
   busy = particles.update(dt) || busy;
   if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
   busy = hose.update(dt) || busy;
+  if (sand.userSprings.length) {
+    for (const sp of sand.userSprings) {
+      if (!sand.inside(sp.x, sp.z)) continue;
+      if (Math.random() < dt * 7) {
+        const wy = sand.surfaceAt(sp.x, sp.z);
+        particles.water(
+          { x: sp.x + (Math.random() - 0.5) * 0.24, y: wy + 0.06, z: sp.z + (Math.random() - 0.5) * 0.24 },
+          { x: (Math.random() - 0.5) * 0.7, y: 1.1 + Math.random() * 0.9, z: (Math.random() - 0.5) * 0.7 },
+          1
+        );
+      }
+    }
+    busy = true;
+  }
   busy = input.update(dt, time) || busy;
   busy = updateCamera(dt) || busy;
   busy = daylight.update(dt) || busy;
@@ -719,4 +769,4 @@ if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m)
 if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
 
 // for testing from the console
-window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

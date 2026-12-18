@@ -61,6 +61,7 @@ const CSS = `
 @keyframes tb-beacon{0%,100%{box-shadow:0 0 0 0 rgba(255,154,31,.55)}50%{box-shadow:0 0 0 6px rgba(255,154,31,0)}}
 #tools .machines button.awake b{display:block}
 #tools .machines button.tint:not(.on){--c:var(--tc);--d:var(--td)}
+#tools .machines button.m-driller:not(.on):not(.tint){--c:#dff1fc;--d:#4d94c4}
 #tools button.reset{--p:0;--c:#fff8ec;--d:#3f8a4c;background:conic-gradient(#7fd18f calc(var(--p)*1turn), var(--c) 0)}
 #tools button.build{--c:#c8f0d2;--d:#3f9a6a}
 #buildPick{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:rgba(42,33,24,.28);
@@ -121,7 +122,7 @@ const CSS = `
 `;
 const HOLD = 1.2;   // seconds to hold the reset button, so a stray toddler tap never wipes the sandbox
 
-const TOOLS = [['shovel', 'Shovel: drag to scoop up sand, let go to drop it'], ['push', 'Hand: pick up a rock, a stick or a toy, and set it down'],
+const TOOLS = [['shovel', 'Remove dirt: drag or hold to carve earth away'], ['push', 'Hand: pick up a rock, a stick or a toy, and set it down'],
   ['bucket', 'Bucket: drag to pour new ground, tap for a tower'], ['water', 'Water: drag or hold to pour water']];
 // row 81 (testing behind ?road=1 until the crew's road build lands): drag a road, the machines build it layer by layer
 if (globalThis.location && /[?&]road=1/.test(globalThis.location.search || '')) TOOLS.push(['road', 'Road: drag a road, the machines build it']);
@@ -269,6 +270,7 @@ export class Toolbar {
     for (const m of list) {
       // m.tray: a machine with a picture of its own (the four dump trucks, one per bed colour), its button tinted to match
       const b = this.button(TRAY[m.tray] || TRAY[m.kind] || TRAY.excavator, m.label, () => this.onMachine(m));
+      if (m.kind) b.classList.add('m-' + m.kind);
       const tint = TRAY_TINT[m.tray];
       if (tint) { b.classList.add('tint'); b.style.setProperty('--tc', tint[0]); b.style.setProperty('--td', tint[1]); }
       this.machineButtons.set(m, b); this.mrow.appendChild(b);

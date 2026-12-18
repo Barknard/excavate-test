@@ -328,6 +328,7 @@ export const HEFT = {
     shift: { p: 0.022, y: 0.04, at: -1 } },
   rockbreaker: { mass: 1.1, spread: 2.0, track: true, bounce: 0.35, lean: 0.04, freq: 2.4, damp: 0.45,
     shift: { p: 0.012, tool: 1, reach: 2, max: 0.02 } },   // the hammer is heavy: it leans toward it, more the further out
+  driller: { mass: 1.45, spread: 2.1, track: true, bounce: 0.3, lean: 0.04, freq: 2.3, damp: 0.5 },
   snowplow: { mass: 1.2, spread: 1.15, bounce: 1.0, lean: 0.13, freq: 2.6, damp: 0.3, ruts: true },
   // the excavator (excavator.js): a full bucket held out leans it toward the bucket, more the further out
   excavator: { mass: 2.2, load: 0.35, spread: 2.4, track: true, bounce: 0.3, lean: 0.03, freq: 2.2, damp: 0.42,

@@ -270,14 +270,38 @@ export const TRAY = {
     <path d="M2 41 L52 41" stroke-width="3.2"/>
     ${wheel(13, 48, 8)}${wheel(26, 48, 8)}${wheel(44, 48, 8)}`),
 
+  // the well driller: a yellow tracked drill rig with upright mast, spiral auger, and blue water splash
+  driller: wrap(`
+    ${track(3, 35, 48, 58)}
+    <path d="M5 48 L7 42 L33 42 L35 48 Z" fill="${YD}"/>
+    <rect x="4" y="31" width="32" height="11" rx="2.5" fill="${Y}"/>
+    <rect x="6" y="21" width="12" height="10" rx="2" fill="${YD}"/>
+    <rect x="8" y="14" width="3" height="7" rx="1" fill="${STEEL}"/>
+    <path d="M19 31 L19 16 Q19 14 21 14 L30 14 Q33 14 34 17 L35 31 Z" fill="${Y}"/>
+    ${glass('M22 17 L29.5 17 Q31.5 17 32 19 L32.5 28 L22 28 Z')}${shine(25, 19, 23.5, 25)}
+    ${beacon(26, 14)}
+    <path d="M36 42 L36 57 M33 57 L39 57" stroke="${STEEL}" stroke-width="2.6"/>
+    <rect x="43" y="5" width="7" height="39" rx="1.5" fill="${Y}"/>
+    <path d="M43 12 L50 16 M50 20 L43 24 M43 28 L50 32" stroke-width="1.6"/>
+    <rect x="41" y="17" width="11" height="8" rx="1.5" fill="#3a3e45"/><path d="M41 20 L52 20" stroke="#c8452f" stroke-width="2"/>
+    <path d="M46.5 25 L46.5 54" stroke-width="3.6"/><path d="M46.5 25 L46.5 54" stroke="${STEEL}" stroke-width="1.6"/>
+    <path d="M43.5 29 L49.5 32 M43.5 35 L49.5 38 M43.5 41 L49.5 44 M43.5 47 L49.5 50" stroke-width="1.8"/>
+    <path d="M40 58 Q46.5 52 53 58 Z" fill="#3d8fd1"/>
+    <path d="M39 52 Q35 47 38 43 M54 52 Q58 47 55 43" fill="none" stroke="#7cc4f2" stroke-width="2.2"/>
+    <circle cx="37" cy="40" r="1.5" fill="#e4f4ff" stroke-width="1.2"/><circle cx="56" cy="40" r="1.5" fill="#e4f4ff" stroke-width="1.2"/>`),
+
   // ---------------------------------------------------------------- hand tools
+  // remove dirt (subtractor): downward steel blade carving earth away with a red-orange minus badge
   shovel: wrap(`
-    <path d="M57 6 L29 34" stroke-width="7"/><path d="M57 6 L29 34" stroke="#c98d4f" stroke-width="4"/>
-    <path d="M53 11 L33 31" stroke="#e8b47a" stroke-width="1.4"/>
-    <path d="M51 5 Q55 0 60 4 Q64 9 59 13 L55 9 Z" fill="${Y}"/>
-    <path d="M30 26 L38 34 L24 52 Q16 60 6 58 Q4 48 12 40 Z" fill="#b9c3cc"/>
-    <path d="M27 36 L14 50" stroke="#eef2f5" stroke-width="2.4"/>
-    <path d="M7 57 Q10 48 18 49 Q22 52 19 57 Z" fill="${SAND}" stroke="${SANDD}" stroke-width="1.6"/>`),
+    <path d="M3 57 Q11 45 20 49 L25 58 L39 58 L44 49 Q53 45 61 57 L61 61 L3 61 Z" fill="${SAND}" stroke="${SANDD}" stroke-width="1.8"/>
+    <path d="M22 50 L26 57 L38 57 L42 50" fill="none" stroke="${SANDD}" stroke-width="2"/>
+    <path d="M16 14 L25 27" stroke-width="6.4"/><path d="M16 14 L25 27" stroke="#c98d4f" stroke-width="3.6"/>
+    <path d="M11 8 Q15 4 20 8 Q22 12 18 15 L14 14 Z" fill="${Y}"/>
+    <path d="M21 28 L31 21 L40 37 Q41 47 33 53 Q23 48 20 38 Z" fill="#b9c3cc"/>
+    <path d="M28 29 L34 45" stroke="#eef2f5" stroke-width="2.2"/>
+    <path d="M15 41 L12 35 M44 42 L48 36" stroke="#d96b38" stroke-width="2.2"/>
+    <circle cx="48" cy="16" r="11" fill="#e8573c"/>
+    <path d="M42.5 16 H53.5" stroke="#ffffff" stroke-width="3.6"/>`),
 
   // the hand: lifting a grey rock off the sand, its soft shadow on the ground below
   push: wrap(`

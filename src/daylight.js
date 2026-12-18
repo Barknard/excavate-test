@@ -70,8 +70,8 @@ export class Daylight {
     sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r;
     this.orbitD = Math.max(45, r * 1.25);
     sc.near = 1; sc.far = this.orbitD * 2 + r + 30;
-    sh.bias = -0.0005;
-    sh.normalBias = Math.max(0.025, r * 0.0018);
+    sh.bias = -0.0014;
+    sh.normalBias = Math.max(0.06, r * 0.0035);
     sc.updateProjectionMatrix();
   }
 

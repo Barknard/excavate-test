@@ -1,1 +1,1 @@
-test build 14: Sprint 4 (Build 14): Directional shadows, water culling, LRU chunk cache, hose standpipe & Phase 0 complete
+test build 15: Sprint 4B (Build 15): Build/seed badge, continuous dirt subtractor, vertical clay cuts & slow slump, Well Driller water springs

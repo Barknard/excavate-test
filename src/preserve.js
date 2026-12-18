@@ -46,7 +46,13 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 // the seed this visit's world grows from: ?seed=123 in the address, else a new random one every visit
 export function preserveSeed() {
   const m = typeof location !== 'undefined' && /[?&]seed=(\d+)/.exec(location.search || '');
-  return m ? +m[1] : 1 + Math.floor(Math.random() * 2147483000);
+  if (m) return +m[1];
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return 1 + (a[0] % 2147483000);
+  }
+  return 1 + Math.floor(Math.random() * 2147483000);
 }
 
 export class Preserve {
