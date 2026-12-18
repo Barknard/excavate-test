@@ -1,1 +1,1 @@
-test build 11: Sprint 1 (Build 11): Material art overhaul ON by default + NC Red & Grey Clay
+test build 12: Build 12: Fast baked-texture Phong terrain (fixes silhouettes & FPS) + Sprint 2 spike-free piling & random Sandbox geology

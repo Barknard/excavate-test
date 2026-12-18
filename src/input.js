@@ -1304,9 +1304,11 @@ export class Input {
   tower(w) {
     // a bucket of damp sand turned upside down: a steep little tower that slumps a bit
     const r = this.brushR * 0.8, v = Math.PI * r * r * r * 1.4 / this.dx2, k = this.bucketMat;
-    this.sand.addMound(w.x, w.z, r, v * 0.5, 0.85, k);
-    this.sand.addMound(w.x, w.z, r * 0.7, v * 0.3, 0.85, k);
-    this.sand.addMound(w.x, w.z, r * 0.45, v * 0.2, 0.85, k);
+    const gk = GROUND[k] || GROUND[0], moist = gk.mPeak * gk.mMax;
+    this.sand.addMound(w.x, w.z, r, v * 0.5, moist, k);
+    this.sand.addMound(w.x, w.z, r * 0.7, v * 0.3, moist, k);
+    this.sand.addMound(w.x, w.z, r * 0.45, v * 0.2, moist, k);
+    this.sand.packAt(w.x, w.z, r * 0.75, 115 / 255, 2);
     const g = this.sand.heightAt(w.x, w.z);
     this.particles.trickle({ x: w.x, y: g, z: w.z }, 5, k);
     this.chunk(0.12);

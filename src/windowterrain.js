@@ -25,7 +25,7 @@ const QUIET_FRAMES = 12;    // a barely changed block is rewritten at least this
 
 // the toon ground material of terrain.js (its own copy, from a tiny Terrain), for the window and the far terrain
 export function groundMaterials(contour) {
-  const t = new Terrain(new Sand(16, 64), { kinds: true });
+  const t = new Terrain(new Sand(16, 64), { kinds: true, noMarks: true });
   if (contour) t.contour = contour;   // the shader reads this object when it compiles (terrain.js onBeforeCompile)
   t.mesh.geometry.dispose(); t.water.geometry.dispose();
   t.mesh.material.userData.damp = t.damp; t.mesh.material.userData.dampOn = t.dampOn;   // the far ground's shower (row 42)

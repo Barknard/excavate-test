@@ -19,6 +19,130 @@ for (let q = 0; q < NMAT; q++) {
   G_D.set([a.r, a.g, a.b], q * 3); G_E.set([b.r - a.r, b.g - a.g, b.b - a.b], q * 3); G_F.set([c.r - b.r, c.g - b.g, c.b - b.b], q * 3);
 }
 
+// Pre-baked toroidal tileable noise & Voronoi stone DataTextures: computed once on CPU (~12 ms total) so the terrain
+// fragment shader replaces expensive per-pixel noise/Voronoi loops and dFdx/dFdy derivatives with 2-3 hardware-filtered
+// texture lookups, giving 60 FPS and safe Metal/WebGL2 compilation on older iPads.
+const TEX_N = 256;
+let DETAIL_TEX = null, GRAVEL_TEX = null, WHITE_TEX = null;
+const clampU8 = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : v | 0);
+function wrapHash(ix, iy, p, seed) {
+  const x = ((ix % p) + p) % p, y = ((iy % p) + p) % p;
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function tileNoise(u, v, p, seed) {
+  const px = u * p, py = v * p;
+  const x0 = Math.floor(px), y0 = Math.floor(py);
+  const fx = px - x0, fy = py - y0;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = wrapHash(x0, y0, p, seed), b = wrapHash(x0 + 1, y0, p, seed);
+  const c = wrapHash(x0, y0 + 1, p, seed), d = wrapHash(x0 + 1, y0 + 1, p, seed);
+  const x1 = a + (b - a) * sx, x2 = c + (d - c) * sx;
+  return x1 + (x2 - x1) * sy;
+}
+function makeDataTex(data) {
+  const t = new THREE.DataTexture(data, TEX_N, TEX_N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.colorSpace = THREE.NoColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+function whiteMarksTex() {
+  if (WHITE_TEX) return WHITE_TEX;
+  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  WHITE_TEX = t;
+  return t;
+}
+function getDetailTex() {
+  if (DETAIL_TEX) return DETAIL_TEX;
+  const N = TEX_N, total = N * N;
+  const H = new Float32Array(total), out = new Uint8Array(total * 4);
+  for (let y = 0; y < N; y++) {
+    const v = y / N;
+    for (let x = 0; x < N; x++) {
+      const u = x / N, k = y * N + x;
+      const mac = 0.52 * tileNoise(u, v, 4, 11) + 0.30 * tileNoise(u, v, 8, 37) + 0.18 * tileNoise(u, v, 16, 73);
+      const fin = 0.48 * tileNoise(u, v, 32, 109) + 0.34 * tileNoise(u, v, 64, 151) + 0.18 * wrapHash(x, y, N, 197);
+      H[k] = 0.62 * mac + 0.38 * fin;
+      out[k * 4] = clampU8(mac * 255);
+      out[k * 4 + 1] = clampU8(fin * 255);
+    }
+  }
+  const mask = N - 1;
+  for (let y = 0; y < N; y++) {
+    const ym = ((y - 1) & mask) * N, yp = ((y + 1) & mask) * N, yr = y * N;
+    for (let x = 0; x < N; x++) {
+      const k = yr + x;
+      const dhx = H[yr + ((x + 1) & mask)] - H[yr + ((x - 1) & mask)];
+      const dhz = H[yp + x] - H[ym + x];
+      out[k * 4 + 2] = clampU8(128 + dhx * 860);
+      out[k * 4 + 3] = clampU8(128 + dhz * 860);
+    }
+  }
+  DETAIL_TEX = makeDataTex(out);
+  return DETAIL_TEX;
+}
+function voronoiPeriodic(px, py, G, seed) {
+  const nx = Math.floor(px), ny = Math.floor(py), fx = px - nx, fy = py - ny;
+  let d1 = 9, d2 = 9, bestX = 0, bestY = 0;
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      const ix = nx + i, iy = ny + j;
+      const ox = 0.5 + 0.72 * (wrapHash(ix, iy, G, seed) - 0.5);
+      const oy = 0.5 + 0.72 * (wrapHash(ix, iy, G, seed + 53) - 0.5);
+      const rx = i + ox - fx, ry = j + oy - fy;
+      const d = rx * rx + ry * ry;
+      if (d < d1) { d2 = d1; d1 = d; bestX = ix; bestY = iy; }
+      else if (d < d2) d2 = d;
+    }
+  }
+  const s1 = Math.sqrt(d1), s2 = Math.sqrt(d2);
+  return { edge: s2 - s1, id: wrapHash(bestX, bestY, G, seed + 97) };
+}
+function getGravelTex() {
+  if (GRAVEL_TEX) return GRAVEL_TEX;
+  const N = TEX_N, total = N * N, gh = new Float32Array(total), out = new Uint8Array(total * 4);
+  const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let y = 0; y < N; y++) {
+    const v = y / N;
+    for (let x = 0; x < N; x++) {
+      const u = x / N, k = y * N + x;
+      const c = voronoiPeriodic(u * 10, v * 10, 10, 31);
+      const f = voronoiPeriodic(u * 20 + 0.37, v * 20 + 0.71, 20, 89);
+      const useC = ss(0.05, 0.17, c.edge) * ss(0.22, 0.40, c.id);
+      const edge = f.edge + (c.edge - f.edge) * useC;
+      const stId = useC >= 0.5 ? c.id : f.id;
+      const stRand = wrapHash(Math.floor(stId * 256), 7, 256, 17);
+      const crev = ss(0.0, 0.095, edge);
+      const facet = Math.min(1, edge * 1.65) * (0.76 + 0.24 * stRand);
+      gh[k] = crev * (0.35 + 0.65 * facet);
+      const shade = Math.max(0, Math.min(1, 0.64 + 0.40 * crev));
+      out[k * 4] = clampU8(shade * 255);
+      out[k * 4 + 1] = clampU8(stId * 255);
+    }
+  }
+  const mask = N - 1;
+  for (let y = 0; y < N; y++) {
+    const ym = ((y - 1) & mask) * N, yp = ((y + 1) & mask) * N, yr = y * N;
+    for (let x = 0; x < N; x++) {
+      const k = yr + x;
+      const dgx = gh[yr + ((x + 1) & mask)] - gh[yr + ((x - 1) & mask)];
+      const dgz = gh[yp + x] - gh[ym + x];
+      out[k * 4 + 2] = clampU8(128 + dgx * 620);
+      out[k * 4 + 3] = clampU8(128 + dgz * 620);
+    }
+  }
+  GRAVEL_TEX = makeDataTex(out);
+  return GRAVEL_TEX;
+}
+
 export class Terrain {
   // opts.kinds: draw every kind of ground in GROUND (the Nature Preserve's snow, mud, rock, red rock, grass, asphalt and grey clay too,
   // read from extra vertex attributes, gmat2, gmat3, gmat4); without it the sandbox's four kinds, rock, asphalt (gmat2) and grey clay (gmat3)
@@ -32,6 +156,7 @@ export class Terrain {
     // no shower has wet anything.
     const NJ = DAMP_KNOTS.length, kn = DAMP_KNOTS.map((v) => v.toFixed(4));
     const xDV = XK ? `
+float dampM = color.r;
 if (uDampOn > 0.5 && color.r < ${kn[NJ - 1]}) {
   float wv[${NK}];
   wv[1] = gmat.x; wv[2] = gmat.y; wv[3] = gmat.z; wv[4] = gmat2.x; wv[5] = gmat2.y; wv[6] = gmat2.z; wv[7] = gmat2.w; wv[8] = gmat3.x; wv[9] = gmat4.x;${NK > 10 ? ' wv[10] = gmat4.y;' : ''}
@@ -41,7 +166,7 @@ if (uDampOn > 0.5 && color.r < ${kn[NJ - 1]}) {
   for (int k = 0; k < ${NK}; k++) for (int j = 0; j < ${NJ}; j++) dk[j] += wv[k] * uDamp[k * ${NJ} + j];
   float m = color.r, f = dk[${NJ - 1}];
 ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) f = mix(dk[${j}], dk[${j + 1}], (m - ${kn[j]}) / ${(DAMP_KNOTS[j + 1] - DAMP_KNOTS[j]).toFixed(4)});`).join('\n')}
-  vDampM = max(m, f);
+  dampM = max(m, f);
 }` : '';
     this.rockKind = XR;
     const n = sand.n;
@@ -100,13 +225,19 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
 
     // track prints and finger marks live in a texture laid over the sand; they wear away where sand moves
     this.marksPx = 1024;
-    this.marksCanvas = document.createElement('canvas');
-    this.marksCanvas.width = this.marksCanvas.height = this.marksPx;
-    this.mctx = this.marksCanvas.getContext('2d');
-    if (this.mctx) { this.mctx.fillStyle = '#ffffff'; this.mctx.fillRect(0, 0, this.marksPx, this.marksPx); }
-    this.marks = new THREE.CanvasTexture(this.marksCanvas);
-    this.marks.colorSpace = THREE.SRGBColorSpace;
-    this.marks.anisotropy = 4;
+    if (opts.noMarks) {
+      this.marksCanvas = null;
+      this.mctx = null;
+      this.marks = whiteMarksTex();
+    } else {
+      this.marksCanvas = document.createElement('canvas');
+      this.marksCanvas.width = this.marksCanvas.height = this.marksPx;
+      this.mctx = this.marksCanvas.getContext('2d');
+      if (this.mctx) { this.mctx.fillStyle = '#ffffff'; this.mctx.fillRect(0, 0, this.marksPx, this.marksPx); }
+      this.marks = new THREE.CanvasTexture(this.marksCanvas);
+      this.marks.colorSpace = THREE.SRGBColorSpace;
+      this.marks.anisotropy = 4;
+    }
     this.marksDirty = 0;
     this.marksFade = 0;
     // made here, not on first use, so every Terrain keeps one shape and V8 keeps update() in fast code
@@ -123,11 +254,25 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
     this.contour = { value: 1 };   // elevation lines on (1) or off (0)
     const mat = OLD_LOOK
       ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), map: this.marks })
-      : new THREE.MeshStandardMaterial({ vertexColors: true, map: this.marks, metalness: 0.0, roughness: 0.92 });
-    // the preserve's extra kinds: snow, mud, rock, red rock (gmat2), grass (gmat3.x), asphalt (gmat4.x) and grey clay (gmat4.y)
-    const xV = XK ? `\nattribute vec4 gmat2;\nattribute vec4 gmat3;\nattribute vec4 gmat4;\nvarying vec4 vMat2;\nvarying float vGrass;\nvarying float vRough;\nvarying vec2 vDig;\nvarying vec2 vMat4;\nvarying float vDampM;\nuniform float uDamp[${NK * DAMP_KNOTS.length}];\nuniform float uDampOn;` : '\nattribute vec4 gmat2;\nattribute vec4 gmat3;\nvarying float vRock;\nvarying float vAsph;\nvarying float vGrey;\nvarying float vRough;\nvarying vec2 vDig;';
-    const xVm = XK ? `\nvMat2 = gmat2;\nvGrass = gmat3.x;\nvRough = gmat3.y;\nvDig = gmat3.zw;\nvMat4 = gmat4.xy;\nvDampM = color.r;${xDV}` : '\nvRock = gmat2.z;\nvAsph = gmat2.w;\nvGrey = gmat3.x;\nvRough = gmat2.x;\nvDig = vec2(gmat2.y, 1.0);';
-    const xF = XK ? '\nvarying vec4 vMat2;\nvarying float vGrass;\nvarying float vRough;\nvarying vec2 vDig;\nvarying vec2 vMat4;\nvarying float vDampM;' : '\nvarying float vRock;\nvarying float vAsph;\nvarying float vGrey;\nvarying float vRough;\nvarying vec2 vDig;';
+      : new THREE.MeshPhongMaterial({ vertexColors: true, map: this.marks, specular: new THREE.Color(0x8a8278), shininess: 28 });
+    // Pack all custom varyings into 5 vecs (XK) or 4 vecs (XR) so total varyings stay <= 12 (safe on WebGL2/Metal mobile).
+    const xV = XK
+      ? `\nattribute vec4 gmat2;\nattribute vec4 gmat3;\nattribute vec4 gmat4;\nvarying vec4 vMat2;\nvarying vec3 vM4D;\nuniform float uDamp[${NK * DAMP_KNOTS.length}];\nuniform float uDampOn;`
+      : '\nattribute vec4 gmat2;\nattribute vec4 gmat3;\nvarying vec2 vAG;';
+    const xVm = XK
+      ? `\nvMat = gmat.xyz;\nvHPGR = vec4(transformed.y, gmat.w, gmat3.x, gmat3.y);\nvXZD = vec4(transformed.xz, gmat3.zw);\nvMat2 = gmat2;${xDV}\nvM4D = vec3(gmat4.xy, dampM);`
+      : '\nvMat = gmat.xyz;\nvHPGR = vec4(transformed.y, gmat.w, gmat2.z, gmat2.x);\nvXZD = vec4(transformed.xz, gmat2.y, 1.0);\nvAG = vec2(gmat2.w, gmat3.x);';
+    const xF = XK
+      ? '\nvarying vec4 vMat2;\nvarying vec3 vM4D;'
+      : '\nvarying vec2 vAG;';
+    const unpackF = `
+          float vH = vHPGR.x;
+          float vPack = vHPGR.y;
+          float vRough = vHPGR.w;
+          vec2 vXZ = vXZD.xy;
+          vec2 vDig = vXZD.zw;` + (XK
+      ? '\n          float vGrass = vHPGR.z;\n          vec2 vMat4 = vM4D.xy;\n          float vDampM = vM4D.z;'
+      : '\n          float vRock = vHPGR.z;\n          float vAsph = vAG.x;\n          float vGrey = vAG.y;');
     const xW = XK ? `
           vec4 gm2 = clamp(vMat2 + (gs2 - 0.5) * 2.4 * vMat2 * (1.0 - vMat2), 0.0, 1.0);
           float gg = clamp(vGrass + (gs2 - 0.5) * 2.4 * vGrass * (1.0 - vGrass), 0.0, 1.0);
@@ -205,12 +350,12 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           matTint += (lt - vec3(1.0)) * (w8 * 0.65 * lon);`;
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 gmat;\nvarying float vH;\nvarying vec2 vXZ;\nvarying vec3 vMat;\nvarying float vPack;' + xV)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = transformed.y;\nvXZ = transformed.xz;\nvMat = gmat.xyz;\nvPack = gmat.w;' + xVm);
+        .replace('#include <common>', '#include <common>\nattribute vec4 gmat;\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;' + xV)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>' + xVm);
       if (OLD_LOOK) {
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', `#include <common>\nvarying float vH;\nvarying vec2 vXZ;\nvarying vec3 vMat;\nvarying float vPack;\nuniform float uContour;\nuniform vec3 uGD[${NMAT}];\nuniform vec3 uGE[${NMAT}];\nuniform vec3 uGF[${NMAT}];\nuniform vec3 uFloor;\nfloat sandHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }` + xF)
-          .replace('#include <color_fragment>', `
+          .replace('#include <common>', `#include <common>\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;\nuniform float uContour;\nuniform vec3 uGD[${NMAT}];\nuniform vec3 uGE[${NMAT}];\nuniform vec3 uGF[${NMAT}];\nuniform vec3 uFloor;\nfloat sandHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }` + xF)
+          .replace('#include <color_fragment>', `${unpackF}
             float gs = sandHash(floor(vXZ * 34.0));
             float gs2 = sandHash(floor(vXZ * 13.0) + 7.0);
             vec3 gm = clamp(vMat + (gs2 - 0.5) * 2.4 * vMat * (1.0 - vMat), 0.0, 1.0);${xW}
@@ -254,85 +399,46 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
       } else {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
-varying float vH;
-varying vec2 vXZ;
+varying vec4 vHPGR;
+varying vec4 vXZD;
 varying vec3 vMat;
-varying float vPack;
 uniform float uContour;
 uniform vec3 uGD[${NMAT}];
 uniform vec3 uGE[${NMAT}];
 uniform vec3 uGF[${NMAT}];
-uniform vec3 uFloor;${xF}
+uniform vec3 uFloor;
+uniform sampler2D uDetailTex;
+uniform sampler2D uGravelTex;${xF}
 float sandHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
-}
-vec2 sandHash2(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.xx + p3.yz) * p3.zy);
-}
-float sNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(sandHash(i), sandHash(i + vec2(1.0, 0.0)), u.x),
-    mix(sandHash(i + vec2(0.0, 1.0)), sandHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-float sFbm(vec2 p) {
-  return 0.65 * sNoise(p) + 0.35 * sNoise(p * 2.13 + vec2(17.3, 9.1));
-}
-vec3 voronoiStone(vec2 p) {
-  vec2 n = floor(p), f = fract(p);
-  float d1 = 8.0, d2 = 8.0;
-  vec2 bestId = n;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 id = n + g;
-      vec2 o = 0.5 + 0.72 * (sandHash2(id) - 0.5);
-      vec2 r = g + o - f;
-      float d = dot(r, r);
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-        bestId = id;
-      } else if (d < d2) {
-        d2 = d;
-      }
-    }
-  }
-  d1 = sqrt(d1);
-  d2 = sqrt(d2);
-  return vec3(d2 - d1, d1, sandHash(bestId + 19.3));
-}
-float pertW(float rw, vec2 q, float id) {
-  if (rw <= 0.001 || rw >= 0.999) return rw;
-  float bn = (sFbm(q + vec2(id * 7.31, id * 3.17)) - 0.5) * 1.8;
-  return clamp(rw + bn * rw * (1.0 - rw), 0.0, 1.0);
 }`)
-          .replace('#include <color_fragment>', `
+          .replace('#include <color_fragment>', `${unpackF}
+          // Derivatives strictly unconditional at top of shader so Metal/ANGLE never see divergent fwidth/dFdx.
+          vec2 fXZ = fwidth(vXZ);
+          float fwH = fwidth(vH);
           vec2 p3 = vec2(vXZ.x + vH * 0.45, vXZ.y - vH * 0.35);
+          vec4 dtM = texture2D(uDetailTex, p3 * 0.14);
+          vec4 dtF = texture2D(uDetailTex, p3 * 0.62 + vec2(0.37, 0.19));
+          float mac = dtM.r, fin = dtF.g;
           float wall = clamp(1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0, 1.0);
           float wallSteep = smoothstep(0.14, 0.55, wall);
-          vec2 bq = p3 * 4.8;
+          float bn = (mac - 0.5) * 0.65;
           float rw1 = vMat.x, rw2 = vMat.y, rw3 = vMat.z;
           ${XK ? 'float rw4 = vMat2.x, rw5 = vMat2.y, rw6 = vMat2.z, rw7 = vMat2.w, rw8 = vGrass, rw9 = vMat4.x, rw10 = vMat4.y;' : 'float rw4 = 0.0, rw5 = 0.0, rw6 = vRock, rw7 = 0.0, rw8 = 0.0, rw9 = vAsph, rw10 = vGrey;'}
           float rw0 = max(0.0, 1.0 - (rw1 + rw2 + rw3 + rw4 + rw5 + rw6 + rw7 + rw8 + rw9 + rw10));
-          float w0 = pertW(rw0, bq, 0.0);
-          float w1 = pertW(rw1, bq, 1.0);
-          float w2 = pertW(rw2, bq, 2.0);
-          float w3 = pertW(rw3, bq, 3.0);
-          float w4 = pertW(rw4, bq, 4.0);
-          float w5 = pertW(rw5, bq, 5.0);
-          float w6 = pertW(rw6, bq, 6.0);
-          float w7 = pertW(rw7, bq, 7.0);
-          float w8 = pertW(rw8, bq, 8.0);
+          float w0 = clamp(rw0 + bn * rw0 * (1.0 - rw0), 0.0, 1.0);
+          float w1 = clamp(rw1 + bn * rw1 * (1.0 - rw1), 0.0, 1.0);
+          float w2 = clamp(rw2 + bn * rw2 * (1.0 - rw2), 0.0, 1.0);
+          float w3 = clamp(rw3 + bn * rw3 * (1.0 - rw3), 0.0, 1.0);
+          float w4 = clamp(rw4 + bn * rw4 * (1.0 - rw4), 0.0, 1.0);
+          float w5 = clamp(rw5 + bn * rw5 * (1.0 - rw5), 0.0, 1.0);
+          float w6 = clamp(rw6 + bn * rw6 * (1.0 - rw6), 0.0, 1.0);
+          float w7 = clamp(rw7 + bn * rw7 * (1.0 - rw7), 0.0, 1.0);
+          float w8 = clamp(rw8 + bn * rw8 * (1.0 - rw8), 0.0, 1.0);
           float w9 = smoothstep(0.35, 0.65, rw9);
-          float w10 = pertW(rw10, bq, 10.0);
+          float w10 = clamp(rw10 + bn * rw10 * (1.0 - rw10), 0.0, 1.0);
           float nonA = w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8 + w10;
           if (nonA > 1e-5) {
             float sNonA = (1.0 - w9) / nonA;
@@ -343,7 +449,7 @@ float pertW(float rw, vec2 q, float id) {
             w9 = 1.0;
           }
           float dig0 = vDig.x * ${DIG_MAX};
-          float dig = dig0 + (sFbm(p3 * 3.5) - 0.5) * 0.14 * step(0.02, dig0);
+          float dig = dig0 + (mac - 0.5) * 0.14 * step(0.02, dig0);
           float overRock = vDig.y * ${DIG_MAX};
           float matMo = ${XK ? 'vDampM' : 'vColor.r'};
           matMo = max(matMo, w0 * (0.3 * smoothstep(0.15, 0.5, dig) + 0.25 * smoothstep(0.5, 2.0, dig)));
@@ -360,145 +466,115 @@ float pertW(float rw, vec2 q, float id) {
                     + w9 * (uGD[9] + uGE[9] * gt1 + uGF[9] * gt2)
                     + w10 * (uGD[10] + uGE[10] * gt1 + uGF[10] * gt2);${xPStd}
           if (w8 > 0.001) gcol = mix(gcol, uGD[1] + uGE[1] * gt1 + uGF[1] * gt2, w8 * smoothstep(0.28, 0.68, wall) * 0.72);
-          float nCoarse = sNoise(p3 * 2.6);
-          float nMid = sNoise(p3 * 6.8 + vec2(5.3, 11.7));
-          float nFine = sNoise(p3 * 19.5 + vec2(13.1, 2.9));
-          float strata = sNoise(vec2(vH * 5.2 + nCoarse * 0.7, 3.7));
+          float strata = sin(vH * 5.2 + mac * 2.4) * 0.5 + 0.5;
           float packSmooth = smoothstep(0.55, 1.0, vPack);
           float sp = 0.0;
-          float bumpH = 0.0;
-          float rMat = 0.0;
+          float wetSheen = 0.0;
           float sWet = clamp(matMo, 0.0, 1.0);
+          vec2 bumpXZ = vec2(0.0);
           vec3 matTint = vec3(1.0);
           if (w0 > 0.001) {
-            float ripple = sin(p3.x * 24.0 + nCoarse * 3.4) * 0.5 + 0.5;
-            float rWave = pow(ripple, 1.4) - 0.5;
-            float sGrain = nFine - 0.5;
-            sp += w0 * (0.97 + 0.055 * rWave + 0.07 * sGrain);
-            bumpH += w0 * (rWave * 0.36 + sGrain * 0.22) * (1.0 - 0.55 * sWet);
-            rMat += w0 * mix(0.94, 0.58, sWet);
+            float ripple = sin(p3.x * 20.0 + mac * 3.2) * 0.5 + 0.5;
+            float rWave = ripple * ripple - 0.5;
+            sp += w0 * (0.97 + 0.055 * rWave + 0.075 * (fin - 0.5));
+            bumpXZ += w0 * (1.0 - 0.55 * sWet) * (vec2(cos(p3.x * 20.0 + mac * 3.2) * 0.08, 0.0) + (dtF.ba - 0.5) * 0.14);
+            wetSheen += w0 * mix(0.03, 0.45, sWet);
           }
           if (w1 > 0.001) {
-            float clod = sNoise(p3 * 3.6 + vec2(2.1, 8.4));
-            float humus = smoothstep(0.76, 0.92, sNoise(p3 * 14.0 + vec2(9.2, 4.1)));
-            sp += w1 * (0.89 + 0.16 * clod + 0.10 * (nFine - 0.5) - 0.14 * humus);
-            bumpH += w1 * ((clod - 0.5) * 0.65 + (nFine - 0.5) * 0.38);
-            rMat += w1 * mix(0.93, 0.42, sWet);
+            float humus = smoothstep(0.74, 0.92, fin);
+            sp += w1 * (0.90 + 0.16 * (mac - 0.5) + 0.11 * (fin - 0.5) - 0.13 * humus);
+            bumpXZ += w1 * ((dtM.ba - 0.5) * 0.24 + (dtF.ba - 0.5) * 0.22);
+            wetSheen += w1 * mix(0.04, 0.55, sWet);
           }
           if (w2 > 0.001) {
-            vec3 vCoarse = voronoiStone(p3 * 4.2);
-            vec2 pRot = mat2(0.8910, -0.4540, 0.4540, 0.8910) * (p3 * 9.6) + vec2(11.3, 4.7);
-            vec3 vFine = voronoiStone(pRot);
-            float useC = smoothstep(0.05, 0.16, vCoarse.x) * smoothstep(0.20, 0.36, vCoarse.z);
-            float edgeD = mix(vFine.x, vCoarse.x, useC);
-            float stId = mix(vFine.z, vCoarse.z, useC);
-            float stId2 = sandHash(vec2(floor(stId * 256.0), 7.9));
-            float crev = smoothstep(0.0, 0.085, edgeD);
-            float facet = clamp(edgeD * 1.45, 0.0, 1.0) * (0.72 + 0.28 * stId2);
-            vec3 stTone = stId < 0.28 ? vec3(0.82, 0.88, 0.98)
-                        : stId < 0.62 ? vec3(1.12, 1.06, 0.94)
-                        : stId < 0.86 ? vec3(0.74, 0.73, 0.77)
-                        : vec3(1.22, 1.19, 1.14);
-            vec3 grTint = mix(vec3(0.46, 0.44, 0.42), stTone * (0.86 + 0.24 * stId2), crev);
-            matTint += (grTint - vec3(1.0)) * w2;
-            sp += w2 * (0.62 + 0.44 * crev + 0.08 * (nFine - 0.5));
-            bumpH += w2 * (crev * (0.35 + 0.75 * facet) - 0.45);
-            rMat += w2 * mix(0.84, 0.48, sWet);
+            vec4 gv = texture2D(uGravelTex, p3 * 0.46);
+            float stId = gv.g;
+            vec3 stTone = stId < 0.28 ? vec3(0.84, 0.90, 0.99)
+                        : stId < 0.62 ? vec3(1.11, 1.06, 0.95)
+                        : stId < 0.86 ? vec3(0.78, 0.77, 0.80)
+                        : vec3(1.18, 1.15, 1.10);
+            vec3 grTint = mix(vec3(0.76, 0.74, 0.71), stTone, gv.r);
+            matTint += (grTint - vec3(1.0)) * (w2 * w2);
+            sp += w2 * (mix(0.74, 1.06, gv.r) + 0.06 * (fin - 0.5));
+            bumpXZ += w2 * (gv.ba - 0.5) * 0.52;
+            wetSheen += w2 * mix(0.08, 0.56, sWet);
           }
           if (w3 > 0.001) {
             float cWet = smoothstep(0.15, 0.85, sWet);
-            float clodPlane = sNoise(p3 * 5.8 + vec2(3.7, 1.9));
-            sp += w3 * (0.94 + 0.10 * (clodPlane - 0.5) + 0.14 * (strata - 0.5) * wallSteep + 0.04 * (nFine - 0.5));
-            bumpH += w3 * ((clodPlane - 0.5) * 0.55 * (1.0 - 0.65 * cWet) + (strata - 0.5) * 0.45 * wallSteep);
-            rMat += w3 * mix(0.86, 0.28, cWet);
+            sp += w3 * (0.95 + 0.10 * (mac - 0.5) + 0.13 * (strata - 0.5) * wallSteep + 0.04 * (fin - 0.5));
+            bumpXZ += w3 * ((dtM.ba - 0.5) * 0.22 * (1.0 - 0.65 * cWet) + vec2(0.0, (strata - 0.5) * 0.14 * wallSteep));
+            wetSheen += w3 * mix(0.06, 0.80, cWet);
           }
           if (w4 > 0.001) {
-            float drift = sNoise(p3 * 2.1 + vec2(4.4, 8.2)) - 0.5;
-            float sparkle = step(0.985, sandHash(floor(p3 * 36.0)));
-            sp += w4 * (0.99 + 0.03 * drift + 0.05 * sparkle);
-            bumpH += w4 * (drift * 0.30);
-            rMat += w4 * mix(0.68, 0.45, sWet);
+            float sparkle = step(0.955, fin);
+            sp += w4 * (0.99 + 0.035 * (mac - 0.5) + 0.045 * sparkle);
+            bumpXZ += w4 * (dtM.ba - 0.5) * 0.12;
+            wetSheen += w4 * mix(0.18, 0.45, sWet);
           }
           if (w5 > 0.001) {
-            float flowLobe = sNoise(p3 * 4.2 + vec2(nCoarse * 1.1, 2.3)) - 0.5;
-            sp += w5 * (0.94 + 0.10 * flowLobe + 0.04 * (nMid - 0.5));
-            bumpH += w5 * (flowLobe * 0.32 * (1.0 - 0.5 * sWet));
-            rMat += w5 * mix(0.65, 0.20, sWet);
+            sp += w5 * (0.95 + 0.10 * (mac - 0.5) + 0.04 * (fin - 0.5));
+            bumpXZ += w5 * (dtM.ba - 0.5) * 0.16 * (1.0 - 0.5 * sWet);
+            wetSheen += w5 * mix(0.18, 0.88, sWet);
           }
           if (w6 + w7 > 0.001) {
             vec2 rc = vec2(dot(vXZ, vec2(-0.75, 0.95)) * 1.3 + vH * 0.25, dot(vXZ, vec2(0.95, 0.75)) * 1.3 + vH * 1.9);
             rc.x += 3.0 * sandHash(vec2(floor(rc.y), 3.0));
-            vec2 rid = floor(rc), rf = fract(rc), rw = fwidth(rc);
+            vec2 rid = floor(rc), rf = fract(rc);
+            vec2 rw = vec2(abs(fXZ.x * 0.975) + abs(fXZ.y * 1.235) + fwH * 0.25, abs(fXZ.x * 1.235) + abs(fXZ.y * 0.975) + fwH * 1.9);
             float rh = sandHash(rid + 31.0);
             float jx = (1.0 - smoothstep(rw.x * 0.8, rw.x * 1.8 + 0.05, rf.x)) * step(0.4, sandHash(rid + 17.0));
             float jy = (1.0 - smoothstep(rw.y * 0.8, rw.y * 1.8 + 0.04, rf.y)) * (0.55 + 0.45 * sandHash(rid + 7.0));
             float crack = max(jx, jy) * (1.0 - smoothstep(0.3, 0.7, rw.x + rw.y));
             float ledge = smoothstep(0.72, 0.97, rf.y);
-            float band = 0.5 + 0.5 * sin(vH * 6.5 + 3.0 * sNoise(vXZ * 0.4 + 5.0));
-            sp += w6 * (0.82 + 0.20 * rh + 0.08 * ledge + 0.04 * (nFine - 0.5) - 0.40 * crack)
-                + w7 * (0.85 + 0.10 * rh + 0.13 * band + 0.04 * (nFine - 0.5) - 0.18 * crack);
+            float band = 0.5 + 0.5 * sin(vH * 6.5 + 3.0 * (mac - 0.5));
+            sp += w6 * (0.82 + 0.20 * rh + 0.08 * ledge + 0.04 * (fin - 0.5) - 0.40 * crack)
+                + w7 * (0.85 + 0.10 * rh + 0.13 * band + 0.04 * (fin - 0.5) - 0.18 * crack);
             matTint += (vec3(0.95, 0.98, 1.04) - vec3(1.0)) * w6;
-            bumpH += w6 * (0.45 * ledge - 0.65 * crack + 0.20 * (nFine - 0.5))
-                   + w7 * (0.38 * band - 0.35 * crack + 0.20 * (nFine - 0.5));
-            rMat += (w6 + w7) * mix(0.85, 0.42, sWet);
+            bumpXZ += (w6 + w7) * (dtF.ba - 0.5) * 0.22;
+            wetSheen += (w6 + w7) * mix(0.06, 0.48, sWet);
           }
           if (w8 > 0.001) {
-            float tuft = sNoise(p3 * 16.0 + vec2(3.1, 7.7));
-            float darkTuft = smoothstep(0.78, 0.94, nMid);
-            sp += w8 * (0.93 + 0.14 * (tuft - 0.5) - 0.09 * darkTuft);
-            bumpH += w8 * ((tuft - 0.5) * 0.42);
-            rMat += w8 * mix(0.90, 0.68, sWet);${AUTUMN_STD}
+            float darkTuft = smoothstep(0.72, 0.92, fin);
+            sp += w8 * (0.94 + 0.13 * (mac - 0.5) + 0.10 * (fin - 0.5) - 0.08 * darkTuft);
+            bumpXZ += w8 * (dtF.ba - 0.5) * 0.20;
+            wetSheen += w8 * mix(0.04, 0.35, sWet);${AUTUMN_STD}
           }
           if (w9 > 0.001) {
-            float chip = sNoise(p3 * 28.0 + vec2(11.0, 6.0));
-            float glint = smoothstep(0.88, 0.97, sandHash(floor(p3 * 34.0) + 13.0));
             float unrolled = 1.0 - smoothstep(0.45, 0.95, vPack);
-            sp += w9 * (0.93 + 0.10 * (chip - 0.5) + 0.16 * glint - 0.07 * unrolled * (nFine - 0.5));
-            bumpH += w9 * ((chip - 0.5) * 0.50 * (0.20 + 0.80 * unrolled));
-            rMat += w9 * mix(mix(0.88, 0.72, 1.0 - unrolled), 0.24, sWet);
+            float glint = smoothstep(0.86, 0.97, fin);
+            sp += w9 * (0.94 + 0.08 * (fin - 0.5) + 0.14 * glint - 0.06 * unrolled * (mac - 0.5));
+            bumpXZ += w9 * (dtF.ba - 0.5) * 0.24 * (0.20 + 0.80 * unrolled);
+            wetSheen += w9 * mix(mix(0.12, 0.22, 1.0 - unrolled), 0.85, sWet);
           }
           if (w10 > 0.001) {
             float gWet = smoothstep(0.12, 0.80, sWet);
-            float fold = sNoise(vec2(p3.x * 5.2 + nCoarse * 1.4, p3.y * 5.2 - nCoarse * 0.9));
-            float mottle = sFbm(p3 * 3.5 + vec2(7.1, 2.8));
-            sp += w10 * (0.95 + 0.08 * (mottle - 0.5) + 0.09 * (strata - 0.5) * wallSteep);
-            bumpH += w10 * ((fold - 0.5) * 0.42 * (1.0 - 0.65 * gWet) + (strata - 0.5) * 0.30 * wallSteep);
-            rMat += w10 * mix(0.82, 0.20, gWet);
+            sp += w10 * (0.95 + 0.10 * (mac - 0.5) + 0.09 * (strata - 0.5) * wallSteep + 0.03 * (fin - 0.5));
+            bumpXZ += w10 * ((dtM.ba - 0.5) * 0.20 * (1.0 - 0.65 * gWet) + vec2(0.0, (strata - 0.5) * 0.12 * wallSteep));
+            wetSheen += w10 * mix(0.08, 0.88, gWet);
           }
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
           diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), vec3(1.0), vColor.g);
-          float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.5 * w2;
-          diffuseColor.rgb *= 1.0 + ((nCoarse - 0.5) * 0.16 + (nMid - 0.5) * 0.10) * mAmt;
+          float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2;
+          diffuseColor.rgb *= 1.0 + ((mac - 0.5) * 0.18 + (fin - 0.5) * 0.07) * mAmt;
           diffuseColor.rgb *= vec3(1.0 - 0.08 * wallSteep, 1.0 - 0.12 * wallSteep, 1.0 - 0.15 * wallSteep);
           diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g))
                             * (1.0 - 0.20 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
           diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;`)
-          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = clamp(mix(rMat, max(0.22, rMat - 0.14), 0.5 * smoothstep(0.6, 1.0, vPack)), 0.16, 0.98);`)
+          .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
+          specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           {
-            float pxFoot = max(fwidth(vXZ.x), fwidth(vXZ.y));
-            float bumpFade = (1.0 - smoothstep(0.05, 0.22, pxFoot)) * (1.0 - 0.55 * packSmooth);
-            if (bumpFade > 0.005) {
-              vec3 dPosX = dFdx(-vViewPosition);
-              vec3 dPosY = dFdy(-vViewPosition);
-              vec3 bR1 = cross(dPosY, normal);
-              vec3 bR2 = cross(normal, dPosX);
-              float bDet = dot(dPosX, bR1);
-              if (abs(bDet) > 1e-7) {
-                float bScale = 0.018 * bumpFade;
-                vec3 surfGrad = sign(bDet) * (dFdx(bumpH) * bR1 + dFdy(bumpH) * bR2);
-                normal = normalize(abs(bDet) * normal - bScale * surfGrad);
-              }
-            }
+            vec3 bRight = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+            vec3 bFwd   = normalize((viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+            normal = normalize(normal - (bRight * bumpXZ.x + bFwd * bumpXZ.y) * (1.0 - 0.55 * packSmooth));
           }`)
           .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           {
             float cv5 = vH * 2.0;
-            float fw5 = max(fwidth(cv5), 1e-4);
+            float fw5 = max(fwH * 2.0, 1e-4);
             float dd5 = abs(fract(cv5 + 0.5) - 0.5);
             float ln5 = 1.0 - smoothstep(fw5 * 0.6, fw5 * 1.9, dd5);
-            float slope = fwidth(vH) / max(fwidth(vXZ.x) + fwidth(vXZ.y), 1e-5);
+            float slope = fwH / max(fXZ.x + fXZ.y, 1e-5);
             float c = ln5 * 0.3 * (1.0 - smoothstep(0.3, 0.5, slope)) * (1.0 - smoothstep(0.2, 0.65, vRough)) * smoothstep(0.02, 0.08, vH) * uContour * max(0.0, 1.0 - 0.85 * (w6 + w7) - 0.7 * w4);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.62, 0.5, 0.38), c);
             ${XK ? `
@@ -511,11 +587,15 @@ float pertW(float rw, vec2 q, float id) {
       sh.uniforms.uContour = this.contour;
       sh.uniforms.uGD = { value: G_D.subarray(0, NMAT * 3) }; sh.uniforms.uGE = { value: G_E.subarray(0, NMAT * 3) }; sh.uniforms.uGF = { value: G_F.subarray(0, NMAT * 3) };
       sh.uniforms.uFloor = { value: FLOOR };
+      if (!OLD_LOOK) {
+        sh.uniforms.uDetailTex = { value: getDetailTex() };
+        sh.uniforms.uGravelTex = { value: getGravelTex() };
+      }
       if (XK) { sh.uniforms.uDamp = this.damp; sh.uniforms.uDampOn = this.dampOn; }
     };
     this.damp = { value: new Float32Array(NK * NJ) };   // the far ground's shower (farterrain.js points it at damp.js's numbers)
     this.dampOn = { value: 0 };
-    mat.customProgramCacheKey = () => 'sand-contours2-ground-dig1' + (OLD_LOOK ? '-old' : '-std') + (XK ? '-kinds' : '-rock');
+    mat.customProgramCacheKey = () => 'sand-contours3-ground-dig1' + (OLD_LOOK ? '-old' : '-phong') + (XK ? '-kinds' : '-rock');
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
 

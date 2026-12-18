@@ -36,7 +36,16 @@ import { playlog } from './playlog.js';   // row 64: frame times, draw calls, st
 // before the edges come into view.
 const N = 512, SIZE = 64, DEPTH = 0.9 + BED;
 // every new sandbox is a different one (?seed=123 in the address brings one back, for tests)
-const SEED = (() => { const m = /[?&]seed=(\d+)/.exec(location.search || ''); return m ? +m[1] : 1 + Math.floor(Math.random() * 2147483000); })();
+const URL_SEED = (() => { const m = /[?&]seed=(\d+)/.exec(location.search || ''); return m ? +m[1] : 0; })();
+const newRandSeed = () => {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return 1 + (a[0] % 2147483000);
+  }
+  return 1 + Math.floor(Math.random() * 2147483000);
+};
+const SEED = URL_SEED || newRandSeed();
 const H = SIZE / 2;
 const HOME = { x: -4, z: -4, heading: Math.random() * Math.PI * 2 };   // near the middle, facing a random way
 const CLOSE_SPAN = 16;     // world units across the shorter side of the screen in close-up view (zoom changes it)
@@ -472,7 +481,12 @@ function resetSandbox() {
   input.carry = 0; input.carryAt = null;
   marker.cancel();
   particles.clear();
-  if (preserve) preserve.reset(); else sand.fill(DEPTH, SEED, true);   // the preserve: its whole map as new
+  if (preserve) preserve.reset();
+  else {
+    const newSeed = URL_SEED || newRandSeed();
+    sand.roughSeed(newSeed);
+    sand.fill(DEPTH, newSeed, true);
+  }   // the preserve: its whole map as new
   extras.reset();
   builder.clear();
   terrain.clearMarks();

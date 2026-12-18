@@ -105,7 +105,7 @@ export class LoadHeap {
     // its kind's angle of repose for a fresh heap: dry, damp (steepest), soaked (slumps)
     const lo = g.loose || [34, 44, 30], ang = moist < 0.5 ? lo[0] + (lo[1] - lo[0]) * moist * 2 : lo[1] + (lo[2] - lo[1]) * Math.min(1, (moist - 0.5) * 2);
     // (gravel rolls: its pieces run on past where sand would stop, so its heap lies lower and wider)
-    const tA = Math.tan(ang * Math.PI / 180) * this.pv * (1 - 0.4 * (g.roll || 0));
+    const tA = Math.tan(ang * Math.PI / 180) * this.pv * (1 - 0.12 * (g.roll || 0));
     // how far past that it holds before it gives (its cohesion: a dry sand bite keeps a soft hump, damp soil a lump)
     const cA = 0.012 * (g.coh || 2) * (0.5 + Math.min(1, moist) * 1.5) * this.cf;   // (this.cf: each pour packs its own way)
     const r = Math.max(this.dx, this.dz) * this.pr * this.rk * (0.85 + this.rnd() * 0.3);
