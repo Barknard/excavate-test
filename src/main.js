@@ -100,22 +100,30 @@ const scatter = new SurfaceScatter(sand);
 const scenery = preserve ? { group: { visible: false }, update: () => false, coneAt: () => null, hitPoints: () => [] } : new Scenery(SIZE);
 const hose = new Hose(preserve ? { sand, audio, particles, x: -19.5, z: 19.5, y: sand.heightAt(-19.5, 19.5) - 0.1, dir: new THREE.Vector3(1, 0, -1).normalize() } : { sand, audio, particles });
 const wellCollars = new THREE.Group();
-const collarRingGeo = new THREE.TorusGeometry(0.56, 0.085, 8, 20);
-collarRingGeo.rotateX(Math.PI / 2);
-const collarRingMat = new THREE.MeshToonMaterial({ color: 0x8f8a82 });
-const collarSleeveGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.45, 16, 1, true);
-const collarSleeveMat = new THREE.MeshToonMaterial({ color: 0x3b3d42, side: THREE.DoubleSide });
+const springStoneGeo = new THREE.DodecahedronGeometry(0.14, 0);
+const springStoneMats = [
+  new THREE.MeshPhongMaterial({ color: 0x6f7378, flatShading: true, shininess: 14 }),
+  new THREE.MeshPhongMaterial({ color: 0x857f76, flatShading: true, shininess: 12 }),
+  new THREE.MeshPhongMaterial({ color: 0x5c6066, flatShading: true, shininess: 16 }),
+];
 sand.onUserSpring = (x, z) => {
   while (wellCollars.children.length >= 8) wellCollars.remove(wellCollars.children[0]);
-  const rimY = (sand.heightAt(x + 0.56, z) + sand.heightAt(x - 0.56, z) + sand.heightAt(x, z + 0.56) + sand.heightAt(x, z - 0.56)) * 0.25;
   const g = new THREE.Group();
-  const ringMesh = new THREE.Mesh(collarRingGeo, collarRingMat);
-  ringMesh.castShadow = true;
-  ringMesh.receiveShadow = true;
-  const sleeveMesh = new THREE.Mesh(collarSleeveGeo, collarSleeveMat);
-  sleeveMesh.position.y = -0.18;
-  g.add(ringMesh, sleeveMesh);
-  g.position.set(x, rimY + 0.02, z);
+  const baseAng = Math.random() * Math.PI * 2;
+  for (let i = 0; i < 7; i++) {
+    const ang = baseAng + (i / 7) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+    const rad = 0.48 + (Math.random() - 0.5) * 0.10;
+    const sx = x + Math.cos(ang) * rad;
+    const sz = z + Math.sin(ang) * rad;
+    const sy = sand.heightAt(sx, sz) - 0.03;
+    const stone = new THREE.Mesh(springStoneGeo, springStoneMats[i % springStoneMats.length]);
+    stone.position.set(sx, sy, sz);
+    stone.scale.set(0.85 + Math.random() * 0.55, 0.55 + Math.random() * 0.35, 0.8 + Math.random() * 0.5);
+    stone.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    stone.castShadow = true;
+    stone.receiveShadow = true;
+    g.add(stone);
+  }
   wellCollars.add(g);
   wakeRender();
 };
@@ -470,7 +478,7 @@ function select(s) {
   if (typeof s !== 'string' && !fleet.includes(s)) return;
   input.setSelection(s);
   for (const m of fleet) m.selected = m === s;
-  if (typeof s === 'string') { buildSelBox(null); store.data.tool = s; }
+  if (typeof s === 'string') { buildSelBox(null); stopSign.update(null); jobRing.update(null); store.data.tool = s; }
   else {
     buildSelBox(s);
     if (!s.isAwake() && !input.asleep) s.tapOnMachine();
@@ -632,6 +640,7 @@ toolbar.setMachines(fleet);
 // the job ring beside the picked machine: picks what its next tap or painted patch does (jobring.js)
 const jobRing = new JobRing({ camera, canvas, stop: stopSign, tray: toolbar, audio, ctx: { fleet, sand, paint: marker.paint },
   onPick() { input.updateCursor(null); wakeRender(); } });
+if (typeof jobRing.mountStop === 'function' && stopSign.el && stopSign.el.parentElement !== jobRing.el) jobRing.mountStop(stopSign);
 input.jobs = jobRing;
 // iOS sometimes only lets sound start on the finger lifting
 for (const ev of ['pointerup', 'touchend', 'click']) window.addEventListener(ev, () => audio.unlock(), { capture: true });
@@ -779,4 +788,4 @@ if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m)
 if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
 
 // for testing from the console
-window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

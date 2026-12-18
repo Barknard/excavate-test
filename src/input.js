@@ -100,7 +100,8 @@ const WHEEL_NOTCH = 50;    // wheel travel (pixels) for one level
 // the finger has to be to the thing, from its foot to its top
 const WORK_LOOK = 5, WORK_PX = 34;
 // the order log's few words for each job (orderlog.js): a painted patch, by the job lit on the ring or the machine's own
-const JOB_WORDS = { dig: 'dig here', load: 'load up here', fill: 'fill in here', dump: 'dump here', drop: 'unload spot here',
+const JOB_WORDS = { move: 'drive here', drill: 'drill well here', work: 'work here',
+  dig: 'dig here', load: 'load up here', fill: 'fill in here', dump: 'dump here', drop: 'unload spot here',
   fell: 'cut the trees here', stack: 'stack the logs here', push: 'push here', grade: 'grade here', roll: 'roll here',
   spray: 'wet here', scoop: 'scoop here', break: 'break the rock here', plow: 'plow here', logs: 'fetch the logs here',
   haul: 'haul from here', carry: 'carry from here', survey: 'look over here' };
@@ -273,8 +274,17 @@ export class Input {
   get tool() { return typeof this.sel === 'string' ? this.sel : null; }
   get machine() { return typeof this.sel === 'string' ? null : this.sel; }
 
+  isMoveMode(m) { return !!(m && this.jobs && typeof this.jobs.isMoveMode === 'function' && this.jobs.isMoveMode(m)); }
+  isDrillMode(m) { return !!(m && this.jobs && typeof this.jobs.isDrillMode === 'function' && this.jobs.isDrillMode(m)); }
+
   setSelection(s) {
-    if (this.machine && s !== this.sel) this.marker.cancel();
+    if (this.machine && s !== this.sel) {
+      this.marker.cancel();
+      if (this.marker.clearMovePreview) this.marker.clearMovePreview();
+      if (this.jobs && typeof this.jobs.clearDriller === 'function') this.jobs.clearDriller(typeof s === 'string' ? null : s);
+    } else if (typeof s === 'string' && this.jobs && typeof this.jobs.clearDriller === 'function') {
+      this.jobs.clearDriller(null);
+    }
     if (this.driver.m && s !== this.driver.m) this.driver.release();   // (row 107) put down: its own job carries on
     if (s !== 'push') this.letGo();   // the hand puts down what it holds
     this.sel = s;
@@ -303,10 +313,11 @@ export class Input {
   // painted patch gives it a job (areaOrder: the one lit on its job ring, or its own job without a ring).
   tapOrder(m, w) {
     if (this.driver.m === m) this.driver.release();   // (row 107) a new order: no longer driven by hand
-    const drop = this.dropLit(m), ok = drop ? this.jobs.tap(m, w) : m.goTo ? m.goTo(w) : m.command(w);
+    const drop = this.dropLit(m), drill = this.isDrillMode(m);
+    const ok = (drop || drill) ? this.jobs.tap(m, w) : m.goTo ? m.goTo(w) : m.command(w);
     if (ok && !drop) this.dropLater(m);   // a move: the patches it had waiting are forgotten
     if (ok) { this.audio.tock(); this.hooks.wake(); }   // (row 92) heard at once, with the target ring (marker.js) on the spot
-    if (ok) logOrder(m, drop ? 'unload spot here' : m.kind === 'crane' ? 'swing over here' : 'drive here');
+    if (ok) logOrder(m, drop ? 'unload spot here' : drill ? 'drill well here' : m.kind === 'crane' ? 'swing over here' : 'drive here');
     return ok;
   }
   // the Drop spot flag is lit on its ring (jobring.js): the next tap plants the team's unload flag there, near or far
@@ -314,7 +325,7 @@ export class Input {
   // a machine that can only work some ground (the feller buncher: trees and logs; the rock breaker: rock) judges each
   // painted cell as the brush goes over it (region.js judge, paint.js shows the cells it can't work in grey)
   judgeFor(m) {
-    if (!m || typeof m.canWorkAt !== 'function' || this.dropLit(m)) return null;
+    if (!m || typeof m.canWorkAt !== 'function' || this.dropLit(m) || this.isMoveMode(m) || this.isDrillMode(m)) return null;
     const job = this.jobs && this.jobs.job ? this.jobs.job(m) : undefined;   // the job lit on its ring (feller: Cut or Stack)
     return (x, z) => m.canWorkAt(x, z, job);
   }
@@ -402,7 +413,7 @@ export class Input {
     const m = this.machine, judge = !over && w && this.onMap(w) && this.judgeFor(m);
     this.hover = w && (this.sand.inside(w.x, w.z) || judge) ? w : null;
     this.workHint = judge ? !!judge(w.x, w.z) : null;   // null: no hint (a hand tool, or a machine that works anywhere)
-    this.craneHint = !over && w && m && typeof m.hookHint === 'function' ? m.hookHint(w.x, w.z) : null;
+    this.craneHint = !over && w && m && !this.isMoveMode(m) && typeof m.hookHint === 'function' ? m.hookHint(w.x, w.z) : null;
     this.updateCursor(over);
     if (this.hover && this.carry > 0 && this.ptrs.size === 0) this.carryAt = this.hover.clone();
     // the hand's catch follows the mouse (on the preserve's whole map, not only the sim window)
@@ -429,21 +440,43 @@ export class Input {
     // a second finger: pinch to zoom and drag to look around. Whatever the first finger was doing stops.
     if (this.ptrs.size === 2) {
       const [a, b] = [...this.ptrs.values()];
-      for (const q of [a, b]) { if (q.mode === 'machine') this.marker.cancel(); if (q.mode === 'road') this.roadEnd(true); q.mode = 'pan2'; }
+      for (const q of [a, b]) {
+        if (q.mode === 'machine') { this.marker.cancel(); if (this.marker.clearMovePreview) this.marker.clearMovePreview(); }
+        if (q.mode === 'road') this.roadEnd(true);
+        q.mode = 'pan2';
+      }
       this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
       this.checkCornerHold();
       return;
     }
     if (this.ptrs.size > 2) return this.dropped('many-fingers', e);
-    // the mouse's right or middle button looks around
-    if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { p.mode = 'pan'; p.rightUp = e.button === 2; if (e.button === 2 && this.machine && !this.asleep) p.assistTo = this.machineAt(p.x, p.y); return; }   // (crew hook: assistPick)
+    // the mouse's right or middle button looks around (right click on another machine teams; on empty ground/self deselects)
+    if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) {
+      p.mode = 'pan'; p.rightUp = e.button === 2;
+      if (e.button === 2 && this.machine && !this.asleep) {
+        const hitM = this.machineAt(p.x, p.y);
+        p.assistTo = hitM && hitM !== this.machine ? hitM : null;
+      }
+      return;
+    }
     if (this.asleep) return this.dropped('asleep', e);
     if (this.hooks.place && this.hooks.place.placing) { p.mode = 'place'; p.grab = this.hooks.place.grab(p.x, p.y); return; }   // a quick-build plan waiting to be placed (buildjob.js)
     p.machine = this.machineAt(p.x, p.y);
     if (p.machine) return;
     const w = this.worldAt(p.x, p.y);
     p.cur = w && this.sand.inside(w.x, w.z, 0.05) ? w : null;
-    if (this.machine) { p.mode = 'machine'; return; }
+    if (this.machine) {
+      p.mode = 'machine';
+      if (this.isMoveMode(this.machine)) {
+        p.moveOrigin = w && this.onMap(w) ? w.clone() : null;
+        p.moveFace = undefined;
+        if (p.moveOrigin && this.marker && this.marker.setMovePreview) {
+          this.marker.setMovePreview(p.moveOrigin, undefined);
+          this.hooks.wake();
+        }
+      }
+      return;
+    }
     p.mode = this.tool;
     if (p.mode === 'push') { if (w) this.reach(w); this.handPress(p, w && this.onMap(w) ? w : null); this.checkCornerHold(); return; }
     if (p.mode === 'road') { this.roadBegin(w); this.checkCornerHold(); return; }
@@ -459,7 +492,7 @@ export class Input {
   }
   toolStart(p) {
     p.last = p.cur.clone();
-    if (p.mode === 'shovel') { this.digRemove(p.cur, 0.75); this.chunk(0.06); p.dug = true; }
+    if (p.mode === 'shovel') { this.digRemove(p.cur, 0.65); this.chunk(0.06); p.dug = true; }
     if (p.mode === 'water') this.pourWater(p.cur, 0.05, true);
   }
 
@@ -540,7 +573,8 @@ export class Input {
     }
     if (p.mode === 'pan') { this.hooks.panBy(p.x - px, p.y - py); return; }
     if (p.mode === 'place') { if (p.grab) this.hooks.place.dragTo(p.x, p.y); else if (p.moved && this.ptrs.size === 1) this.hooks.panBy(p.x - px, p.y - py); this.hooks.wake(); return; }
-    if (!p.moved || p.machine || this.asleep || this.ptrs.size > 1 || !p.mode) return;
+    const moveDrag = p.mode === 'machine' && this.isMoveMode(this.machine);
+    if ((!p.moved && !moveDrag) || p.machine || this.asleep || this.ptrs.size > 1 || !p.mode) return;
     if (p.mode === 'road') { this.roadMove(this.worldAt(p.x, p.y)); return; }
     if (p.mode === 'push') { if (this.preserveApi()) { const q = this.worldAt(p.x, p.y); if (q && this.onMap(q)) this.reach(q); } this.handMove(p); return; }
     const w = this.worldAt(p.x, p.y);
@@ -550,6 +584,16 @@ export class Input {
     // a machine's paint may go anywhere on the ground (the preserve: beyond the sim window too, see onMap)
     if (!inWin && !(p.mode === 'machine' && this.onMap(w))) return;
     if (p.mode === 'machine') {
+      if (moveDrag) {
+        if (p.moveOrigin && w) {
+          const dist = Math.hypot(w.x - p.moveOrigin.x, w.z - p.moveOrigin.z);
+          p.moveFace = dist >= 0.35 ? Math.atan2(w.x - p.moveOrigin.x, w.z - p.moveOrigin.z) : undefined;
+          if (this.marker && this.marker.setMovePreview) this.marker.setMovePreview(p.moveOrigin, p.moveFace);
+          this.hooks.wake();
+        }
+        return;
+      }
+      if (this.isDrillMode(this.machine)) return;
       // the tower crane paints nothing: a drag is its job where the finger lifts (machineUp)
       if (this.machine && this.machine.kind === 'crane') return;
       // paint the work patch: a fat stroke of orange marking paint, about as wide as the machine works
@@ -580,8 +624,8 @@ export class Input {
     if (this.ptrs.size < 2) this.pinch = null;
     if (p.mode === 'pan' || p.mode === 'pan2') {
       if (p.assistTo && !p.moved) this.assistPick(p.assistTo);   // (crew hook: assistPick)
-      // (row 93) a right click on empty ground with a machine picked puts it down (a right drag still looks around)
-      else if (p.rightUp && !p.moved && !p.assistTo && this.machine && !this.machineAt(p.x, p.y)) this.hooks.select(null);
+      // (row 93) a right click on empty ground (or self) with a machine picked puts it down (a right drag still looks around)
+      else if (p.rightUp && !p.moved && !p.assistTo && this.machine) this.hooks.select(null);
       return;
     }
     const quick = performance.now() - p.t0 < TAP_MS && !p.moved;
@@ -598,7 +642,7 @@ export class Input {
     // (not with the crane picked: then a tap on a toy, rock or stick is for the hook)
     const craneTap = p.mode === 'machine' && this.machine && this.machine.kind === 'crane';
     // (row 40) nor on a rock or a log the picked rock breaker or feller is about to work (workTap)
-    const workPick = quick && p.cur && p.mode === 'machine' && !!this.pickWork(this.machine, p.cur, p.x, p.y);
+    const workPick = quick && p.cur && p.mode === 'machine' && !this.isMoveMode(this.machine) && !this.isDrillMode(this.machine) && !!this.pickWork(this.machine, p.cur, p.x, p.y);
     const poked = quick && p.cur && this.hooks.poke && !craneTap && !workPick ? this.hooks.poke(p.cur) : false;
     if (p.mode === 'machine') { this.machineUp(p, quick); return; }
     if (p.mode === 'shovel') {
@@ -616,7 +660,7 @@ export class Input {
 
   cancel(e) {
     const p = this.ptrs.get(e.pointerId);
-    if (p && p.mode === 'machine') this.marker.cancel();
+    if (p && p.mode === 'machine') { this.marker.cancel(); if (this.marker.clearMovePreview) this.marker.clearMovePreview(); }
     if (p && p.hand) this.letGo();
     this.ptrs.delete(e.pointerId); this.clearHold();
     if (this.ptrs.size < 2) this.pinch = null;
@@ -717,6 +761,53 @@ export class Input {
   machineUp(p, quick) {
     const m = this.machine;
     if (!m) return;
+    if (p.moveOrigin !== undefined && this.marker && this.marker.clearMovePreview) this.marker.clearMovePreview();
+    if (this.isMoveMode(m)) {
+      if (!p.moved && quick && this.tapHose(p.x, p.y)) return;
+      const targetW = p.moveOrigin || p.cur || this.worldAt(p.x, p.y);
+      if (!targetW || !this.onMap(targetW)) { if (quick) this.tapScenery(p.x, p.y); return; }
+      const face = Number.isFinite(p.moveFace) ? p.moveFace : undefined;
+      const goTarget = face !== undefined ? Object.assign(targetW.clone(), { face }) : targetW;
+      const opts = face !== undefined ? { face } : undefined;
+      if (this.driver.m === m) this.driver.release();
+      if (!p.cur && this.hooks.trip && this.hooks.trip(m, goTarget, opts)) {
+        this.dropLater(m); this.particles.tapPuff(goTarget); this.audio.tock(); this.hooks.commanded(m); logOrder(m, 'long drive there'); return;
+      }
+      this.particles.tapPuff(goTarget);
+      if (this.hooks.trip && this.hooks.trip(m, goTarget, opts)) {
+        this.dropLater(m); this.audio.tock(); this.hooks.commanded(m); logOrder(m, 'long drive there'); return;
+      }
+      const ok = m.goTo ? m.goTo(goTarget, opts) : m.command(goTarget);
+      if (ok) {
+        this.dropLater(m);
+        this.audio.tock();
+        this.hooks.commanded(m);
+        this.hooks.wake();
+        logOrder(m, m.kind === 'crane' ? 'swing over here' : 'drive here');
+      }
+      return;
+    }
+    if (this.isDrillMode(m)) {
+      if (!p.moved && quick && this.tapHose(p.x, p.y)) return;
+      const w = p.cur || this.worldAt(p.x, p.y);
+      if (!w || !this.onMap(w)) { if (quick) this.tapScenery(p.x, p.y); return; }
+      if (this.driver.m === m) this.driver.release();
+      this.particles.tapPuff(w);
+      if (this.hooks.trip && this.hooks.trip(m, w)) {
+        this.dropLater(m); this.audio.tock(); this.hooks.commanded(m);
+        if (this.jobs && this.jobs.drilled) this.jobs.drilled(m, true);
+        logOrder(m, 'drill well here');
+        return;
+      }
+      const ok = this.jobs.tap(m, w);
+      if (ok) {
+        this.dropLater(m);
+        this.hooks.commanded(m);
+        this.hooks.wake();
+        logOrder(m, 'drill well here');
+      }
+      return;
+    }
     const P = this.marker.paint;
     const s = P.painting ? P.end() : null;
     const dwelt = this.air.dwelt; this.air.stop();
@@ -809,9 +900,9 @@ export class Input {
   digRemove(w, scale = 1) {
     const r = this.brushR, mo = { v: 0 };
     const ground = this.sand.heightAt(w.x, w.z);
-    const cutDepth = r * 0.55;
-    const vol = Math.PI * r * r * 0.48 * scale / this.dx2;
-    const got = this.sand.cutBelow(w.x, w.z, r, Math.max(0, ground - cutDepth), vol, mo, { steep: true });
+    const depthStep = Math.min(r * 0.35, 0.22 * Math.max(0.25, Math.min(1.2, scale)));
+    const vol = Math.PI * r * r * depthStep * 0.95 / this.dx2;
+    const got = this.sand.cutBelow(w.x, w.z, r, Math.max(0, ground - depthStep), vol, mo, { steep: true, bevel: 0.32 });
     if (got > 0) {
       this.particles.spray({ x: w.x, y: ground, z: w.z }, Math.max(2, Math.round((3 + r * 2) * Math.min(1, scale))), mo.mat);
       if (mo.v < 0.5 && Math.random() < 0.65) this.particles.dust({ x: w.x, y: ground, z: w.z }, 1);
@@ -822,7 +913,7 @@ export class Input {
   }
 
   shovelDrag(p, w, d = 0.25) {
-    this.digRemove(w, Math.max(0.18, d * 0.75));
+    this.digRemove(w, Math.min(0.65, Math.max(0.18, d * 0.45)));
     p.dug = true;
     p.cur = w;
     this.updateCursor(null);
@@ -866,7 +957,8 @@ export class Input {
   // the order log's line for a painted patch: its job, and how deep or high when set past the first level
   logArea(m, reg, far) {
     const job = this.jobs && this.jobs.job ? this.jobs.job(m) : null, kind = this.levelKind(m);
-    let words = JOB_WORDS[job || m.action] || ((job || m.action || 'work') + ' here');
+    const key = job === 'work' ? m.action : (job || m.action);
+    let words = JOB_WORDS[key] || ((key || 'work') + ' here');
     const L = kind ? Math.max(this.levelOf(m, kind), reg && reg.topLevel ? reg.topLevel() : 1) : 1;
     if (L > 1) words += kind === 'dig' ? `, ${L} deep` : `, ${L} high`;
     if (far) words += ' (driving there)';
@@ -1206,6 +1298,8 @@ export class Input {
   levelKind(m) {
     if (!m || m.parked) return null;
     const job = this.jobs && this.jobs.job ? this.jobs.job(m) : null;
+    if (job === 'move' || job === 'drill') return null;
+    if (job === 'work') return DIG_KINDS.has(m.kind) ? 'dig' : null;
     if (job) return DIG_JOBS.has(job) ? 'dig' : BUILD_JOBS.has(job) ? 'build' : null;
     return DIG_KINDS.has(m.kind) ? 'dig' : null;
   }
@@ -1470,7 +1564,7 @@ export class Input {
         this.pourSand(p.cur, Math.PI * this.brushR * this.brushR * 0.35 * dt / this.dx2); busy = true;
       }
       if (p.cur && p.mode === 'shovel' && held > 120) {
-        this.digRemove(p.cur, dt * 1.6); busy = true;
+        this.digRemove(p.cur, dt * 1.15); busy = true;
       }
     }
     // looking around with the keyboard (WASD; the arrows too with no machine picked), and (row 107) the arrows drive

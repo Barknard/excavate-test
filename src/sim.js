@@ -884,11 +884,12 @@ export class Sand {
     const j0 = Math.max(0, Math.floor(cj - rc)), j1 = Math.min(n - 1, Math.ceil(cj + rc));
     const rock = this.rock;
     const steep = !!(opts && opts.steep);
+    const bevel = opts && opts.bevel !== undefined ? opts.bevel : 0.25;
     let want = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(i - ci, j - cj) / rc;
       if (d > 1) continue;
-      const c = steep ? cutY + Math.pow(Math.min(1, d), 4) * r * 0.25 : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
+      const c = steep ? cutY + Math.pow(Math.min(1, d), 3) * r * (0.28 + bevel * 0.45) : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
       const k = j * n + i;
       if (this.h[k] > c) want += this.h[k] - Math.max(0, c);
     }
@@ -900,7 +901,7 @@ export class Sand {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(i - ci, j - cj) / rc;
       if (d > 1) continue;
-      const c = steep ? cutY + Math.pow(Math.min(1, d), 4) * r * 0.25 : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
+      const c = steep ? cutY + Math.pow(Math.min(1, d), 3) * r * (0.28 + bevel * 0.45) : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
       const k = j * n + i;
       if (this.h[k] > c) {
         let take = (this.h[k] - Math.max(0, c)) * f, hard = 0;
@@ -2651,14 +2652,16 @@ export class Sand {
     if (taken > 0) { this.seaOut += taken; this.waterTotal -= taken; this.waterOn = true; }
   }
 
-  addUserSpring(x, z, flow = 28) {
+  addUserSpring(x, z, flow = 12) {
     if (!this.inside(x, z)) return;
     if (this.userSprings.length >= 8) this.userSprings.shift();
+    const q = Math.min(12, flow || 12);
     const h0 = this.heightAt(x, z);
-    this.cutBelow(x, z, 0.45, Math.max(0.2, h0 - 0.55), 25, null, { steep: true });
-    this.userSprings.push({ x, z, q: flow, top: h0 + 0.65, r: 0.55 });
+    this.cutBelow(x, z, 0.48, Math.max(0.15, h0 - 0.16), 18, null, { steep: true, bevel: 0.35 });
+    const hBot = this.heightAt(x, z);
+    this.userSprings.push({ x, z, q, top: Math.max(0.24, hBot + 0.16), r: 0.48 });
     this.waterOn = true;
-    this.addWater(x, z, 0.45, 2.5);
+    this.addWater(x, z, 0.42, 0.35);
     if (this.onUserSpring) this.onUserSpring(x, z);
   }
 
@@ -2680,15 +2683,17 @@ export class Sand {
         if (h[k] + w[k] < sp.top) cnt++;
       }
       if (!cnt) continue;
-      const a = sp.q * WATER_PACE * dt / cnt;
+      const a = Math.min(sp.q * WATER_PACE * dt / cnt, 0.025);
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         if ((i - ci) * (i - ci) + (j - cj) * (j - cj) > rc2) continue;
         const k = j * n + i;
-        if (h[k] + w[k] >= sp.top) continue;
-        w[k] += a;
-        added += a;
+        const gap = sp.top - (h[k] + w[k]);
+        if (gap <= 0) continue;
+        const add = a < gap ? a : gap;
+        w[k] += add;
+        added += add;
         const b = ((j / B) | 0) * nb + ((i / B) | 0);
-        this.blockW[b] += a;
+        this.blockW[b] += add;
         this.wetBlock[b] = 1;
         this.wake[b] = W_WAKE;
         this.wdirty[b] = 1;

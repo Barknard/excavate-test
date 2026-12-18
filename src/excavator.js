@@ -834,13 +834,15 @@ export class Excavator {
   }
   // a tap on the ground with the digger picked (input.js): just drive there, no digging. Digging comes only from a
   // painted patch (workArea). One move waits at a time; a move under way turns to the newer spot at once.
-  goTo(world) {
+  goTo(world, opts = null) {
     if (this.parked) return false;
     const TR = this.fleet && this.fleet.travel;
     if (TR && TR.driving && TR.driving(this)) TR.stop(this);   // the preserve: a long drive under way ends here
     if (this.helping) letGo(this);
     const p = this.clampInside(world);
     p.order = true; p.go = true;
+    const face = opts && Number.isFinite(opts.face) ? opts.face : (Number.isFinite(world.face) ? world.face : undefined);
+    if (face !== undefined) p.face = face;
     for (let i = this.orders.length - 1; i >= 0; i--) if (this.orders[i].go) this.orders.splice(i, 1);
     if (this.queued && this.queued.go) this.queued = null;
     this.idle = 0; this.napAfter = null; this.asideGoal = null;
@@ -937,6 +939,7 @@ export class Excavator {
       this.target = null; this.queued = null;
       const lim = (this.sand.bound ?? this.sand.size / 2) - 1.75;
       const spot = { x: Math.max(-lim, Math.min(lim, p.x)), z: Math.max(-lim, Math.min(lim, p.z)), go: true };
+      if (p.face !== undefined) { spot.finalHeading = p.face; spot.face = p.face; }
       clearOfFixed(this.fleet, this, spot, 2.1);   // never onto the crane's footing
       this.drive = spot; this.state = 'driving'; this.t = 0;
       return;

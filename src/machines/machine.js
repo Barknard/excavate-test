@@ -322,7 +322,7 @@ export class Machine {
   // a tap on the ground with the machine picked (input.js): just drive there, no job. Jobs come only from painting a
   // patch with the brush (workArea, or the job ring's choice for it). One move waits at a time (a newer tap replaces
   // it), and a move under way turns to the newer spot at once.
-  goTo(world) {
+  goTo(world, opts = null) {
     if (this.parked) return false;
     const T = this.fleet.travel;
     if (T && T.driving && T.driving(this)) T.stop(this);   // the preserve: a long drive under way ends here
@@ -332,6 +332,8 @@ export class Machine {
     const p = new THREE.Vector3(x, this.ground(x, z), z);
     p.order = true; p.go = true;
     if (world.straight) p.straight = true;   // a move that keeps its straight line, no ground route (the grip check's test lane)
+    const face = opts && Number.isFinite(opts.face) ? opts.face : (Number.isFinite(world.face) ? world.face : undefined);
+    if (face !== undefined) p.face = face;
     for (let i = this.orders.length - 1; i >= 0; i--) if (this.orders[i].go) this.orders.splice(i, 1);
     this.idle = 0; this.napAfter = null;
     if (this.state === 'asleep' || this.state === 'sleeping') { this.orders.push(p); this.wake(); return true; }
@@ -344,13 +346,18 @@ export class Machine {
       this.startOrder(p);
       return true;
     }
-    // busy with a job: it goes there as soon as this part of the job is done, ahead of the rest of the job (a move is
-    // the child's newest wish, so it never waits behind a whole painted patch)
-    this.orders.unshift(p);
+    // busy with a painted action or parking: re-queue the interrupted action so it resumes after the move, tidy tool, and drive at once
+    const wasAction = !!(this.target && !this.target.go);
+    if (wasAction) this.orders.unshift(this.target);
+    this.steps.length = 0; this.drive = null; this.v = 0; this.reversing = false; this.slow = 1; this.kt = 0; this.kb = 0; this.kf = 0; this.esc = null; this.work = 0;
+    if (this.state === 'parking') this.state = 'driving';
+    this.target = null;
+    this.startOrder(p);
+    if (wasAction) this.prepareTravel();
     return true;
   }
   // the steps of a move: drive to the spot (the tools stay as they are; every job ends with them tucked in)
-  goPlan(p) { return [{ k: 'drive', x: p.x, z: p.z, tol: 0.5, ...(p.straight ? { straight: true } : {}) }]; }
+  goPlan(p) { return [{ k: 'drive', x: p.x, z: p.z, tol: 0.5, ...(p.straight ? { straight: true } : {}), ...(p.face !== undefined ? { face: p.face } : {}) }]; }
 
   // a painted Region (or an old outline polygon): plan the machine's job over exactly the painted cells.
   // Paint added while it is still working there joins the area, and only the new (or already worked) part is planned.
@@ -767,16 +774,23 @@ export class Machine {
     const h = this.heading, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
     let gx = dx, gz = dz, line = false;
     if (s.face !== undefined && !s.rev) {
-      // must end up facing a set way (a loader lining its bucket up on the tapped spot): follow the line into the goal,
-      // chasing a point a little way along it, so the wheels come in straight instead of arriving at an angle
+      // must end up facing a set way (a loader lining its bucket up on the tapped spot, or a Move waypoint with facing):
+      // follow the line into the goal, chasing a point a little way along it, so the wheels come in straight
       const ux = Math.sin(s.face), uz = Math.cos(s.face);
       const along = -(dx * ux + dz * uz), lat = -(dx * uz - dz * ux);
       const he = wrapAngle(s.face - h);
-      if (along > -0.15 && Math.abs(lat) < 0.35 && Math.abs(he) < 0.22) { s.arrived = true; return 0; }
+      const faceTol = s.must ? 0.22 : 0.30;
+      const latTol = s.must ? 0.35 : Math.max(0.35, tol * 0.85);
+      if (((along > -0.15 && Math.abs(lat) < latTol) || (!s.must && dist < tol)) && Math.abs(he) < faceTol) { s.arrived = true; return 0; }
+      if (!s.must && (s.shuffles || 0) >= 3 && dist < Math.max(1.5, tol * 3) && Math.abs(he) < 0.45) { s.arrived = true; return 0; }
       if (along > -0.1 || (along > -1.2 && Math.abs(he) > 0.9)) {
-        // overshot, or right on top of it facing the wrong way: back off along the line and come in again
+        // overshot, or right on top of it facing the wrong way: re-plan a 3-point turn if possible, else back off along the line
         s.redo = (s.redo || 0) + 1; s.maxT += 12;
         if (s.redo > 3) { s.arrived = true; return 0; }
+        if (Math.abs(he) > 0.9 && !s.noRoute && (s.routeTries || 0) < 4 && s.routeDone) {
+          s.routeDone = false; s.route = null;
+          return 0;
+        }
         const back = R * 1.2 + 1.5;
         const [bx, bz] = this.clampXZ(s.x - ux * back, s.z - uz * back);
         this.steps.unshift({ k: 'drive', x: bx, z: bz, rev: true, tol: 0.5, maxT: 10, ignore: s.ignore });

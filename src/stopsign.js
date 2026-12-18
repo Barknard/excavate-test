@@ -37,6 +37,7 @@ export class StopSign {
   constructor({ camera, canvas, onStop, onDone = null }) {
     this.camera = camera; this.canvas = canvas; this.onStop = onStop; this.onDone = onDone;
     this.machine = null;
+    this.adopted = false;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const b = this.el = document.createElement('button');
     b.className = 'stop-sign'; b.type = 'button'; b.hidden = true;
@@ -78,22 +79,28 @@ export class StopSign {
     const xOn = !!(m && top && xShow && this.onDone);
     if (this.xEl.hidden === xOn) this.xEl.hidden = !xOn;
     if (!on && !xOn) { this.xb = null; return; }
-    const v = this.v.copy(top).project(this.camera);
-    const r = this.canvas.getBoundingClientRect();
-    // keep the whole sign on screen (and clear of the tool tray's corner) even when the machine is near an edge
-    const x = Math.max(r.left + 44, Math.min(r.right - 44, r.left + (v.x + 1) / 2 * r.width));
-    const y = Math.max(r.top + 44, Math.min(r.bottom - 120, r.top + (1 - v.y) / 2 * r.height - 30));
-    if (Math.abs(x - this.x) > 0.3 || Math.abs(y - this.y) > 0.3) {
-      this.x = x; this.y = y;
-      this.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-      // the X up and to the right of the sign, or straight right of it when the sign is up against the top
-      let xx = x + 52, xy = y - 46;
-      if (xy < r.top + 34) { xx = x + 70; xy = y; }
-      if (xx > r.right - 34) xx = x - (xy === y ? 70 : 52);
-      this.xb = { x: xx, y: xy, r: 29 };
-      this.xEl.style.transform = `translate(${xx.toFixed(1)}px, ${xy.toFixed(1)}px)`;
+    if (!this.adopted) {
+      const v = this.v.copy(top).project(this.camera);
+      const r = this.canvas.getBoundingClientRect();
+      // keep the whole sign on screen (and clear of the tool tray's corner) even when the machine is near an edge
+      const x = Math.max(r.left + 44, Math.min(r.right - 44, r.left + (v.x + 1) / 2 * r.width));
+      const y = Math.max(r.top + 44, Math.min(r.bottom - 120, r.top + (1 - v.y) / 2 * r.height - 30));
+      if (Math.abs(x - this.x) > 0.3 || Math.abs(y - this.y) > 0.3) {
+        this.x = x; this.y = y;
+        this.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        // the X up and to the right of the sign, or straight right of it when the sign is up against the top
+        let xx = x + 52, xy = y - 46;
+        if (xy < r.top + 34) { xx = x + 70; xy = y; }
+        if (xx > r.right - 34) xx = x - (xy === y ? 70 : 52);
+        this.xb = { x: xx, y: xy, r: 29 };
+        this.xEl.style.transform = `translate(${xx.toFixed(1)}px, ${xy.toFixed(1)}px)`;
+      }
+      if (!xOn) this.xb = null;
+    } else {
+      this.xb = null;
+      if (this.el.style.transform) this.el.style.transform = '';
+      if (this.xEl.style.transform) this.xEl.style.transform = '';
     }
-    if (!xOn) this.xb = null;
     const busy = m.state !== 'ready' || (m.orders && m.orders.length > 0);
     this.el.classList.toggle('idle', !busy);
   }

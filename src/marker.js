@@ -35,8 +35,22 @@ export class Marker {
     this.goMat = new THREE.MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
     this.gos = new THREE.InstancedMesh(new THREE.RingGeometry(0.36, 0.45, 28).rotateX(-Math.PI / 2), this.goMat, MAX_GO);
     this.godots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.09, 12).rotateX(-Math.PI / 2), this.goMat, MAX_GO);
-    for (const g of [this.gos, this.godots]) { g.count = 0; g.frustumCulled = false; g.visible = false; this.group.add(g); }
+    this.goArrows = new THREE.InstancedMesh(makeArrowGeo(0.47, 0.96, 0.22, 0.07), this.goMat, MAX_GO);
+    for (const g of [this.gos, this.godots, this.goArrows]) { g.count = 0; g.frustumCulled = false; g.visible = false; this.group.add(g); }
     this.goKey = []; this.goList = [];
+    // waypoint facing-drag preview (green ground ring + bold directional arrow hugging terrain)
+    this.prevMat = new THREE.MeshBasicMaterial({ color: 0x4fd948, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    this.movePrevGroup = new THREE.Group();
+    this.movePrevGroup.visible = false;
+    this.prevRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32).rotateX(-Math.PI / 2), this.prevMat);
+    this.prevDot = new THREE.Mesh(new THREE.CircleGeometry(0.11, 14).rotateX(-Math.PI / 2), this.prevMat);
+    const arrowGeo = new THREE.BufferGeometry();
+    arrowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.prevArrow = new THREE.Mesh(arrowGeo, this.prevMat);
+    this.prevArrow.visible = false;
+    for (const o of [this.prevRing, this.prevDot, this.prevArrow]) { o.frustumCulled = false; this.movePrevGroup.add(o); }
+    this.group.add(this.movePrevGroup);
+    this._prevOrigin = null; this._prevFace = undefined;
     // the outline ribbon and the fill
     this.lineMat = new THREE.MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
     this.fillMat = new THREE.MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
@@ -129,6 +143,41 @@ export class Marker {
     this.lastFrame = this.sand.frame;
   }
 
+  // ---------- waypoint facing-drag preview ----------
+  setMovePreview(origin, face) {
+    if (!origin) { this.clearMovePreview(); return; }
+    this._prevOrigin = origin;
+    this._prevFace = face;
+    const y0 = this.ground(origin.x, origin.z) + 0.012;
+    this.prevRing.position.set(origin.x, y0, origin.z);
+    this.prevDot.position.set(origin.x, y0, origin.z);
+    if (Number.isFinite(face)) {
+      const fx = Math.sin(face), fz = Math.cos(face), rx = fz, rz = -fx;
+      const pos = this.prevArrow.geometry.attributes.position, a = pos.array;
+      const put = (idx, u, v) => {
+        const wx = origin.x + u * rx + v * fx, wz = origin.z + u * rz + v * fz;
+        a[idx * 3] = wx;
+        a[idx * 3 + 1] = this.ground(wx, wz) + 0.018;
+        a[idx * 3 + 2] = wz;
+      };
+      // stem (2 triangles) + bold chevron head (1 triangle)
+      put(0, -0.09, 0.50); put(1, -0.09, 1.06); put(2, 0.09, 1.06);
+      put(3, -0.09, 0.50); put(4, 0.09, 1.06); put(5, 0.09, 0.50);
+      put(6, -0.34, 0.98); put(7, 0, 1.52); put(8, 0.34, 0.98);
+      pos.needsUpdate = true;
+      this.prevArrow.visible = true;
+    } else {
+      this.prevArrow.visible = false;
+    }
+    this.movePrevGroup.visible = true;
+  }
+  clearMovePreview() {
+    this.movePrevGroup.visible = false;
+    this.prevArrow.visible = false;
+    this._prevOrigin = null;
+    this._prevFace = undefined;
+  }
+
   // ---------- (row 92) the spot each machine was tapped to drive to ----------
   // shown from the tap until it arrives; only redrawn when a spot comes, goes or the sand under it moves
   goTargets(fleet) {
@@ -139,22 +188,32 @@ export class Marker {
       const g = goSpot(m);
       if (g) list.push(g);
     }
-    let same = key.length === list.length * 2;
+    let same = key.length === list.length * 3;
     for (let i = 0; i < list.length; i++) {
       const kx = Math.round(list[i].x * 100), kz = Math.round(list[i].z * 100);
-      if (same && (key[i * 2] !== kx || key[i * 2 + 1] !== kz)) same = false;
-      key[i * 2] = kx; key[i * 2 + 1] = kz;
+      const kf = Number.isFinite(list[i].face) ? Math.round(list[i].face * 1000) : 999999;
+      if (same && (key[i * 3] !== kx || key[i * 3 + 1] !== kz || key[i * 3 + 2] !== kf)) same = false;
+      key[i * 3] = kx; key[i * 3 + 1] = kz; key[i * 3 + 2] = kf;
     }
-    key.length = list.length * 2;
+    key.length = list.length * 3;
     const sandMoved = list.length > 0 && this.sand.frame - (this.goFrame || 0) > 20 && this.sand.busy();
     if (same && !sandMoved) return false;
     this.goFrame = this.sand.frame;
+    let ac = 0;
     for (let i = 0; i < list.length; i++) {
-      const o = list[i];
-      this.m.compose(_p.set(o.x, this.ground(o.x, o.z), o.z), this.q.identity(), ONE);
+      const o = list[i], y = this.ground(o.x, o.z);
+      this.m.compose(_p.set(o.x, y, o.z), this.q.identity(), ONE);
       this.gos.setMatrixAt(i, this.m); this.godots.setMatrixAt(i, this.m);
+      if (Number.isFinite(o.face)) {
+        const fx = Math.sin(o.face), fz = Math.cos(o.face);
+        const ay = Math.max(y, this.ground(o.x + fx * 0.65, o.z + fz * 0.65)) + 0.006;
+        this.q.setFromAxisAngle(UP, o.face);
+        this.m.compose(_p.set(o.x, ay, o.z), this.q, ONE);
+        this.goArrows.setMatrixAt(ac++, this.m);
+      }
     }
     for (const g of [this.gos, this.godots]) { g.count = list.length; g.visible = list.length > 0; g.instanceMatrix.needsUpdate = true; }
+    this.goArrows.count = ac; this.goArrows.visible = ac > 0; this.goArrows.instanceMatrix.needsUpdate = true;
     return true;
   }
 
@@ -204,6 +263,18 @@ export class Marker {
     else if (this.points.length > 1 && sandMoved) { this.rebuild(); changed = true; }
     return changed;
   }
+}
+
+function makeArrowGeo(rIn, rOut, halfW, halfShaft) {
+  const mid = rIn + (rOut - rIn) * 0.56, headBase = rIn + (rOut - rIn) * 0.42;
+  const verts = new Float32Array([
+    -halfShaft, 0, rIn, -halfShaft, 0, mid, halfShaft, 0, mid,
+    -halfShaft, 0, rIn, halfShaft, 0, mid, halfShaft, 0, rIn,
+    -halfW, 0, headBase, 0, 0, rOut, halfW, 0, headBase,
+  ]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  return g;
 }
 
 const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();

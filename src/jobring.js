@@ -32,28 +32,45 @@ import { setDrop, sandSpots, unloadSpotOf, assist, unassist, autoTeam, partnersF
 import { TRAY } from './tbicons.js';
 import { easeStroke } from './approach.js';
 
-// the jobs each kind of machine shows, its natural job first (that one is lit until another is picked)
+// the jobs each kind of machine shows; non-driller machines default to their natural action, while driller defaults OFF ('move')
 const JOBS = {
-  excavator: ['dig', 'load', 'drop', 'team'],   // Drop spot (a flag): where this digger's trucks tip their loads
-  backhoe: ['dig', 'load', 'drop', 'team'],     // Team: the task wizard (never a job of its own: it opens the wizard)
-  loader: ['dig', 'fill', 'load', 'drop', 'team'],   // Drop spot: where its painted dig's bucketfuls are tipped
-  skidsteer: ['dig', 'fill', 'load', 'drop', 'team'],
-  dumptruck: ['dump'],                       // only ever a dump zone: where its loads go (no ring)
-  logtruck: ['load', 'drop'],   // Load: fetch the logs and sticks here onto the bunk; Drop spot: where its loads go
-  mixer: POUR_JOBS,             // what it pours (cement, the drum's own mix, first)
-  feller: ['fell', 'stack', 'drop', 'team'],   // Cut: fell the trees here and stack the logs; Stack: only gather the logs lying here
-  pickup: ['survey', 'winch'],   // Look: survey the patch for the foreman; Winch: pull out a stuck machine, drag a log or rock (winch.js)
+  excavator: ['move', 'dig', 'load', 'drop', 'team'],   // Drop spot (a flag): where this digger's trucks tip their loads
+  backhoe: ['move', 'dig', 'load', 'drop', 'team'],     // Team: the task wizard (never a job of its own: it opens the wizard)
+  loader: ['move', 'dig', 'fill', 'load', 'drop', 'team'],   // Drop spot: where its painted dig's bucketfuls are tipped
+  skidsteer: ['move', 'dig', 'fill', 'load', 'drop', 'team'],
+  dumptruck: ['move', 'dump'],
+  logtruck: ['move', 'load', 'drop'],   // Load: fetch the logs and sticks here onto the bunk; Drop spot: where its loads go
+  mixer: ['move', ...POUR_JOBS],        // what it pours (cement, the drum's own mix, first)
+  feller: ['move', 'fell', 'stack', 'drop', 'team'],   // Cut: fell the trees here and stack the logs; Stack: only gather the logs lying here
+  pickup: ['move', 'survey', 'winch'],   // Look: survey the patch for the foreman; Winch: pull out a stuck machine, drag a log or rock (winch.js)
+  driller: ['move', 'drill'],           // Drill defaults ALWAYS OFF ('move'); arms one well drill per tap
+  bulldozer: ['move', 'work'],
+  grader: ['move', 'work'],
+  roller: ['move', 'work'],
+  watertruck: ['move', 'work'],
+  snowplow: ['move', 'work'],
+  rockbreaker: ['move', 'work'],
+  flatbed: ['move', 'work'],
+  crane: ['move', 'work'],
 };
 export function jobsFor(m) { return (m && JOBS[m.kind]) || []; }
+export function defaultJob(m) {
+  const jobs = jobsFor(m);
+  if (!jobs.length) return null;
+  if (m && m.kind === 'driller') return 'move';
+  return jobs[0] === 'move' && jobs.length > 1 ? jobs[1] : jobs[0];
+}
 
-// where each job sits round the machine (degrees on screen, -90 is straight up where the STOP is), so a job keeps
-// its place from machine to machine
-const SLOT = { dig: -150, fill: -30, load: 165, dump: 15, fell: -150, stack: 165, drop: 60, team: 115, survey: -150, winch: -30, ...POUR_SLOT };
-const LABEL = { dig: 'Dig', fill: 'Fill', dump: 'Dump', load: 'Load', fell: 'Cut', stack: 'Stack', drop: '', team: '', survey: '', winch: '', ...POUR_LABEL };   // drop, team, survey, winch: picture only
-const TIP = { dig: 'Dig: take sand away here', fill: 'Fill: bring sand here', dump: 'Dump: tip the load here', load: 'Load: put the sand in a truck',
+// where each job sits round the machine (legacy layoutRing helper), labels, and hover tips
+const SLOT = { move: -175, dig: -150, fill: -30, load: 165, dump: 15, fell: -150, stack: 165, drop: 60, team: 115, survey: -150, winch: -30, drill: -30, work: -30, ...POUR_SLOT };
+const LABEL = { move: 'Move', dig: 'Dig', fill: 'Fill', dump: 'Dump', load: 'Load', fell: 'Cut', stack: 'Stack', drop: '', team: '', survey: '', winch: '', drill: 'Drill', work: 'Work', ...POUR_LABEL };
+const TIP = { move: 'Move: click to drive, click & drag to set ending facing direction',
+  dig: 'Dig: take sand away here', fill: 'Fill: bring sand here', dump: 'Dump: tip the load here', load: 'Load: put the sand in a truck',
   fell: 'Cut: fell the trees here and stack the logs', stack: 'Stack: gather the logs lying here',
   drop: 'Drop spot: tap where this task unloads (tap the flag again to take it away)', team: 'Team: set up a job with helpers, step by step',
-  survey: 'Look: drive round the patch and see what the ground is like', winch: 'Winch: pull a stuck machine free, or drag a log or a small rock', ...POUR_TIP };
+  survey: 'Look: drive round the patch and see what the ground is like', winch: 'Winch: pull a stuck machine free, or drag a log or a small rock',
+  drill: 'Drill Well: click once to bore a water spring (auto-off after one use)',
+  work: 'Work: drag to work this patch', ...POUR_TIP };
 const MAX_TAPS = 8;
 const FILL_TRIPS = { loader: 2, skidsteer: 3 };
 
@@ -62,11 +79,14 @@ const FILL_TRIPS = { loader: 2, skidsteer: 3 };
 
 // a tap (world point w) with job `job`
 export function tapJob(m, job, w, ctx) {
-  const jobs = jobsFor(m);
+  const jobs = jobsFor(m), nat = defaultJob(m);
+  if (job === 'move') return m.goTo ? m.goTo(w) : m.command(w);
   if (job === 'drop' && jobs.includes('drop')) return dropJob(m, w.x, w.z, ctx);
+  if (job === 'drill' && jobs.includes('drill')) return m.command(w);
+  if (job === 'work' && jobs.includes('work')) return m.command(w);
   if (m.setPour) { if (jobs.includes(job)) m.setPour(job); return m.command(w); }   // the mixer: pour that here
-  if (m.ringTap && jobs.includes(job) && job !== jobs[0]) return m.ringTap(job, w);   // a machine that does its own jobs (feller.js)
-  if (!jobs.length || !jobs.includes(job) || job === jobs[0]) return m.command(w);
+  if (m.ringTap && jobs.includes(job) && job !== nat) return m.ringTap(job, w);   // a machine that does its own jobs (feller.js)
+  if (!jobs.length || !jobs.includes(job) || job === nat) return m.command(w);
   if (job === 'load') return m.workArea(dab(m, w, ctx));
   if (job === 'fill') return fillHere(m, [{ x: w.x, z: w.z }], ctx, null, FILL_TRIPS[m.kind] || 2);
   if (job === 'dump') return dumpHere(m, w.x, w.z);
@@ -76,10 +96,15 @@ export function tapJob(m, job, w, ctx) {
 
 // a painted patch (a Region) with job `job`; looks after the paint (kept on show while it is worked, else faded)
 export function areaJob(m, job, reg, ctx) {
-  const P = ctx.paint, jobs = jobsFor(m);
+  const P = ctx.paint, jobs = jobsFor(m), nat = defaultJob(m);
+  if (job === 'move') {
+    const I = reg.info(), p = new THREE.Vector3(I.cx, ctx.sand ? ctx.sand.heightAt(I.cx, I.cz) : 0, I.cz);
+    if (P) P.drop(reg);
+    return m.goTo ? m.goTo(p) : m.command(p);
+  }
   if (job === 'drop' && jobs.includes('drop')) { const I = reg.info(); if (P) P.drop(reg); return dropJob(m, I.cx, I.cz, ctx); }
   if (m.setPour && jobs.includes(job)) m.setPour(job);   // the mixer: pour that over the patch
-  if (m.ringArea && jobs.includes(job) && job !== jobs[0]) {   // a machine that does its own jobs (feller.js)
+  if (m.ringArea && jobs.includes(job) && job !== nat) {   // a machine that does its own jobs (feller.js)
     if (!m.ringArea(job, reg)) return false;
     if (P && m.area !== reg) P.forget(reg);
     return true;
@@ -91,7 +116,7 @@ export function areaJob(m, job, reg, ctx) {
     if (P) { if (ok) markDump(m, reg, P); else P.drop(reg); }
     return ok;
   }
-  if (!jobs.length || !jobs.includes(job) || job === jobs[0] || job === 'load' || m.setPour) {
+  if (!jobs.length || !jobs.includes(job) || job === nat || job === 'work' || job === 'drill' || job === 'load' || m.setPour) {
     easeStroke(m, reg, ctx.fleet || m.fleet);   // (row 94) begin on the side across the brush's way that is easier to get to
     if (!m.workArea(reg)) return false;
     if (P && m.area !== reg) P.forget(reg);   // joined an area it is already working: that one shows it
@@ -305,7 +330,61 @@ PICS.team = wrap(`<rect x="2" y="56" width="60" height="6" rx="3" fill="${SAND}"
     <circle cx="42" cy="52" r="4.5" fill="#34383e"/><circle cx="56" cy="52" r="4.5" fill="#34383e"/>
     <path d="M14 22 Q32 2 50 22" fill="none" stroke="#f28c28" stroke-width="3" stroke-dasharray="1 6"/>
     <path d="M32 24 C24 17 24 9 30 10 Q32 11 32 13 Q32 11 34 10 C40 9 40 17 32 24 Z" fill="#e0559b" stroke-width="1.8"/>`);
-const COLORS = { dig: ['#ffc78a', '#d9822a'], fill: ['#b8e59a', '#5ea53f'], dump: ['#ffb3a6', '#d65a4a'], load: ['#aedcf8', '#3f8fc4'],
+// move: green/gold waypoint target + directional facing arrow
+PICS.move = wrap(`<ellipse cx="32" cy="48" rx="22" ry="9" fill="#c5f0b8"/><ellipse cx="32" cy="48" rx="14" ry="5.5" fill="none" stroke="#3c8733" stroke-width="2.6"/>
+    <circle cx="32" cy="48" r="3.2" fill="#2b6e24"/>
+    <path d="M32 39 L32 14" stroke-width="7"/><path d="M32 39 L32 14" stroke="#ffd84d" stroke-width="3.6"/>
+    <path d="M20 20 L32 6 L44 20 Z" fill="#ffd84d"/>`);
+// drill: blue water droplet + spiral auger
+PICS.drill = wrap(`<rect x="3" y="53" width="58" height="8" rx="4" fill="${SAND}"/>
+    <path d="M16 14 C16 14 7 26 7 32 A9 9 0 0 0 25 32 C25 26 16 14 16 14 Z" fill="#46a8f5"/>
+    <path d="M13 30 Q13 35 17 36" fill="none" stroke="#fff" stroke-width="2.2"/>
+    <path d="M42 6 L42 54" stroke-width="8"/><path d="M42 6 L42 54" stroke="#c3cad1" stroke-width="4.2"/>
+    <path d="M34 15 L50 21 M34 25 L50 31 M34 35 L50 41 M36 45 L48 50" fill="none" stroke="#2a2118" stroke-width="3"/>`);
+// default work picture + per-machine dynamic work pictures/labels/colors for single-action machines
+PICS.work = wrap(`<circle cx="32" cy="32" r="18" fill="#ffe08a"/><path d="M22 32 L42 32 M32 22 L32 42" stroke="#2a2118" stroke-width="5"/>`);
+const WORK_META = {
+  bulldozer: { label: 'Push', tip: 'Push: drag to push dirt across the patch', colors: ['#ffe08a', '#d48d18'],
+    svg: wrap(`<rect x="3" y="54" width="58" height="8" rx="4" fill="${SAND}"/>
+      <path d="M6 55 Q14 36 25 41 Q31 46 31 55 Z" fill="${SAND}"/>
+      <path d="M31 20 Q24 36 28 53 L38 53 L38 20 Z" fill="#f6b616"/>
+      <path d="M38 35 L58 35 M38 44 L58 44" stroke-width="5"/><path d="M38 35 L58 35 M38 44 L58 44" stroke="#d48d18" stroke-width="2.4"/>`) },
+  grader: { label: 'Grade', tip: 'Grade: drag to smooth and level ground', colors: ['#ffe08a', '#d48d18'],
+    svg: wrap(`<rect x="3" y="51" width="58" height="10" rx="4" fill="${SAND}"/>
+      <path d="M10 38 L54 38 L50 48 L14 48 Z" fill="#f6b616"/>
+      <path d="M24 14 L24 38 M40 14 L40 38" stroke-width="6"/><path d="M24 14 L24 38 M40 14 L40 38" stroke="#c3cad1" stroke-width="3"/>
+      <path d="M8 54 L56 54" stroke="#fff3d6" stroke-width="2.4"/>`) },
+  roller: { label: 'Roll', tip: 'Roll: drag to pack and compact ground', colors: ['#ffe08a', '#d48d18'],
+    svg: wrap(`<rect x="3" y="53" width="58" height="8" rx="4" fill="${SAND}"/>
+      <rect x="13" y="22" width="38" height="28" rx="12" fill="#f6b616"/>
+      <ellipse cx="22" cy="36" rx="7" ry="13" fill="#ffd863"/>
+      <path d="M32 8 L32 20 M24 14 L32 21 L40 14" fill="none" stroke="#5ea53f" stroke-width="4.2"/>`) },
+  watertruck: { label: 'Spray', tip: 'Spray: drag to wet and settle dust', colors: ['#b8e3fc', '#2b82c9'],
+    svg: wrap(`<rect x="3" y="53" width="58" height="8" rx="4" fill="${SAND}"/>
+      <rect x="14" y="12" width="36" height="16" rx="6" fill="#5aa8e6"/>
+      <path d="M22 28 L12 48 M32 28 L32 50 M42 28 L52 48" stroke="#46a8f5" stroke-width="3.6" stroke-dasharray="4 5"/>
+      <circle cx="14" cy="50" r="2.6" fill="#a8dcf7"/><circle cx="32" cy="51" r="2.6" fill="#a8dcf7"/><circle cx="50" cy="50" r="2.6" fill="#a8dcf7"/>`) },
+  snowplow: { label: 'Plow', tip: 'Plow: drag to clear snow or loose dirt', colors: ['#dff3ff', '#4b9cd3'],
+    svg: wrap(`<rect x="3" y="54" width="58" height="8" rx="4" fill="#e9f6ff"/>
+      <path d="M12 54 Q18 32 30 38 L30 54 Z" fill="#ffffff"/>
+      <path d="M29 18 L52 28 L44 52 L26 48 Z" fill="#f6b616"/>
+      <path d="M35 28 L46 33" stroke="#fff3d6" stroke-width="2.4"/>`) },
+  rockbreaker: { label: 'Break', tip: 'Break: tap a rock or drag to break rocks', colors: ['#e3d7ce', '#8a7365'],
+    svg: wrap(`<path d="M10 58 L18 40 L34 38 L52 44 L56 58 Z" fill="#8b837b"/>
+      <path d="M32 6 L32 25" stroke-width="9"/><path d="M32 6 L32 25" stroke="#f6b616" stroke-width="5"/>
+      <path d="M29 25 L35 25 L32 42 Z" fill="#c3cad1"/>
+      <path d="M18 32 L24 37 M46 32 L40 37" stroke="#ffd84d" stroke-width="3.2"/>`) },
+  flatbed: { label: 'Carry', tip: 'Carry: drag to haul supplies', colors: ['#f3d3a5', '#b9803f'],
+    svg: wrap(`<rect x="6" y="34" width="52" height="10" rx="3" fill="#b9803f"/>
+      <rect x="12" y="20" width="18" height="14" rx="2" fill="#e7c28a"/><rect x="34" y="22" width="18" height="12" rx="2" fill="#d9822a"/>
+      <circle cx="18" cy="50" r="6.5" fill="#34383e"/><circle cx="46" cy="50" r="6.5" fill="#34383e"/>`) },
+  crane: { label: 'Hook', tip: 'Hook: tap or drag to pick up or set down', colors: ['#ffd89b', '#c97b18'],
+    svg: wrap(`<path d="M32 4 L32 26" stroke-width="5"/><path d="M32 4 L32 26" stroke="#8f989f" stroke-width="2.2"/>
+      <rect x="25" y="22" width="14" height="10" rx="3" fill="#f6b616"/>
+      <path d="M32 32 L32 42 Q32 54 22 54 Q14 54 15 45" fill="none" stroke-width="7"/><path d="M32 32 L32 42 Q32 54 22 54 Q14 54 15 45" fill="none" stroke="#c3cad1" stroke-width="3.6"/>`) },
+};
+const COLORS = { move: ['#c5f0b8', '#4d9b42'], drill: ['#b8e3fc', '#2b82c9'], work: ['#ffe08a', '#d48d18'],
+  dig: ['#ffc78a', '#d9822a'], fill: ['#b8e59a', '#5ea53f'], dump: ['#ffb3a6', '#d65a4a'], load: ['#aedcf8', '#3f8fc4'],
   fell: ['#b8e59a', '#5ea53f'], stack: ['#f3d3a5', '#b9803f'], drop: ['#dcc8f7', '#8e5cc8'], team: ['#ffd1e6', '#c94683'],
   survey: ['#fff1a8', '#d4a514'], winch: ['#d7dce3', '#7f8a94'], ...POUR_COLORS };
 // the site pickup's Look: a magnifying glass over a patch of ground, a soft ring spreading on it
@@ -336,24 +415,63 @@ const WIZ_PICS = {
 Object.assign(PICS, POUR_PICS);
 
 const CSS = `
-.job-ring{position:fixed;left:0;top:0;width:0;height:0;z-index:11;pointer-events:none}
-.job-ring[hidden]{display:none}
-.job-ring button{all:unset;position:fixed;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;box-sizing:border-box;border-radius:50%;
-  border:3.5px solid #2a2118;background:var(--c);box-shadow:0 5px 0 var(--d),0 5px 0 2.5px #2a2118;cursor:pointer;pointer-events:auto;
-  touch-action:none;-webkit-tap-highlight-color:transparent;display:flex;align-items:center;justify-content:center;transition:background .2s, transform .12s}
-.job-ring button[hidden]{display:none}
-.job-ring button::after{content:"";position:absolute;left:12px;right:12px;top:4px;height:10px;border-radius:10px;background:rgba(255,255,255,.45);pointer-events:none}
-.job-ring button img{width:48px;height:48px;pointer-events:none;position:relative;z-index:1;transition:transform .12s}
-.job-ring button span{position:absolute;left:50%;bottom:-17px;transform:translateX(-50%);padding:1px 7px;border-radius:9px;background:#2a2118;color:#fff8ec;
-  font:800 11px/15px ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;white-space:nowrap;pointer-events:none;z-index:2}
-.job-ring button.on{--c:#ffd84d !important;--d:#d48a06 !important;outline:4px solid #fff;outline-offset:2px}
-.job-ring button:active img,.job-ring button.pressed img{transform:scale(.86)}
-@media (hover:hover){.job-ring button:hover img{transform:scale(1.1)}}
+.job-ring.docked{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:11;
+  display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);box-sizing:border-box;
+  padding:8px 14px 22px;border-radius:36px;background:#fff8ec;border:3.5px solid #2a2118;
+  box-shadow:0 5px 0 #d9c7a6,0 5px 0 2.5px #2a2118;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none}
+.job-ring.docked::-webkit-scrollbar{display:none}
+.job-ring.docked[hidden]{display:none !important}
+.job-ring.docked .jr-tag{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  min-width:54px;max-width:84px;padding:4px 8px;border-radius:18px;background:#f4ead6;border:2px solid #d9c7a6;flex:none}
+.job-ring.docked .jr-tag img{width:34px;height:34px;display:block;pointer-events:none}
+.job-ring.docked .jr-tag span{font:800 10.5px/12px ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  color:#2a2118;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.job-ring.docked .jr-sep{width:2.5px;height:42px;border-radius:2px;background:#e3d3b6;flex:none}
+.job-ring.docked .jr-btns{display:flex;align-items:center;gap:10px;flex:none}
+.job-ring.docked .jr-stop{display:flex;align-items:center;gap:8px;flex:none}
+.job-ring.docked .jr-btns button{all:unset;position:relative;left:auto;top:auto;margin:0;width:56px;height:56px;flex:none;
+  box-sizing:border-box;border-radius:50%;border:3.5px solid #2a2118;background:var(--c);
+  box-shadow:0 4px 0 var(--d),0 4px 0 2.5px #2a2118;cursor:pointer;pointer-events:auto;
+  touch-action:none;-webkit-tap-highlight-color:transparent;display:flex;align-items:center;justify-content:center;
+  transition:background .2s, transform .12s}
+.job-ring.docked .jr-btns button[hidden]{display:none !important}
+.job-ring.docked .jr-btns button::after{content:"";position:absolute;left:10px;right:10px;top:4px;height:9px;border-radius:10px;background:rgba(255,255,255,.45);pointer-events:none}
+.job-ring.docked .jr-btns button img{width:42px;height:42px;pointer-events:none;position:relative;z-index:1;transition:transform .12s}
+.job-ring.docked .jr-btns button span{position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);padding:1px 7px;border-radius:9px;
+  background:#2a2118;color:#fff8ec;font:800 10.5px/14px ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  white-space:nowrap;pointer-events:none;z-index:2}
+.job-ring.docked .jr-btns button.on{--c:#ffd84d !important;--d:#d48a06 !important;outline:3.5px solid #fff;outline-offset:2px}
+.job-ring.docked .jr-btns button:active img,.job-ring.docked .jr-btns button.pressed img{transform:scale(.86)}
+@media (hover:hover){.job-ring.docked .jr-btns button:hover img{transform:scale(1.1)}}
+.job-ring.docked .stop-sign{all:unset;position:static;left:auto;top:auto;margin:0;width:54px;height:54px;flex:none;
+  padding:0;border:0;background:none;cursor:pointer;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;
+  filter:drop-shadow(0 3px 3px rgba(0,0,0,.35));transition:opacity .2s;transform:none !important}
+.job-ring.docked .stop-sign[hidden]{display:none !important}
+.job-ring.docked .stop-sign.idle{opacity:.55}
+.job-ring.docked .stop-sign svg{width:100%;height:100%;display:block;transition:transform .12s}
+.job-ring.docked .stop-sign:active svg,.job-ring.docked .stop-sign.pressed svg{transform:scale(.86)}
+@media (hover:hover){.job-ring.docked .stop-sign:hover svg{transform:scale(1.12)}}
+.job-ring.docked .desel-x{all:unset;position:static;left:auto;top:auto;margin:0;width:46px;height:46px;flex:none;
+  padding:0;box-sizing:border-box;border:3.5px solid #2a2118;border-radius:50%;background:#fff8ec;cursor:pointer;pointer-events:auto;
+  touch-action:none;-webkit-tap-highlight-color:transparent;filter:drop-shadow(0 3px 3px rgba(0,0,0,.3));transform:none !important}
+.job-ring.docked .desel-x[hidden]{display:none !important}
+.job-ring.docked .desel-x svg{width:100%;height:100%;display:block;transition:transform .12s}
+.job-ring.docked .desel-x:active svg,.job-ring.docked .desel-x.pressed svg{transform:scale(.84)}
+@media (hover:hover){.job-ring.docked .desel-x:hover svg{transform:scale(1.1)}}
 @media (max-height:540px), (max-width:560px){
-  .job-ring button{width:52px;height:52px;margin:-26px 0 0 -26px;border-width:3px;box-shadow:0 4px 0 var(--d),0 4px 0 2.5px #2a2118}
-  .job-ring button img{width:40px;height:40px}
-  .job-ring button span{font-size:10px;line-height:13px;bottom:-15px;padding:0 6px}
-  .job-ring button.on{outline-width:3px}
+  .job-ring.docked{gap:7px;padding:6px 10px 19px;border-radius:28px}
+  .job-ring.docked .jr-tag{min-width:44px;max-width:68px;padding:3px 6px}
+  .job-ring.docked .jr-tag img{width:28px;height:28px}
+  .job-ring.docked .jr-tag span{font-size:9.5px;line-height:11px}
+  .job-ring.docked .jr-sep{height:34px}
+  .job-ring.docked .jr-btns{gap:7px}
+  .job-ring.docked .jr-btns button{width:46px;height:46px;border-width:3px;box-shadow:0 3.5px 0 var(--d),0 3.5px 0 2px #2a2118}
+  .job-ring.docked .jr-btns button img{width:34px;height:34px}
+  .job-ring.docked .jr-btns button span{font-size:9.5px;line-height:12px;bottom:-14px;padding:0 5px}
+  .job-ring.docked .jr-btns button.on{outline-width:3px}
+  .job-ring.docked .stop-sign{width:44px;height:44px}
+  .job-ring.docked .desel-x{width:38px;height:38px;border-width:3px}
 }
 /* the task wizard: one strip of big pictures at the top, one step at a time, dots underneath for how far along */
 .task-wiz{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:12;display:flex;align-items:center;gap:12px;padding:10px 14px 20px;
@@ -380,10 +498,7 @@ const CSS = `
 }
 `;
 
-// Lay the buttons out round the selection box's screen rectangle `box` {l, t, r, b}: each job on its own slot of an
-// ellipse that clears the box, kept apart from the STOP sign and each other, inside the view and above the tray.
-// Returns [{x, y}] in job order, or null when the ring should hide (the machine is off screen or under the tray).
-// avoid: other round things to keep clear of, [{x, y, r}] (the full screen button)
+// Legacy helper retained for API compatibility
 export function layoutRing({ box, jobs, B, view, stop = null, tray = null, avoid = [] }) {
   const cx = (box.l + box.r) / 2, cy = (box.t + box.b) / 2;
   if (cx < view.l || cx > view.r || cy < view.t || cy > view.b) return null;
@@ -391,7 +506,7 @@ export function layoutRing({ box, jobs, B, view, stop = null, tray = null, avoid
   const R = B / 2 + 4, g = R + 10, hw = (box.r - box.l) / 2, hh = (box.b - box.t) / 2;
   const rx = Math.max((hw + g) * 1.3, 2 * R + 46), ry = Math.max((hh + g) * 1.3, 2 * R + 12);
   const pts = jobs.map((j) => { const a = (SLOT[j] ?? 0) * Math.PI / 180; return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) }; });
-  const lab = 16;   // the little name under each button
+  const lab = 16;
   const x0 = view.l + R + 4, x1 = view.r - R - 4, y0 = view.t + R + 4, y1 = view.b - R - lab - 4;
   for (let it = 0; it < 6; it++) {
     for (let i = 0; i < pts.length; i++) {
@@ -405,7 +520,6 @@ export function layoutRing({ box, jobs, B, view, stop = null, tray = null, avoid
   }
   return pts;
 }
-// move p (and q, if given, the other way) until they are at least d apart
 function push(p, x, y, d, q = null) {
   let vx = p.x - x, vy = p.y - y;
   const l = Math.hypot(vx, vy);
@@ -417,14 +531,6 @@ function push(p, x, y, d, q = null) {
 }
 
 // ------------------------------------------------------------------ the task wizard (Team, see the top)
-// One strip of pictures at the top of the screen for the machine whose Team button was pressed. Its steps:
-//   job  : the machine's own work jobs (the drop flag and Team left out); a tap picks it and moves on
-//   team : the machines that can help (up to WIZ_MAX, the kinds that suit the job first, then the nearest), each lit
-//          while it is teamed; a tap teams it or sends it away again; the wand lets the team pick its own
-//   area : a slowly breathing paint-stroke picture: paint the patch as usual; the job starts and the wizard moves on
-//   drop : the flag is lit on the ring: a tap on the ground plants the unload spot; the tick means "the team picks"
-// The green arrow skips on, the grey cross closes it (whatever was set up stays set up). Picking another machine
-// closes it too. The pairing itself is teamup.js assist / autoTeam, the same as a right click in the world.
 const WIZ_STEPS = ['job', 'team', 'area', 'drop'];
 const WIZ_MAX = 4;
 const svgUrl = (svg) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
@@ -441,7 +547,8 @@ class TaskWizard {
     this.row = document.createElement('div'); this.row.style.cssText = 'display:flex;align-items:center;gap:inherit';
     this.dots = document.createElement('div'); this.dots.className = 'dots';
     this.dots.innerHTML = WIZ_STEPS.map(() => '<i></i>').join('');
-    this.el.append(this.row, this.dots);
+    this.el.appendChild(this.row);
+    this.el.appendChild(this.dots);
     document.body.appendChild(this.el);
   }
   get open() { return !!this.m; }
@@ -480,8 +587,9 @@ class TaskWizard {
     if (step === 'job') {
       const cur = R.job(m);
       for (const j of jobsFor(m)) {
-        if (j === 'drop' || j === 'team') continue;
-        this.button(PICS[j], COLORS[j], TIP[j], () => {
+        if (j === 'move' || j === 'drop' || j === 'team') continue;
+        const meta = j === 'work' ? WORK_META[m.kind] : null;
+        this.button(meta ? meta.svg : PICS[j], meta ? meta.colors : COLORS[j], meta ? meta.tip : TIP[j], () => {
           R.jobOf.set(m, j); if (m.setPour) m.setPour(j);
           R.light(m); if (R.onPick) R.onPick(m, j);
           this.show('team');
@@ -536,14 +644,28 @@ class TaskWizard {
 }
 
 export class JobRing {
-  // stop: the StopSign (the ring keeps clear of it); tray: the Toolbar; ctx: { fleet, sand, paint }; onPick(m, job)
+  // stop: the StopSign (adopted into the right side of the docked bar); tray: the Toolbar; ctx: { fleet, sand, paint }; onPick(m, job)
   constructor({ camera, canvas, stop, tray, audio, ctx, onPick }) {
-    Object.assign(this, { camera, canvas, stop, tray, audio, ctx, onPick });
-    this.jobOf = new Map();   // machine -> the job picked for it (else its natural one)
+    Object.assign(this, { camera, canvas, stop: null, tray, audio, ctx, onPick });
+    this.jobOf = new Map();   // machine -> the job picked for it (else defaultJob(m))
     this.prev = new Map();    // machine -> its job before the Drop spot flag was picked (the flag is a one-tap job)
     this.machine = null; this.kind = '';
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    this.el = document.createElement('div'); this.el.className = 'job-ring'; this.el.hidden = true;
+    this.el = document.createElement('div'); this.el.className = 'job-ring docked'; this.el.hidden = true;
+    for (const t of ['pointerdown', 'pointerup', 'click', 'contextmenu']) {
+      this.el.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
+    }
+    this.tagEl = document.createElement('div'); this.tagEl.className = 'jr-tag';
+    this.tagImg = document.createElement('img'); this.tagImg.alt = '';
+    this.tagLbl = document.createElement('span');
+    this.tagEl.appendChild(this.tagImg);
+    this.tagEl.appendChild(this.tagLbl);
+
+    this.sep1 = document.createElement('div'); this.sep1.className = 'jr-sep';
+    this.btnWrap = document.createElement('div'); this.btnWrap.className = 'jr-btns';
+    this.sep2 = document.createElement('div'); this.sep2.className = 'jr-sep';
+    this.stopWrap = document.createElement('div'); this.stopWrap.className = 'jr-stop';
+
     this.buttons = {};
     for (const j of Object.keys(PICS)) {
       const b = document.createElement('button');
@@ -553,33 +675,80 @@ export class JobRing {
       b.innerHTML = `<img alt="" src="data:image/svg+xml,${encodeURIComponent(PICS[j])}">` + (LABEL[j] ? `<span>${LABEL[j]}</span>` : '');
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.pick(j, b); });
       for (const t of ['pointerup', 'click', 'contextmenu']) b.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
-      b.x = b.y = -1;
-      this.el.appendChild(b);
+      this.btnWrap.appendChild(b);
       this.buttons[j] = b;
     }
+    this.el.appendChild(this.tagEl);
+    this.el.appendChild(this.sep1);
+    this.el.appendChild(this.btnWrap);
+    this.el.appendChild(this.sep2);
+    this.el.appendChild(this.stopWrap);
     document.body.appendChild(this.el);
-    this.small = window.matchMedia ? window.matchMedia('(max-height:540px), (max-width:560px)') : { matches: false };
-    this.v = new THREE.Vector3(); this.rects = { t: -1 };
+    if (stop) this.mountStop(stop);
+    this.small = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-height:540px), (max-width:560px)') : { matches: false };
+    this.rects = { t: -1 };
+    this._lastBottom = -1;
     this.wiz = new TaskWizard(this);   // Team: the task wizard
   }
 
-  // the job a tap or a painted patch does for m now (null: m has no ring)
+  mountStop(stop) {
+    this.stop = stop || null;
+    if (!stop || !this.stopWrap) return;
+    stop.adopted = true;
+    if (stop.el) {
+      if (stop.el.parentNode && stop.el.parentNode !== this.stopWrap && typeof stop.el.parentNode.removeChild === 'function') {
+        stop.el.parentNode.removeChild(stop.el);
+      }
+      stop.el.style.transform = '';
+      this.stopWrap.appendChild(stop.el);
+    }
+    if (stop.xEl && (stop.onDone || stop.xEl.parentNode)) {
+      if (stop.xEl.parentNode && stop.xEl.parentNode !== this.stopWrap && typeof stop.xEl.parentNode.removeChild === 'function') {
+        stop.xEl.parentNode.removeChild(stop.xEl);
+      }
+      stop.xEl.style.transform = '';
+      this.stopWrap.appendChild(stop.xEl);
+    }
+  }
+
+  // the job a tap or a painted patch does for m now (null: m has no sub-menu jobs)
   job(m) {
     const jobs = jobsFor(m);
     if (!jobs.length) return null;
     const j = this.jobOf.get(m);
-    return jobs.includes(j) ? j : jobs[0];
+    return jobs.includes(j) ? j : defaultJob(m);
   }
+  isMoveMode(m) { return !!m && this.job(m) === 'move'; }
+  isDrillMode(m) { return !!m && this.job(m) === 'drill'; }
+  clearDriller(except = null) {
+    let changed = false;
+    for (const [m, j] of this.jobOf) {
+      if (m && m.kind === 'driller' && m !== except && j === 'drill') {
+        this.jobOf.set(m, 'move');
+        changed = true;
+        if (m === this.machine) this.light(m);
+      }
+    }
+    return changed;
+  }
+
   // the mouse cursor for m: its natural job's own picture, or the picked job's
   cursorId(m) {
-    const j = this.job(m), jobs = jobsFor(m);
-    if (!j || j === jobs[0] || m.setPour || j === 'drop' || j === 'winch') return machineCursorId(m.action);
+    const j = this.job(m), nat = defaultJob(m);
+    if (!j || j === nat || j === 'move' || j === 'work' || j === 'drill' || m.setPour || j === 'drop' || j === 'winch') return machineCursorId(m.action);
     return j;
   }
-  tap(m, w) { const j = this.job(m), ok = tapJob(m, j, w, this.ctx); if (j === 'drop') this.dropped(m, ok); return ok; }
+  tap(m, w) {
+    const j = this.job(m), ok = tapJob(m, j, w, this.ctx);
+    if (j === 'drop') this.dropped(m, ok);
+    else if (j === 'drill') this.drilled(m, ok);
+    return ok;
+  }
   area(m, reg) {
     const j = this.job(m), ok = areaJob(m, j, reg, this.ctx);
-    if (j === 'drop') this.dropped(m, ok); else this.wiz.painted(m, ok);   // the wizard moves on to the unload spot
+    if (j === 'drop') this.dropped(m, ok);
+    else if (j === 'drill') this.drilled(m, ok);
+    else this.wiz.painted(m, ok);   // the wizard moves on to the unload spot
     return ok;
   }
   // the flag is one tap: then the ring is back on the job it had before (a soft pop as the flag goes in)
@@ -591,11 +760,18 @@ export class JobRing {
     if (this.onPick) this.onPick(m, this.job(m));
     if (ok) this.wiz.planted(m);   // the wizard's last step is done
   }
+  // Drill Well is one-shot: immediately toggle back OFF to 'move' after execution
+  drilled(m, ok) {
+    this.jobOf.set(m, 'move');
+    this.light(m);
+    if (this.audio && this.audio.ready && this.audio.tock) this.audio.tock();
+    if (this.onPick) this.onPick(m, 'move');
+  }
 
   pick(j, b) {
     const m = this.machine;
     if (!m || !jobsFor(m).includes(j)) return;
-    b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 160);
+    if (b) { b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 160); }
     if (this.audio && this.audio.ready && this.audio.tock) this.audio.tock();
     if (j === 'team') { if (this.wiz.m === m) this.wiz.close(); else this.wiz.start(m); return; }   // opens (or closes) the wizard, never a job
     if (j === 'drop' && this.job(m) !== 'drop') this.prev.set(m, this.job(m));
@@ -611,50 +787,72 @@ export class JobRing {
       if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     }
   }
+  syncWorkButton(m) {
+    const b = this.buttons.work;
+    if (!b) return;
+    const meta = (m && WORK_META[m.kind]) || null;
+    const svg = meta ? meta.svg : PICS.work;
+    const colors = meta ? meta.colors : COLORS.work;
+    const label = meta ? meta.label : LABEL.work;
+    const tip = meta ? meta.tip : TIP.work;
+    b.setAttribute('aria-label', tip); b.title = tip;
+    b.style.setProperty('--c', colors[0]); b.style.setProperty('--d', colors[1]);
+    const img = b.querySelector ? b.querySelector('img') : null;
+    const sp = b.querySelector ? b.querySelector('span') : null;
+    if (img) img.src = svgUrl(svg);
+    if (sp) sp.textContent = label;
+    if (!img && !sp) b.innerHTML = `<img alt="" src="${svgUrl(svg)}">${label ? `<span>${label}</span>` : ''}`;
+  }
+  syncBottom() {
+    const T = this.tray;
+    const el = (T && T.el) || (typeof document.getElementById === 'function' ? document.getElementById('tools') : null);
+    const tucked = T ? !!T.tucked : !!(el && el.classList && el.classList.contains('tucked'));
+    const hidden = !!(el && el.classList && el.classList.contains('hide'));
+    let bottom = 18;
+    if (el && !tucked && !hidden && typeof el.getBoundingClientRect === 'function') {
+      const tr = el.getBoundingClientRect();
+      const vh = (typeof window !== 'undefined' && window.innerHeight) || 0;
+      if (tr && Number.isFinite(tr.top) && Number.isFinite(tr.height) && tr.height > 0 && vh > 0) {
+        const gap = Math.round(vh - tr.top + 12);
+        if (gap > 18 && gap < vh * 0.5) bottom = gap;
+      }
+    }
+    if (bottom !== this._lastBottom) {
+      this._lastBottom = bottom;
+      this.el.style.bottom = `${bottom}px`;
+    }
+  }
 
-  // every frame from main (cheap: the DOM is only touched when something moved or changed).
-  // m: the picked machine or null; frame: the selection box's world matrix; hs: its half size (padded); show: false hides
+  // every frame from main (cheap: the DOM is only touched when the selected machine or tray visibility changes).
+  // m: the picked machine or null; frame: truthy when positioned; hs: unused in docked mode; show: false hides
   update(m, frame, hs, show) {
     const jobs = jobsFor(m);
-    const build = document.getElementById('buildPick');
-    const on = !!(m && frame && show && jobs.length > 1 && !(build && !build.classList.contains('hide')));
-    if (m !== this.machine) {
+    const build = typeof document.getElementById === 'function' ? document.getElementById('buildPick') : null;
+    const on = !!(m && frame && show && !(build && build.classList && !build.classList.contains('hide')));
+    if (m !== this.machine || (m && m.kind !== this.kind)) {
+      if (this.machine && this.machine.kind === 'driller' && m !== this.machine) {
+        this.jobOf.set(this.machine, 'move');
+      }
       this.machine = m;
+      this.kind = m ? m.kind : '';
       for (const [j, b] of Object.entries(this.buttons)) { const want = jobs.includes(j); if (b.hidden === want) b.hidden = !want; }
-      if (m) this.light(m);
+      for (const j of jobs) { const b = this.buttons[j]; if (b) this.btnWrap.appendChild(b); }
+      this.sep1.hidden = !jobs.length;
+      if (m) {
+        const icon = TRAY[m.tray] || TRAY[m.kind] || TRAY.excavator;
+        if (this.tagImg) this.tagImg.src = svgUrl(icon);
+        if (this.tagLbl) this.tagLbl.textContent = m.label || m.kind || '';
+        if (jobs.includes('work')) this.syncWorkButton(m);
+        this.light(m);
+      }
     }
     this.wiz.update(m, on);
     if (!on) { if (!this.el.hidden) this.el.hidden = true; return; }
-    // screen rectangle of the selection box: its eight corners projected
-    const now = performance.now(), R = this.rects;
-    if (now - R.t > 400) {
-      R.t = now;
-      const c = this.canvas.getBoundingClientRect();
-      R.view = { l: c.left, t: c.top, r: c.right, b: c.bottom, w: c.width, h: c.height };
-      const T = this.tray;
-      const tr = T && !T.tucked && T.el && !T.el.classList.contains('hide') ? T.el.getBoundingClientRect() : null;
-      R.tray = tr && tr.width > 0 ? { l: tr.left, t: tr.top, r: tr.right, b: tr.bottom } : null;
-      const fs = document.getElementById('fsBtn'), f = fs && !fs.hidden && fs.getBoundingClientRect ? fs.getBoundingClientRect() : null;
-      R.avoid = f && f.width > 0 ? [{ x: (f.left + f.right) / 2, y: (f.top + f.bottom) / 2, r: Math.max(f.width, f.height) / 2 }] : [];
+    if (this.el.hidden) { this.el.hidden = false; this.rects.t = -1; }
+    const now = performance.now();
+    if (now - this.rects.t > 300) {
+      this.rects.t = now;
+      this.syncBottom();
     }
-    const V = R.view, v = this.v;
-    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-    for (let k = 0; k < 8; k++) {
-      v.set(k & 1 ? hs.x : -hs.x, k & 2 ? hs.y : 0, k & 4 ? hs.z : -hs.z).applyMatrix4(frame).project(this.camera);
-      const sx = V.l + (v.x + 1) / 2 * V.w, sy = V.t + (1 - v.y) / 2 * V.h;
-      if (sx < l) l = sx; if (sx > r) r = sx; if (sy < t) t = sy; if (sy > b) b = sy;
-    }
-    const S = this.stop, stop = S && S.el && !S.el.hidden && S.x > 0 ? { x: S.x, y: S.y, r: this.small.matches ? 30 : 36 } : null;
-    const B = this.small.matches ? 52 : 64;
-    const pts = layoutRing({ box: { l, t, r, b }, jobs, B, view: V, stop, tray: R.tray, avoid: R.avoid });
-    if (!pts) { if (!this.el.hidden) this.el.hidden = true; return; }
-    if (this.el.hidden) this.el.hidden = false;
-    jobs.forEach((j, i) => {
-      const bt = this.buttons[j], p = pts[i];
-      if (Math.abs(p.x - bt.x) > 0.5 || Math.abs(p.y - bt.y) > 0.5) {
-        bt.x = p.x; bt.y = p.y;
-        bt.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-      }
-    });
   }
 }

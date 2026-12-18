@@ -7,7 +7,7 @@ import { DAMP_KNOTS } from './damp.js';
 import { LAMP, LAMP_GLSL } from './lights.js';
 import { getGravelTex, getRockTex, getSoilTex, getMacroTex, getWaterTex } from './terraintex.js';
 
-const FLOOR = new THREE.Color('#7d98ab');
+const FLOOR = new THREE.Color('#5a5d62');
 const DIG_MAX = (255 / 64).toFixed(4);   // the dig byte's full scale in world units (DIG_BYTE below)
 // ground colours per kind (see GROUND in sim.js), as dry + (damp - dry) * t1 + (soaked - damp) * t2,
 // with t1 = 0..1 over moisture 0..0.5 and t2 = 0..1 over 0.5..1. Linear in the table, so borders blend by weights.
@@ -511,14 +511,22 @@ float sandHash(vec2 p) {
             bumpXYZ += w10 * vec3(soilTopN.x * triW.y + slBumpXY.x, slBumpXY.y + slBumpZY.y + (strata - 0.5) * 0.12 * wallSteep, soilTopN.y * triW.y + slBumpZY.x) * 0.48 * (1.0 - 0.72 * gWet);
             wetSheen += w10 * mix(0.06, 0.85, gWet);
           }
+          if (vColor.g > 0.001) {
+            vec3 floorBump = vec3((rkT.b - 0.5) * triW.y + rkBumpXY.x, rkBumpXY.y + rkBumpZY.y, (rkT.a - 0.5) * triW.y + rkBumpZY.x) * 1.35;
+            bumpXYZ = mix(bumpXYZ, floorBump, vColor.g);
+            wetSheen = mix(wetSheen, mix(0.12 + 0.10 * micaSpark, 0.55, sWet), vColor.g);
+          }
+          float floorRelief = mix(0.65, 1.08, rkTri.r);
+          vec3 floorTexTint = floorRelief * mix(vec3(0.90, 0.92, 0.96), vec3(1.08, 1.05, 1.00), rkTri.g);
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
-          diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), vec3(1.0), vColor.g);
+          diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), floorTexTint, vColor.g);
           float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2 + 0.65 * (w6 + w7);
           float macroBreak = mix(1.0, 0.88 + 0.24 * mac, clamp(0.35 + 0.65 * mAmt, 0.0, 1.0));
           diffuseColor.rgb *= macroBreak;
-          diffuseColor.rgb *= vec3(1.0 - 0.08 * wallSteep, 1.0 - 0.12 * wallSteep, 1.0 - 0.15 * wallSteep);
-          diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g))
-                            * (1.0 - 0.20 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
+          vec3 cliffMul = vec3(1.0 - 0.08 * wallSteep, 1.0 - 0.12 * wallSteep, 1.0 - 0.15 * wallSteep)
+                        * (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g))
+                        * (1.0 - 0.20 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
+          diffuseColor.rgb *= max(cliffMul, vec3(0.48));
           diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;`)
           .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
           specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);`)
@@ -527,7 +535,7 @@ float sandHash(vec2 p) {
             vec3 bRight = normalize(viewMatrix[0].xyz);
             vec3 bUp    = normalize(viewMatrix[1].xyz);
             vec3 bFwd   = normalize(viewMatrix[2].xyz);
-            normal = normalize(normal - (bRight * bumpXYZ.x + bUp * bumpXYZ.y + bFwd * bumpXYZ.z) * (1.0 - 0.55 * packSmooth));
+            normal = normalize(normal - (bRight * bumpXYZ.x + bUp * bumpXYZ.y + bFwd * bumpXYZ.z) * mix(1.0 - 0.55 * packSmooth, 1.0, vColor.g));
           }`)
           .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           {
