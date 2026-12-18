@@ -861,6 +861,59 @@ export class Sand {
 
   // Add a heap of the given volume (cell-height units). mat (optional): the kind of ground it is made of;
   // it covers the cells where it lands (see cover). Without it the mound is more of the ground it lands on.
+  // A dump does not stand where it lands. Loose material tipped onto a pile runs down at once until every flank is at
+  // its angle of repose (Mohr-Coulomb: tan(phi) for loose, uncemented grains; cohesion adds strength to a cut wall
+  // of undisturbed ground, not to a loose heap, and no loose heap holds much past 45 degrees). Only the dumped
+  // material moves (ad: how much each cell was given), and it moves conservatively, steepest side first, so the volume
+  // is kept. Without this a bucketful of damp clay or soil piled up as a needle that the slow settling never brought down.
+  relaxDump(i0, j0, i1, j1, ad, AW, g) {
+    const n = this.n, h = this.h, m = this.m, w = this.w, dx = this.dx, M = 4;
+    const bi0 = Math.max(1, i0 - M), bi1 = Math.min(n - 2, i1 + M), bj0 = Math.max(1, j0 - M), bj1 = Math.min(n - 2, j1 + M);
+    const BW = bi1 - bi0 + 1, bud = new Float32Array(BW * (bj1 - bj0 + 1));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const a = ad[(j - j0) * AW + (i - i0)]; if (a > 0 && i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1) bud[(j - bj0) * BW + (i - bi0)] = a; }
+    const mx = G_MMAX[g], mP = G_MP[g], iP = G_IMP[g], iQ = G_IMQ[g], ld = G_LD[g], lk = G_LK[g], ls = G_LS[g];
+    const ex = new Float32Array(8), CAP = 1.0, NI = FNI, NJ = FNJ, dg = dx * Math.SQRT2, ND = [dx, dx, dx, dx, dg, dg, dg, dg];   // tan 45
+    for (let pass = 0; pass < 40; pass++) {
+      let moved = 0;
+      for (let j = bj0; j <= bj1; j++) for (let i = bi0; i <= bi1; i++) {
+        const b = (j - bj0) * BW + (i - bi0), bk = bud[b];
+        if (bk <= 1e-6) continue;
+        const k = j * n + i, hk = h[k];
+        let sum = 0, big = 0;
+        for (let q = 0; q < 8; q++) {
+          const i2 = i + NI[q], j2 = j + NJ[q];
+          ex[q] = 0;
+          if (i2 < 0 || j2 < 0 || i2 >= n || j2 >= n) continue;
+          const k2 = j2 * n + i2;
+          let mm = (m[k] + m[k2]) * 0.5; if (mm > mx) mm = mx;
+          let t = mm < mP ? ld + (lk - ld) * mm * iP : lk + (ls - lk) * (mm - mP) * iQ;
+          if (w[k2] > 0.03 || w[k] > 0.03) t = TAN_SLURRY;
+          if (t > CAP) t = CAP;
+          const e = hk - h[k2] - t * ND[q];
+          if (e > 1e-4) { ex[q] = e; sum += e; if (e > big) big = e; }
+        }
+        if (sum <= 0) continue;
+        let amount = big * 0.5; if (amount > bk) amount = bk;
+        for (let q = 0; q < 8; q++) {
+          if (ex[q] <= 0) continue;
+          const i2 = i + NI[q], j2 = j + NJ[q], k2 = j2 * n + i2, a = amount * ex[q] / sum;
+          const h2 = h[k2], d2 = h2 < M_MIX ? h2 : M_MIX;
+          m[k2] = (m[k2] * d2 + m[k] * a) / Math.max(1e-6, d2 + a);
+          h[k2] = h2 + a;
+          this.cover(k2, g, a);
+          const pk = this.pack[k2]; if (pk) this.pack[k2] = a >= 0.033 ? 0 : pk * (1 - a * 30);
+          if (i2 >= bi0 && i2 <= bi1 && j2 >= bj0 && j2 <= bj1) bud[(j2 - bj0) * BW + (i2 - bi0)] += a;
+        }
+        h[k] = hk - amount; bud[b] = bk - amount;
+        this.lose(k, amount);
+        const pk0 = this.pack[k]; if (pk0) this.pack[k] = 0;
+        moved += amount;
+      }
+      if (moved < 2e-4) break;
+    }
+    this.wakeCells(bi0, bj0, bi1, bj1);
+  }
+
   addMound(x, z, r, vol, moist = 0, mat = -1, whole = false) {
     if (vol <= 0) return;
     const n = this.n;
@@ -899,11 +952,13 @@ export class Sand {
       this.cover(k, g >= 0 ? g : this.mat[k], vol);
       this.pack[k] = 0;
     } else {
+      const AW = i1 - i0 + 1, ad = g >= 0 && r >= 0.3 ? new Float32Array(AW * (j1 - j0 + 1)) : null;
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const d = Math.hypot(i - ci, j - cj) / rc;
         if (d >= 1) continue;
         const k = j * n + i;
         const a = vol * shape(i, j, d) / wsum;   // a lumpy cone, the shape stuff takes as it pours down
+        if (ad) ad[(j - j0) * AW + (i - i0)] = a;
         const h0 = this.h[k];
         const d0 = h0 < M_MIX ? h0 : M_MIX; { const mv = (this.m[k] * d0 + moist * a) / Math.max(1e-6, d0 + a), mxk = G_MMAX[this.mat[k]]; this.m[k] = mv > mxk ? mxk : mv; }
         this.h[k] = h0 + a;
@@ -914,6 +969,7 @@ export class Sand {
         if (cl > 0) this.pack[k] = Math.max(a >= 0.033 ? 0 : p * (1 - a * 30), cl);
         else if (p) this.pack[k] = a >= 0.033 ? 0 : p * (1 - a * 30);
       }
+      if (ad) this.relaxDump(i0, j0, i1, j1, ad, AW, g);
     }
     this.wakeCells(i0, j0, i1, j1);
   }
@@ -1405,6 +1461,7 @@ export class Sand {
           // A lone lump or column standing above every neighbour has nothing behind it, so it keeps only a little of
           // that (a slender column of damp sand or clay topples: a sandcastle's height grows only with its base)
           let hcL = cohH(g, m[k], w[k], fp);
+          if (fp < 0.35 && hcL > dx * (0.2 + 0.075 * G_COH[g])) hcL = dx * (0.2 + 0.075 * G_COH[g]);   // loose ground (a fresh dump) holds no straight step: cohesion height belongs to cut walls of undisturbed ground
           if (hcL > 0) {
             let hi = -1e9;
             for (let q = 0; q < 8; q++) {
@@ -1481,7 +1538,7 @@ export class Sand {
           // A slide is a little avalanche, not a smooth flow: how much goes varies each time, and often it all runs
           // one way (chosen by steepness), so a heap's flanks get tongues, scars and lobes instead of a perfect cone.
           // Only a cell past its angle moves, so a heap that has come to rest still stays at rest.
-          let amount = Math.min(rock !== null ? hk - rock[k] : hk, wet ? maxEx * 0.42 : Math.min(maxEx * 0.95, maxEx * G_CHUNK[g] * (0.6 + Math.random() * 0.7)));
+          let amount = Math.min(rock !== null ? hk - rock[k] : hk, wet ? maxEx * 0.42 : Math.min(maxEx * 0.5, maxEx * G_CHUNK[g] * (0.6 + Math.random() * 0.7)));
           if (farQ < 0 && !wet && Math.random() < 0.55) {
             let r = Math.random() * sumEx, pick = qMax;
             for (let q = 0; q < 8; q++) { if (ex[q] <= 0) continue; r -= ex[q]; if (r <= 0) { pick = q; break; } }

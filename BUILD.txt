@@ -1,1 +1,1 @@
-test build 9: Material look pass available at ?look=new
+test build 10: Spike fix: dumps relax to real repose angle; ?look=new survives Preserve
