@@ -15,7 +15,7 @@
 // clearMarks(), stamp(), line(), eraseCell(). Plus onShift() for the window and onChunkShown for the far terrain.
 import * as THREE from 'three';
 import { Sand, WATER_PACE } from './sim.js';
-import { Terrain, bendField, roughFrom, digByte } from './terrain.js';
+import { Terrain, bendField, roughFrom, digByte, G_SED } from './terrain.js';
 import { CHUNK, FINE, MAP_X0, MAP_Z0 } from './chunks.js';
 
 const SLOTS = 4, V = FINE + 1, GV = V * V, SK = 4 * V, NV = GV + SK;
@@ -109,6 +109,8 @@ export class WindowTerrain {
     const geo = new THREE.BufferGeometry();
     geo.setIndex(this.index);
     const dyn = (a, c, norm) => new THREE.BufferAttribute(a, c, norm).setUsage(THREE.DynamicDrawUsage);
+    const wsedArr = new Uint8Array(GV * 4);
+    for (let i = 0; i < GV; i++) { wsedArr[i * 4] = 180; wsedArr[i * 4 + 1] = 120; wsedArr[i * 4 + 2] = 80; }
     const sl = {
       cx: -1, cz: -1, built: false, prevH: new Float32Array(GV),
       ref: new Float32Array(GV),   // the ground as laid under each vertex (row 45: how deep it is dug; see place)
@@ -116,6 +118,7 @@ export class WindowTerrain {
       gmat: dyn(new Uint8Array(NV * 4), 4, true), gmat2: dyn(new Uint8Array(NV * 4), 4, true), gmat3: dyn(new Uint8Array(NV * 4), 4, true), gmat4: dyn(new Uint8Array(NV * 4), 4, true),
       uv: dyn(new Float32Array(NV * 2), 2),
       wpos: dyn(new Float32Array(GV * 3), 3), wdep: dyn(new Float32Array(GV), 1), wflow: dyn(new Float32Array(GV * 2), 2),
+      wsed: dyn(wsedArr, 4, true),
       widx: dyn(new Uint32Array(this.waterQidx.length), 1),
       wB: new Uint8Array(64), wBOn: new Uint8Array(64), wBDirty: false,
       r0: V, r1: -1, w0: V, w1: -1, full: false, rows: new Uint8Array(V), wrows: new Uint8Array(V),   // rows written since the last upload
@@ -128,7 +131,7 @@ export class WindowTerrain {
     const wgeo = new THREE.BufferGeometry();
     wgeo.setIndex(sl.widx);
     wgeo.setDrawRange(0, 0);
-    wgeo.setAttribute('position', sl.wpos); wgeo.setAttribute('depth', sl.wdep); wgeo.setAttribute('flow', sl.wflow);
+    wgeo.setAttribute('position', sl.wpos); wgeo.setAttribute('depth', sl.wdep); wgeo.setAttribute('flow', sl.wflow); wgeo.setAttribute('wsed', sl.wsed);
     wgeo.boundingSphere = geo.boundingSphere;
     sl.water = new THREE.Mesh(wgeo, this.waterMaterial);
     sl.water.renderOrder = 2; sl.water.visible = false; sl.water.matrixAutoUpdate = false;
@@ -276,6 +279,10 @@ export class WindowTerrain {
       if (sf >= 0 && sf <= hk) { wy = sf; wdv = sf - hk; wetv = true; }
     }
     const fx = s.vx ? s.vx[k] * WATER_PACE : 0, fz = s.vz ? s.vz[k] * WATER_PACE : 0;
+    const sk = s.sed && s.sed[k] ? s.sed[k] : 0, sq = sk > 0 && s.sedMat ? s.sedMat[k] : 0;
+    const q3 = sq * 3 < G_SED.length ? sq * 3 : 0;
+    const sr = sk > 0 ? G_SED[q3] : 180, sg = sk > 0 ? G_SED[q3 + 1] : 120, sb = sk > 0 ? G_SED[q3 + 2] : 80;
+    const sa = sk > 0 ? Math.min(255, Math.max(0, Math.round(sk * 255 / 0.032))) : 0;
     let nx = 0, ny = 1, nz = 0, mo = 0, fl = 0, q = 0, pk = 128, rough = 0, over = 255;
     if (!waterOnly) {
       over = s.rock ? digByte(hk - s.rock[k]) : 255;   // row 45: the loose ground left over the rock
@@ -314,6 +321,8 @@ export class WindowTerrain {
         sl.wpos.array[v * 3 + 1] = wy; sl.wdep.array[v] = wdv;
         if (wetv) sl.wet = true;   // this chunk has water to draw (it stays drawn until the chunk is built again)
         sl.wflow.array[v * 2] = fx; sl.wflow.array[v * 2 + 1] = fz;
+        const ws = sl.wsed.array, w4 = v * 4;
+        ws[w4] = sr; ws[w4 + 1] = sg; ws[w4 + 2] = sb; ws[w4 + 3] = sa;
         if (b < sl.w0) sl.w0 = b; if (b > sl.w1) sl.w1 = b; sl.wrows[b] = 1;
       }
     }
@@ -326,16 +335,18 @@ export class WindowTerrain {
     const sl = this.grid[(j0 >> 7) * SLOTS + (i0 >> 7)];   // a block lies inside one chunk
     if (!sl || !sl.built) return 3;
     let mv = sandToo ? 0 : 1;
-    const h = s.h, w = s.w, m = s.m, vx = s.vx, vz = s.vz;
-    const pos = sl.pos.array, col = sl.col.array, wdep = sl.wdep.array, wfl = sl.wflow.array;
+    const h = s.h, w = s.w, m = s.m, vx = s.vx, vz = s.vz, sed = s.sed;
+    const pos = sl.pos.array, col = sl.col.array, wdep = sl.wdep.array, wfl = sl.wflow.array, wsed = sl.wsed.array;
     for (let j = j0; j < j0 + B; j++) {
       for (let i = i0, k = j * n + i0, v = (j & 127) * V + (i0 & 127); i < i0 + B; i++, k++, v++) {
         // the sand moved: the whole block is written again, so its water need not be looked at (update)
         if (!(mv & 1) && (Math.abs(h[k] - pos[v * 3 + 1]) > 0.004 || Math.abs(m[k] - col[v * 3]) > 0.04)) return 3;
         if (mv & 2) continue;
         const wk = w[k], wv = wdep[v];
+        const sa = sed && sed[k] ? Math.min(255, Math.round(sed[k] * 255 / 0.032)) : 0;
         if (((wk > 0.004 || wv > 0.004) && Math.abs(wk - wv) > 0.005) ||
-          (vx && (Math.abs(vx[k] * WATER_PACE - wfl[v * 2]) > 0.06 || Math.abs(vz[k] * WATER_PACE - wfl[v * 2 + 1]) > 0.06))) { mv |= 2; if (mv === 3) return 3; }
+          (vx && (Math.abs(vx[k] * WATER_PACE - wfl[v * 2]) > 0.06 || Math.abs(vz[k] * WATER_PACE - wfl[v * 2 + 1]) > 0.06)) ||
+          Math.abs(sa - wsed[v * 4 + 3]) > 3) { mv |= 2; if (mv === 3) return 3; }
       }
     }
     return sandToo ? mv : mv & 2;
@@ -517,7 +528,7 @@ export class WindowTerrain {
       else if (sl.w1 >= sl.w0) {
         sl.wBDirty = true;
         const wruns = sl.full || sl.wfull ? null : rowRuns(sl.wrows, sl.w0, sl.w1, 3);
-        for (const [a, c] of [[sl.wpos, 3], [sl.wdep, 1], [sl.wflow, 2]]) {
+        for (const [a, c] of [[sl.wpos, 3], [sl.wdep, 1], [sl.wflow, 2], [sl.wsed, 4]]) {
           if (a.updateRanges.length > 8 || sl.full || sl.wfull) { a.clearUpdateRanges(); a.addUpdateRange(0, a.array.length); }
           else for (let q = 0; q < wruns.length; q += 2) a.addUpdateRange(wruns[q] * V * c, (wruns[q + 1] - wruns[q] + 1) * V * c);
           a.needsUpdate = true;

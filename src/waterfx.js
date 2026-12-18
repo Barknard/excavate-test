@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { BLOCK, WATER_PACE } from './sim.js';
 
-const FLECKS = 420, RINGS = 14;
+const FLECKS = 420, RINGS = 14, FALL_P = 220, G_ACCEL = 9.81;
 // row 95: the most iced cells the sheet draws (four corners each, so the corner indices fit in 16 bits), how far above
 // the ground it sits, and how often (frames) it looks again for ice dug away or buried while nothing new froze
 const ICE_Q = 16000, ICE_LIFT = 0.006, ICE_LOOK = 30, ICE_GAP = 6;
@@ -52,6 +52,25 @@ export class WaterFx {
     this.flecks.frustumCulled = false;
     this.flecks.renderOrder = 3;
     this.group.add(this.flecks);
+    // ---- dynamic waterfall droplets + splash-crown bursts (FALL_P = 220) ----
+    this.fPos = new Float32Array(FALL_P * 3);
+    this.fVel = new Float32Array(FALL_P * 3);
+    this.fSize = new Float32Array(FALL_P);
+    this.fAlpha = new Float32Array(FALL_P);
+    this.fLife = new Float32Array(FALL_P);
+    this.fMax = new Float32Array(FALL_P);
+    this.fState = new Uint8Array(FALL_P);
+    this.fAlive = 0; this.fNext = 0; this.fSpawnIdx = 0; this.fallRingClock = 0;
+    const fgeo = new THREE.BufferGeometry();
+    this.aFPos = new THREE.BufferAttribute(this.fPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.aFSize = new THREE.BufferAttribute(this.fSize, 1).setUsage(THREE.DynamicDrawUsage);
+    this.aFAlpha = new THREE.BufferAttribute(this.fAlpha, 1).setUsage(THREE.DynamicDrawUsage);
+    fgeo.setAttribute('position', this.aFPos); fgeo.setAttribute('aSize', this.aFSize); fgeo.setAttribute('aAlpha', this.aFAlpha);
+    this.fallDrops = new THREE.Points(fgeo, mat);
+    this.fallDrops.frustumCulled = false;
+    this.fallDrops.renderOrder = 4;
+    this.fallDrops.visible = false;
+    this.group.add(this.fallDrops);
     // ---- rings: thin white circles that spread and fade ----
     const rgeo = new THREE.RingGeometry(0.86, 1, 40, 1);
     rgeo.rotateX(-Math.PI / 2);
@@ -157,10 +176,37 @@ export class WaterFx {
 
   clear() {
     this.life.fill(0); this.alpha.fill(0); this.nAlive = 0;
+    this.fLife.fill(0); this.fAlpha.fill(0); this.fState.fill(0); this.fAlive = 0; this.fallRingClock = 0;
+    this.fallDrops.visible = false;
     for (const m of this.rings) m.visible = false;
     this.ringsAlive = 0;
     this.sand.pours.length = 0;
     this.aAlpha.needsUpdate = true;
+    this.aFAlpha.needsUpdate = true;
+  }
+
+  addFallDrop(x, y, z, vx, vz, dh) {
+    let i = this.fNext;
+    for (let t = 0; t < FALL_P; t++) { if (this.fState[i] === 0) break; i = (i + 1) % FALL_P; }
+    if (this.fState[i] !== 0) return;
+    this.fNext = (i + 1) % FALL_P;
+    this.fAlive++;
+    const i3 = i * 3, dx = this.sand.dx;
+    this.fPos[i3] = x + (Math.random() - 0.5) * dx;
+    this.fPos[i3 + 1] = y + 0.02;
+    this.fPos[i3 + 2] = z + (Math.random() - 0.5) * dx;
+    let hsp = Math.hypot(vx, vz) * WATER_PACE;
+    const dirX = hsp > 1e-4 ? vx * WATER_PACE / hsp : 0;
+    const dirZ = hsp > 1e-4 ? vz * WATER_PACE / hsp : 0;
+    hsp = Math.min(2.2, Math.max(0.45, hsp)) * (0.8 + Math.random() * 0.45);
+    this.fVel[i3] = dirX * hsp + (Math.random() - 0.5) * 0.28;
+    this.fVel[i3 + 1] = 0.12 + Math.random() * 0.3;
+    this.fVel[i3 + 2] = dirZ * hsp + (Math.random() - 0.5) * 0.28;
+    this.fSize[i] = 0.065 + Math.random() * 0.06;
+    const tFlight = Math.sqrt(2 * Math.max(0.22, dh) / G_ACCEL);
+    this.fLife[i] = this.fMax[i] = Math.max(0.6, tFlight * 1.6);
+    this.fAlpha[i] = 0.85;
+    this.fState[i] = 1;
   }
 
   addFleck(x, z, vx, vz, life) {
@@ -204,6 +250,67 @@ export class WaterFx {
         }
       }
       s.pours.length = 0;
+    }
+    // dynamic player-dug cliff waterfall droplets + splash crowns from sand.falls
+    this.fallRingClock += dt;
+    const fn = s.fallN || 0;
+    if (fn > 0 && this.fAlive < FALL_P) {
+      const falls = s.falls;
+      const spawnN = Math.min(12, Math.max(2, Math.ceil(fn * 1.25)));
+      for (let q = 0; q < spawnN && this.fAlive < FALL_P; q++) {
+        const b = (this.fSpawnIdx++ % fn) * 7;
+        this.addFallDrop(falls[b], falls[b + 1], falls[b + 2], falls[b + 3], falls[b + 4], falls[b + 5]);
+      }
+    }
+    if (this.fAlive > 0) {
+      busy = true;
+      this.fallDrops.visible = true;
+      const FP = this.fPos, FV = this.fVel;
+      for (let i = 0; i < FALL_P; i++) {
+        const st = this.fState[i];
+        if (st === 0) continue;
+        const l = (this.fLife[i] -= dt);
+        const i3 = i * 3;
+        FV[i3 + 1] -= G_ACCEL * dt;
+        const px = (FP[i3] += FV[i3] * dt);
+        const py = (FP[i3 + 1] += FV[i3 + 1] * dt);
+        const pz = (FP[i3 + 2] += FV[i3 + 2] * dt);
+        if (st === 1) {
+          const inBox = s.inside(px, pz);
+          const surf = inBox ? s.surfaceAt(px, pz) : -999;
+          if (py <= surf) {
+            FP[i3 + 1] = surf + 0.02;
+            const ang = Math.random() * 6.283185;
+            const rSp = 0.55 + Math.random() * 1.15;
+            FV[i3] = Math.cos(ang) * rSp;
+            FV[i3 + 1] = 0.85 + Math.random() * 1.25;
+            FV[i3 + 2] = Math.sin(ang) * rSp;
+            this.fState[i] = 2;
+            this.fLife[i] = this.fMax[i] = 0.28 + Math.random() * 0.22;
+            this.fSize[i] *= 1.15;
+            this.fAlpha[i] = 0.9;
+            if (this.fallRingClock > 0.14 && inBox && s.sample(s.w, px, pz) > 0.008) {
+              this.ring(px, pz, 0.12, 0.75 + Math.random() * 0.35, 0.85 + Math.random() * 0.3, 0.55);
+              this.fallRingClock = 0;
+            }
+          } else if (l <= 0) {
+            this.fState[i] = 0; this.fLife[i] = 0; this.fAlpha[i] = 0; this.fAlive--;
+          } else {
+            const age = this.fMax[i] - l;
+            this.fAlpha[i] = 0.85 * Math.min(1, age * 12);
+          }
+        } else {
+          const surf = s.inside(px, pz) ? s.surfaceAt(px, pz) - 0.04 : -999;
+          if (l <= 0 || py < surf) {
+            this.fState[i] = 0; this.fLife[i] = 0; this.fAlpha[i] = 0; this.fAlive--;
+          } else {
+            this.fAlpha[i] = 0.9 * (l / this.fMax[i]);
+          }
+        }
+      }
+      this.aFPos.needsUpdate = this.aFSize.needsUpdate = this.aFAlpha.needsUpdate = true;
+    } else if (this.fallDrops.visible) {
+      this.fallDrops.visible = false;
     }
     // new flecks where the water is running, and a few along the shore
     if (s.waterOn && this.nAlive < FLECKS - 8) {

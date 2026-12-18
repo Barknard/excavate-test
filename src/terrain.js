@@ -5,6 +5,7 @@ import { toonGradient } from './toon.js';
 import { season } from './season.js';
 import { DAMP_KNOTS } from './damp.js';
 import { LAMP, LAMP_GLSL } from './lights.js';
+import { getGravelTex, getRockTex, getSoilTex, getMacroTex, getWaterTex } from './terraintex.js';
 
 const FLOOR = new THREE.Color('#7d98ab');
 const DIG_MAX = (255 / 64).toFixed(4);   // the dig byte's full scale in world units (DIG_BYTE below)
@@ -12,135 +13,24 @@ const DIG_MAX = (255 / 64).toFixed(4);   // the dig byte's full scale in world u
 // with t1 = 0..1 over moisture 0..0.5 and t2 = 0..1 over 0.5..1. Linear in the table, so borders blend by weights.
 const NMAT = Math.max(11, GROUND.length);
 const G_D = new Float32Array(NMAT * 3), G_E = new Float32Array(NMAT * 3), G_F = new Float32Array(NMAT * 3);
+export const G_SED = new Uint8Array(NMAT * 3);
 const GREY_FALLBACK = ['#8c918b', '#676f6b', '#464f4e'];
+const clampU8 = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : v | 0);
 for (let q = 0; q < NMAT; q++) {
   const cols = (GROUND[q] && GROUND[q].col) || GREY_FALLBACK;
   const [a, b, c] = cols.map((h) => new THREE.Color(h));
   G_D.set([a.r, a.g, a.b], q * 3); G_E.set([b.r - a.r, b.g - a.g, b.b - a.b], q * 3); G_F.set([c.r - b.r, c.g - b.g, c.b - b.b], q * 3);
+  G_SED[q * 3] = clampU8(b.r * 255); G_SED[q * 3 + 1] = clampU8(b.g * 255); G_SED[q * 3 + 2] = clampU8(b.b * 255);
 }
 
-// Pre-baked toroidal tileable noise & Voronoi stone DataTextures: computed once on CPU (~12 ms total) so the terrain
-// fragment shader replaces expensive per-pixel noise/Voronoi loops and dFdx/dFdy derivatives with 2-3 hardware-filtered
-// texture lookups, giving 60 FPS and safe Metal/WebGL2 compilation on older iPads.
-const TEX_N = 256;
-let DETAIL_TEX = null, GRAVEL_TEX = null, WHITE_TEX = null;
-const clampU8 = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : v | 0);
-function wrapHash(ix, iy, p, seed) {
-  const x = ((ix % p) + p) % p, y = ((iy % p) + p) % p;
-  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function tileNoise(u, v, p, seed) {
-  const px = u * p, py = v * p;
-  const x0 = Math.floor(px), y0 = Math.floor(py);
-  const fx = px - x0, fy = py - y0;
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const a = wrapHash(x0, y0, p, seed), b = wrapHash(x0 + 1, y0, p, seed);
-  const c = wrapHash(x0, y0 + 1, p, seed), d = wrapHash(x0 + 1, y0 + 1, p, seed);
-  const x1 = a + (b - a) * sx, x2 = c + (d - c) * sx;
-  return x1 + (x2 - x1) * sy;
-}
-function makeDataTex(data) {
-  const t = new THREE.DataTexture(data, TEX_N, TEX_N, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.magFilter = THREE.LinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 4;
-  t.colorSpace = THREE.NoColorSpace;
-  t.needsUpdate = true;
-  return t;
-}
+let WHITE_TEX = null;
 function whiteMarksTex() {
   if (WHITE_TEX) return WHITE_TEX;
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   WHITE_TEX = t;
-  return t;
-}
-function getDetailTex() {
-  if (DETAIL_TEX) return DETAIL_TEX;
-  const N = TEX_N, total = N * N;
-  const H = new Float32Array(total), out = new Uint8Array(total * 4);
-  for (let y = 0; y < N; y++) {
-    const v = y / N;
-    for (let x = 0; x < N; x++) {
-      const u = x / N, k = y * N + x;
-      const mac = 0.52 * tileNoise(u, v, 4, 11) + 0.30 * tileNoise(u, v, 8, 37) + 0.18 * tileNoise(u, v, 16, 73);
-      const fin = 0.48 * tileNoise(u, v, 32, 109) + 0.34 * tileNoise(u, v, 64, 151) + 0.18 * wrapHash(x, y, N, 197);
-      H[k] = 0.62 * mac + 0.38 * fin;
-      out[k * 4] = clampU8(mac * 255);
-      out[k * 4 + 1] = clampU8(fin * 255);
-    }
-  }
-  const mask = N - 1;
-  for (let y = 0; y < N; y++) {
-    const ym = ((y - 1) & mask) * N, yp = ((y + 1) & mask) * N, yr = y * N;
-    for (let x = 0; x < N; x++) {
-      const k = yr + x;
-      const dhx = H[yr + ((x + 1) & mask)] - H[yr + ((x - 1) & mask)];
-      const dhz = H[yp + x] - H[ym + x];
-      out[k * 4 + 2] = clampU8(128 + dhx * 860);
-      out[k * 4 + 3] = clampU8(128 + dhz * 860);
-    }
-  }
-  DETAIL_TEX = makeDataTex(out);
-  return DETAIL_TEX;
-}
-function voronoiPeriodic(px, py, G, seed) {
-  const nx = Math.floor(px), ny = Math.floor(py), fx = px - nx, fy = py - ny;
-  let d1 = 9, d2 = 9, bestX = 0, bestY = 0;
-  for (let j = -1; j <= 1; j++) {
-    for (let i = -1; i <= 1; i++) {
-      const ix = nx + i, iy = ny + j;
-      const ox = 0.5 + 0.72 * (wrapHash(ix, iy, G, seed) - 0.5);
-      const oy = 0.5 + 0.72 * (wrapHash(ix, iy, G, seed + 53) - 0.5);
-      const rx = i + ox - fx, ry = j + oy - fy;
-      const d = rx * rx + ry * ry;
-      if (d < d1) { d2 = d1; d1 = d; bestX = ix; bestY = iy; }
-      else if (d < d2) d2 = d;
-    }
-  }
-  const s1 = Math.sqrt(d1), s2 = Math.sqrt(d2);
-  return { edge: s2 - s1, id: wrapHash(bestX, bestY, G, seed + 97) };
-}
-function getGravelTex() {
-  if (GRAVEL_TEX) return GRAVEL_TEX;
-  const N = TEX_N, total = N * N, gh = new Float32Array(total), out = new Uint8Array(total * 4);
-  const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  for (let y = 0; y < N; y++) {
-    const v = y / N;
-    for (let x = 0; x < N; x++) {
-      const u = x / N, k = y * N + x;
-      const c = voronoiPeriodic(u * 10, v * 10, 10, 31);
-      const f = voronoiPeriodic(u * 20 + 0.37, v * 20 + 0.71, 20, 89);
-      const useC = ss(0.05, 0.17, c.edge) * ss(0.22, 0.40, c.id);
-      const edge = f.edge + (c.edge - f.edge) * useC;
-      const stId = useC >= 0.5 ? c.id : f.id;
-      const stRand = wrapHash(Math.floor(stId * 256), 7, 256, 17);
-      const crev = ss(0.0, 0.095, edge);
-      const facet = Math.min(1, edge * 1.65) * (0.76 + 0.24 * stRand);
-      gh[k] = crev * (0.35 + 0.65 * facet);
-      const shade = Math.max(0, Math.min(1, 0.64 + 0.40 * crev));
-      out[k * 4] = clampU8(shade * 255);
-      out[k * 4 + 1] = clampU8(stId * 255);
-    }
-  }
-  const mask = N - 1;
-  for (let y = 0; y < N; y++) {
-    const ym = ((y - 1) & mask) * N, yp = ((y + 1) & mask) * N, yr = y * N;
-    for (let x = 0; x < N; x++) {
-      const k = yr + x;
-      const dgx = gh[yr + ((x + 1) & mask)] - gh[yr + ((x - 1) & mask)];
-      const dgz = gh[yp + x] - gh[ym + x];
-      out[k * 4 + 2] = clampU8(128 + dgx * 620);
-      out[k * 4 + 3] = clampU8(128 + dgz * 620);
-    }
-  }
-  GRAVEL_TEX = makeDataTex(out);
-  return GRAVEL_TEX;
+  return WHITE_TEX;
 }
 
 export class Terrain {
@@ -407,8 +297,10 @@ uniform vec3 uGD[${NMAT}];
 uniform vec3 uGE[${NMAT}];
 uniform vec3 uGF[${NMAT}];
 uniform vec3 uFloor;
-uniform sampler2D uDetailTex;
-uniform sampler2D uGravelTex;${xF}
+uniform sampler2D uGravelTex;
+uniform sampler2D uRockTex;
+uniform sampler2D uSoilTex;
+uniform sampler2D uMacroTex;${xF}
 float sandHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -419,12 +311,53 @@ float sandHash(vec2 p) {
           vec2 fXZ = fwidth(vXZ);
           float fwH = fwidth(vH);
           vec2 p3 = vec2(vXZ.x + vH * 0.45, vXZ.y - vH * 0.35);
-          vec4 dtM = texture2D(uDetailTex, p3 * 0.14);
-          vec4 dtF = texture2D(uDetailTex, p3 * 0.62 + vec2(0.37, 0.19));
-          float mac = dtM.r, fin = dtF.g;
-          float wall = clamp(1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0, 1.0);
+          vec3 wNorm = normalize(vec3(dot(viewMatrix[0].xyz, vNormal), dot(viewMatrix[1].xyz, vNormal), dot(viewMatrix[2].xyz, vNormal)));
+          float wall = clamp(1.0 - max(wNorm.y, 0.0), 0.0, 1.0);
           float wallSteep = smoothstep(0.14, 0.55, wall);
-          float bn = (mac - 0.5) * 0.65;
+
+          // Sample procedural PBR-grade atlases before normalizing weights for height-based splatting.
+          vec4 macT = texture2D(uMacroTex, vXZ * 0.095);
+          vec4 macT2 = texture2D(uMacroTex, vXZ * 0.031 + vec2(0.41, 0.73));
+          float mac = mix(macT.r, macT2.r, 0.45);
+          float warpField = mix(macT.g, macT2.g, 0.35);
+          float clayCrack = macT.b;
+          float micaSpark = macT.a;
+
+          // Dual-rotated multi-scale uSoilTex taps (eliminates 1D diagonal sand stripes).
+          vec2 sUv1 = vXZ * 0.38 + (warpField - 0.5) * 0.06;
+          vec2 sUv2 = vec2(vXZ.x * 0.866 - vXZ.y * 0.5, vXZ.x * 0.5 + vXZ.y * 0.866) * 0.89 + vec2(0.31, 0.67);
+          vec4 soilA = texture2D(uSoilTex, sUv1);
+          vec4 soilB = texture2D(uSoilTex, sUv2);
+          float soilRelief = soilA.r * 0.62 + soilB.r * 0.38;
+          float fineGrain = soilA.g * 0.45 + soilB.g * 0.55;
+
+          vec4 gvT = texture2D(uGravelTex, vXZ * 0.36 + (warpField - 0.5) * 0.04);
+          vec4 rkT = texture2D(uRockTex, vXZ * 0.24);
+
+          // Slope-triggered triplanar projection on steep cliffs & vertical clay cuts.
+          vec3 triW = pow(abs(wNorm), vec3(4.0));
+          triW /= max(dot(triW, vec3(1.0)), 1e-4);
+          vec4 rkTri = rkT;
+          vec4 slTri = soilA;
+          vec2 rkBumpXY = vec2(0.0);
+          vec2 rkBumpZY = vec2(0.0);
+          vec2 slBumpXY = vec2(0.0);
+          vec2 slBumpZY = vec2(0.0);
+          if (abs(wNorm.y) < 0.86) {
+            vec4 rkXY = texture2D(uRockTex, vec2(vXZ.x, vH) * 0.24);
+            vec4 rkZY = texture2D(uRockTex, vec2(vXZ.y, vH) * 0.24);
+            rkTri = rkXY * triW.z + rkT * triW.y + rkZY * triW.x;
+            rkBumpXY = (rkXY.ba - 0.5) * triW.z;
+            rkBumpZY = (rkZY.ba - 0.5) * triW.x;
+
+            vec4 slXY = texture2D(uSoilTex, vec2(vXZ.x, vH) * 0.38);
+            vec4 slZY = texture2D(uSoilTex, vec2(vXZ.y, vH) * 0.38);
+            slTri = slXY * triW.z + soilA * triW.y + slZY * triW.x;
+            slBumpXY = (slXY.ba - 0.5) * triW.z;
+            slBumpZY = (slZY.ba - 0.5) * triW.x;
+          }
+
+          float bn = (warpField - 0.5) * 0.78;
           float rw1 = vMat.x, rw2 = vMat.y, rw3 = vMat.z;
           ${XK ? 'float rw4 = vMat2.x, rw5 = vMat2.y, rw6 = vMat2.z, rw7 = vMat2.w, rw8 = vGrass, rw9 = vMat4.x, rw10 = vMat4.y;' : 'float rw4 = 0.0, rw5 = 0.0, rw6 = vRock, rw7 = 0.0, rw8 = 0.0, rw9 = vAsph, rw10 = vGrey;'}
           float rw0 = max(0.0, 1.0 - (rw1 + rw2 + rw3 + rw4 + rw5 + rw6 + rw7 + rw8 + rw9 + rw10));
@@ -439,14 +372,39 @@ float sandHash(vec2 p) {
           float w8 = clamp(rw8 + bn * rw8 * (1.0 - rw8), 0.0, 1.0);
           float w9 = smoothstep(0.35, 0.65, rw9);
           float w10 = clamp(rw10 + bn * rw10 * (1.0 - rw10), 0.0, 1.0);
+
+          // Height-based material splatting: cobbles and rock ledges physically poke through adjacent soil/sand rims.
+          float h0 = soilRelief * 0.42 + fineGrain * 0.12;
+          float h1 = slTri.r * 0.60;
+          float h2 = gvT.r * 1.18;
+          float h3 = slTri.r * 0.65;
+          float h4 = 0.52;
+          float h5 = soilRelief * 0.32;
+          float h6 = rkTri.r * 1.24;
+          float h7 = rkTri.r * 1.24;
+          float h8 = fineGrain * 0.72 + 0.16;
+          float h10 = slTri.r * 0.65;
+          w0 *= mix(1.0, max(0.06, 1.0 + 1.8 * (h0 - 0.50)), 4.0 * w0 * (1.0 - w0));
+          w1 *= mix(1.0, max(0.06, 1.0 + 1.8 * (h1 - 0.50)), 4.0 * w1 * (1.0 - w1));
+          w2 *= mix(1.0, max(0.06, 1.0 + 2.4 * (h2 - 0.50)), 4.0 * w2 * (1.0 - w2));
+          w3 *= mix(1.0, max(0.06, 1.0 + 1.8 * (h3 - 0.50)), 4.0 * w3 * (1.0 - w3));
+          w4 *= mix(1.0, max(0.06, 1.0 + 1.2 * (h4 - 0.50)), 4.0 * w4 * (1.0 - w4));
+          w5 *= mix(1.0, max(0.06, 1.0 + 1.5 * (h5 - 0.50)), 4.0 * w5 * (1.0 - w5));
+          w6 *= mix(1.0, max(0.06, 1.0 + 2.4 * (h6 - 0.50)), 4.0 * w6 * (1.0 - w6));
+          w7 *= mix(1.0, max(0.06, 1.0 + 2.4 * (h7 - 0.50)), 4.0 * w7 * (1.0 - w7));
+          w8 *= mix(1.0, max(0.06, 1.0 + 1.6 * (h8 - 0.50)), 4.0 * w8 * (1.0 - w8));
+          w10 *= mix(1.0, max(0.06, 1.0 + 1.8 * (h10 - 0.50)), 4.0 * w10 * (1.0 - w10));
+
           float nonA = w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8 + w10;
           if (nonA > 1e-5) {
             float sNonA = (1.0 - w9) / nonA;
             w0 *= sNonA; w1 *= sNonA; w2 *= sNonA; w3 *= sNonA;
             w4 *= sNonA; w5 *= sNonA; w6 *= sNonA; w7 *= sNonA;
             w8 *= sNonA; w10 *= sNonA;
-          } else {
+          } else if (rw9 > 0.001) {
             w9 = 1.0;
+          } else {
+            w0 = 1.0;
           }
           float dig0 = vDig.x * ${DIG_MAX};
           float dig = dig0 + (mac - 0.5) * 0.14 * step(0.02, dig0);
@@ -471,91 +429,93 @@ float sandHash(vec2 p) {
           float sp = 0.0;
           float wetSheen = 0.0;
           float sWet = clamp(matMo, 0.0, 1.0);
-          vec2 bumpXZ = vec2(0.0);
+          vec3 bumpXYZ = vec3(0.0);
           vec3 matTint = vec3(1.0);
+
+          vec2 sbN = soilB.ba - 0.5;
+          vec2 sbRot = vec2(sbN.x * 0.866 + sbN.y * 0.5, -sbN.x * 0.5 + sbN.y * 0.866);
+          vec2 sandN = (soilA.ba - 0.5) * 0.55 + sbRot * 0.45;
+          vec2 soilTopN = (soilA.ba - 0.5) * 0.65 + sbRot * 0.35;
+
           if (w0 > 0.001) {
-            float ripple = sin(p3.x * 20.0 + mac * 3.2) * 0.5 + 0.5;
-            float rWave = ripple * ripple - 0.5;
-            sp += w0 * (0.97 + 0.055 * rWave + 0.075 * (fin - 0.5));
-            bumpXZ += w0 * (1.0 - 0.55 * sWet) * (vec2(cos(p3.x * 20.0 + mac * 3.2) * 0.08, 0.0) + (dtF.ba - 0.5) * 0.14);
-            wetSheen += w0 * mix(0.03, 0.45, sWet);
+            float sandGrain = (fineGrain - 0.5) * 0.11 + (soilRelief - 0.5) * 0.06;
+            float sandSpark = smoothstep(0.76, 0.98, micaSpark) * (1.0 - 0.6 * sWet);
+            sp += w0 * (0.98 + sandGrain + 0.07 * sandSpark);
+            bumpXYZ.xz += w0 * (1.0 - 0.52 * sWet) * sandN * 0.35;
+            wetSheen += w0 * mix(0.03, 0.42, sWet);
           }
           if (w1 > 0.001) {
-            float humus = smoothstep(0.74, 0.92, fin);
-            sp += w1 * (0.90 + 0.16 * (mac - 0.5) + 0.11 * (fin - 0.5) - 0.13 * humus);
-            bumpXZ += w1 * ((dtM.ba - 0.5) * 0.24 + (dtF.ba - 0.5) * 0.22);
-            wetSheen += w1 * mix(0.04, 0.55, sWet);
+            float humus = smoothstep(0.74, 0.94, fineGrain);
+            float clodAO = mix(0.74, 1.06, slTri.r);
+            sp += w1 * (clodAO + 0.14 * (mac - 0.5) + 0.08 * (fineGrain - 0.5) - 0.11 * humus);
+            bumpXYZ += w1 * vec3(soilTopN.x * triW.y + slBumpXY.x, slBumpXY.y + slBumpZY.y, soilTopN.y * triW.y + slBumpZY.x) * 0.65;
+            wetSheen += w1 * mix(0.03, 0.52, sWet);
           }
           if (w2 > 0.001) {
-            vec4 gv = texture2D(uGravelTex, p3 * 0.46);
-            float stId = gv.g;
-            vec3 stTone = stId < 0.28 ? vec3(0.84, 0.90, 0.99)
-                        : stId < 0.62 ? vec3(1.11, 1.06, 0.95)
-                        : stId < 0.86 ? vec3(0.78, 0.77, 0.80)
-                        : vec3(1.18, 1.15, 1.10);
-            vec3 grTint = mix(vec3(0.76, 0.74, 0.71), stTone, gv.r);
-            matTint += (grTint - vec3(1.0)) * (w2 * w2);
-            sp += w2 * (mix(0.74, 1.06, gv.r) + 0.06 * (fin - 0.5));
-            bumpXZ += w2 * (gv.ba - 0.5) * 0.52;
-            wetSheen += w2 * mix(0.08, 0.56, sWet);
+            float stId = gvT.g;
+            vec3 stTone = stId < 0.25 ? vec3(0.80, 0.87, 0.98)
+                        : stId < 0.55 ? vec3(1.13, 1.07, 0.94)
+                        : stId < 0.80 ? vec3(0.72, 0.72, 0.76)
+                        : vec3(1.20, 1.17, 1.12);
+            float gravAO = mix(0.55, 1.0, gvT.r);
+            vec3 grTint = mix(vec3(0.68, 0.66, 0.64), stTone, gvT.r);
+            matTint += (grTint - vec3(1.0)) * w2;
+            sp += w2 * (gravAO + 0.05 * (fineGrain - 0.5));
+            bumpXYZ.xz += w2 * (gvT.ba - 0.5) * 1.30;
+            wetSheen += w2 * mix(0.22 * (0.4 + 0.6 * gvT.r) + 0.08 * micaSpark, 0.62, sWet);
           }
           if (w3 > 0.001) {
             float cWet = smoothstep(0.15, 0.85, sWet);
-            sp += w3 * (0.95 + 0.10 * (mac - 0.5) + 0.13 * (strata - 0.5) * wallSteep + 0.04 * (fin - 0.5));
-            bumpXZ += w3 * ((dtM.ba - 0.5) * 0.22 * (1.0 - 0.65 * cWet) + vec2(0.0, (strata - 0.5) * 0.14 * wallSteep));
-            wetSheen += w3 * mix(0.06, 0.80, cWet);
+            float dryCrack = (1.0 - clayCrack) * (1.0 - cWet);
+            sp += w3 * (mix(0.74, 1.03, slTri.r) + 0.09 * (mac - 0.5) + 0.12 * (strata - 0.5) * wallSteep - 0.22 * dryCrack);
+            bumpXYZ += w3 * vec3(soilTopN.x * triW.y + slBumpXY.x, slBumpXY.y + slBumpZY.y + (strata - 0.5) * 0.14 * wallSteep, soilTopN.y * triW.y + slBumpZY.x) * 0.48 * (1.0 - 0.72 * cWet);
+            wetSheen += w3 * mix(0.05, 0.85, cWet);
           }
           if (w4 > 0.001) {
-            float sparkle = step(0.955, fin);
-            sp += w4 * (0.99 + 0.035 * (mac - 0.5) + 0.045 * sparkle);
-            bumpXZ += w4 * (dtM.ba - 0.5) * 0.12;
-            wetSheen += w4 * mix(0.18, 0.45, sWet);
+            float sparkle = step(0.92, micaSpark);
+            sp += w4 * (0.99 + 0.035 * (mac - 0.5) + 0.06 * sparkle);
+            bumpXYZ.xz += w4 * sandN * 0.16;
+            wetSheen += w4 * mix(0.18 + 0.25 * sparkle, 0.48, sWet);
           }
           if (w5 > 0.001) {
-            sp += w5 * (0.95 + 0.10 * (mac - 0.5) + 0.04 * (fin - 0.5));
-            bumpXZ += w5 * (dtM.ba - 0.5) * 0.16 * (1.0 - 0.5 * sWet);
-            wetSheen += w5 * mix(0.18, 0.88, sWet);
+            sp += w5 * (0.94 + 0.12 * (mac - 0.5) + 0.04 * (fineGrain - 0.5));
+            bumpXYZ.xz += w5 * soilTopN * 0.25 * (1.0 - 0.55 * sWet);
+            wetSheen += w5 * mix(0.22, 0.88, sWet);
           }
           if (w6 + w7 > 0.001) {
-            vec2 rc = vec2(dot(vXZ, vec2(-0.75, 0.95)) * 1.3 + vH * 0.25, dot(vXZ, vec2(0.95, 0.75)) * 1.3 + vH * 1.9);
-            rc.x += 3.0 * sandHash(vec2(floor(rc.y), 3.0));
-            vec2 rid = floor(rc), rf = fract(rc);
-            vec2 rw = vec2(abs(fXZ.x * 0.975) + abs(fXZ.y * 1.235) + fwH * 0.25, abs(fXZ.x * 1.235) + abs(fXZ.y * 0.975) + fwH * 1.9);
-            float rh = sandHash(rid + 31.0);
-            float jx = (1.0 - smoothstep(rw.x * 0.8, rw.x * 1.8 + 0.05, rf.x)) * step(0.4, sandHash(rid + 17.0));
-            float jy = (1.0 - smoothstep(rw.y * 0.8, rw.y * 1.8 + 0.04, rf.y)) * (0.55 + 0.45 * sandHash(rid + 7.0));
-            float crack = max(jx, jy) * (1.0 - smoothstep(0.3, 0.7, rw.x + rw.y));
-            float ledge = smoothstep(0.72, 0.97, rf.y);
-            float band = 0.5 + 0.5 * sin(vH * 6.5 + 3.0 * (mac - 0.5));
-            sp += w6 * (0.82 + 0.20 * rh + 0.08 * ledge + 0.04 * (fin - 0.5) - 0.40 * crack)
-                + w7 * (0.85 + 0.10 * rh + 0.13 * band + 0.04 * (fin - 0.5) - 0.18 * crack);
-            matTint += (vec3(0.95, 0.98, 1.04) - vec3(1.0)) * w6;
-            bumpXZ += (w6 + w7) * (dtF.ba - 0.5) * 0.22;
-            wetSheen += (w6 + w7) * mix(0.06, 0.48, sWet);
+            float rkAO = mix(0.45, 1.0, rkTri.r);
+            float rkId = rkTri.g;
+            vec3 rkTone = mix(vec3(0.84, 0.86, 0.90), vec3(1.14, 1.09, 1.03), rkId);
+            sp += (w6 + w7) * (rkAO + 0.05 * (fineGrain - 0.5));
+            matTint += ((w6 * vec3(0.95, 0.98, 1.04) + w7 * vec3(1.04, 0.97, 0.92)) * rkTone - vec3(w6 + w7));
+            bumpXYZ += (w6 + w7) * vec3((rkT.b - 0.5) * triW.y + rkBumpXY.x, rkBumpXY.y + rkBumpZY.y, (rkT.a - 0.5) * triW.y + rkBumpZY.x) * 1.55;
+            wetSheen += (w6 + w7) * mix(0.10 + 0.10 * micaSpark, 0.55, sWet);
           }
           if (w8 > 0.001) {
-            float darkTuft = smoothstep(0.72, 0.92, fin);
-            sp += w8 * (0.94 + 0.13 * (mac - 0.5) + 0.10 * (fin - 0.5) - 0.08 * darkTuft);
-            bumpXZ += w8 * (dtF.ba - 0.5) * 0.20;
+            float darkTuft = smoothstep(0.72, 0.92, fineGrain);
+            sp += w8 * (0.93 + 0.13 * (mac - 0.5) + 0.10 * (fineGrain - 0.5) - 0.08 * darkTuft);
+            bumpXYZ.xz += w8 * soilTopN * 0.28;
             wetSheen += w8 * mix(0.04, 0.35, sWet);${AUTUMN_STD}
           }
           if (w9 > 0.001) {
             float unrolled = 1.0 - smoothstep(0.45, 0.95, vPack);
-            float glint = smoothstep(0.86, 0.97, fin);
-            sp += w9 * (0.94 + 0.08 * (fin - 0.5) + 0.14 * glint - 0.06 * unrolled * (mac - 0.5));
-            bumpXZ += w9 * (dtF.ba - 0.5) * 0.24 * (0.20 + 0.80 * unrolled);
+            float glint = smoothstep(0.85, 0.97, micaSpark);
+            sp += w9 * (0.94 + 0.08 * (fineGrain - 0.5) + 0.14 * glint - 0.06 * unrolled * (mac - 0.5));
+            bumpXYZ.xz += w9 * (gvT.ba - 0.5) * 0.36 * (0.20 + 0.80 * unrolled);
             wetSheen += w9 * mix(mix(0.12, 0.22, 1.0 - unrolled), 0.85, sWet);
           }
           if (w10 > 0.001) {
             float gWet = smoothstep(0.12, 0.80, sWet);
-            sp += w10 * (0.95 + 0.10 * (mac - 0.5) + 0.09 * (strata - 0.5) * wallSteep + 0.03 * (fin - 0.5));
-            bumpXZ += w10 * ((dtM.ba - 0.5) * 0.20 * (1.0 - 0.65 * gWet) + vec2(0.0, (strata - 0.5) * 0.12 * wallSteep));
-            wetSheen += w10 * mix(0.08, 0.88, gWet);
+            float gDryCrack = (1.0 - clayCrack) * (1.0 - gWet);
+            sp += w10 * (mix(0.76, 1.03, slTri.r) + 0.09 * (mac - 0.5) + 0.09 * (strata - 0.5) * wallSteep - 0.20 * gDryCrack);
+            bumpXYZ += w10 * vec3(soilTopN.x * triW.y + slBumpXY.x, slBumpXY.y + slBumpZY.y + (strata - 0.5) * 0.12 * wallSteep, soilTopN.y * triW.y + slBumpZY.x) * 0.48 * (1.0 - 0.72 * gWet);
+            wetSheen += w10 * mix(0.06, 0.85, gWet);
           }
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
           diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), vec3(1.0), vColor.g);
-          float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2;
-          diffuseColor.rgb *= 1.0 + ((mac - 0.5) * 0.18 + (fin - 0.5) * 0.07) * mAmt;
+          float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2 + 0.65 * (w6 + w7);
+          float macroBreak = mix(1.0, 0.88 + 0.24 * mac, clamp(0.35 + 0.65 * mAmt, 0.0, 1.0));
+          diffuseColor.rgb *= macroBreak;
           diffuseColor.rgb *= vec3(1.0 - 0.08 * wallSteep, 1.0 - 0.12 * wallSteep, 1.0 - 0.15 * wallSteep);
           diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g))
                             * (1.0 - 0.20 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
@@ -564,9 +524,10 @@ float sandHash(vec2 p) {
           specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           {
-            vec3 bRight = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
-            vec3 bFwd   = normalize((viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
-            normal = normalize(normal - (bRight * bumpXZ.x + bFwd * bumpXZ.y) * (1.0 - 0.55 * packSmooth));
+            vec3 bRight = normalize(viewMatrix[0].xyz);
+            vec3 bUp    = normalize(viewMatrix[1].xyz);
+            vec3 bFwd   = normalize(viewMatrix[2].xyz);
+            normal = normalize(normal - (bRight * bumpXYZ.x + bUp * bumpXYZ.y + bFwd * bumpXYZ.z) * (1.0 - 0.55 * packSmooth));
           }`)
           .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           {
@@ -588,14 +549,16 @@ float sandHash(vec2 p) {
       sh.uniforms.uGD = { value: G_D.subarray(0, NMAT * 3) }; sh.uniforms.uGE = { value: G_E.subarray(0, NMAT * 3) }; sh.uniforms.uGF = { value: G_F.subarray(0, NMAT * 3) };
       sh.uniforms.uFloor = { value: FLOOR };
       if (!OLD_LOOK) {
-        sh.uniforms.uDetailTex = { value: getDetailTex() };
         sh.uniforms.uGravelTex = { value: getGravelTex() };
+        sh.uniforms.uRockTex = { value: getRockTex() };
+        sh.uniforms.uSoilTex = { value: getSoilTex() };
+        sh.uniforms.uMacroTex = { value: getMacroTex() };
       }
       if (XK) { sh.uniforms.uDamp = this.damp; sh.uniforms.uDampOn = this.dampOn; }
     };
     this.damp = { value: new Float32Array(NK * NJ) };   // the far ground's shower (farterrain.js points it at damp.js's numbers)
     this.dampOn = { value: 0 };
-    mat.customProgramCacheKey = () => 'sand-contours3-ground-dig1' + (OLD_LOOK ? '-old' : '-phong') + (XK ? '-kinds' : '-rock');
+    mat.customProgramCacheKey = () => 'sand-contours3-ground-dig2' + (OLD_LOOK ? '-old' : '-phong') + (XK ? '-kinds' : '-rock');
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = true;
@@ -611,97 +574,117 @@ float sandHash(vec2 p) {
     wgeo.setIndex(this.widx);
     wgeo.setDrawRange(0, 0);
     this.wB = new Uint8Array(sand.nb * sand.nb); this.wBOn = new Uint8Array(sand.nb * sand.nb); this.wBChanged = true;
+    this.wsedBlock = new Uint8Array(sand.nb * sand.nb);
     this.wpos = new THREE.BufferAttribute(wpos, 3).setUsage(THREE.DynamicDrawUsage);
     this.wdep = new THREE.BufferAttribute(wdep, 1).setUsage(THREE.DynamicDrawUsage);
     // flow velocity of the water at each vertex (world units per second), so the surface can show the current
     this.wflow = new THREE.BufferAttribute(new Float32Array(N * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    const wsedArr = new Uint8Array(N * 4);
+    for (let k = 0; k < N; k++) { wsedArr[k * 4] = 180; wsedArr[k * 4 + 1] = 120; wsedArr[k * 4 + 2] = 80; }
+    this.wsed = new THREE.BufferAttribute(wsedArr, 4, true).setUsage(THREE.DynamicDrawUsage);
     wgeo.setAttribute('position', this.wpos);
     wgeo.setAttribute('depth', this.wdep);
     wgeo.setAttribute('flow', this.wflow);
+    wgeo.setAttribute('wsed', this.wsed);
     wgeo.boundingSphere = geo.boundingSphere.clone();
-    this.waterUniforms = { uTime: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, ...LAMP };   // LAMP: the machines' lamps (lights.js)
+    this.waterUniforms = {
+      uTime: { value: 0 },
+      uTint: { value: new THREE.Color(1, 1, 1) },
+      uWaterTex: { value: getWaterTex() },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
+      uSkyCol: { value: new THREE.Color(0xdfeeff) },
+      ...LAMP,
+    };   // LAMP: the machines' lamps (lights.js)
     const wmat = new THREE.ShaderMaterial({
       uniforms: this.waterUniforms,
       transparent: true,
       depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       vertexShader: `
-        attribute float depth; attribute vec2 flow;
-        varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV;
-        void main(){ vD = depth; vP = position; vF = flow; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
-      // Water (Eddie, Dec 15: "more realistic", keeping W2's foam and ripples). Light is soaked up with depth (Beer's
-      // law): a shallow film is nearly clear and the bed shows through with a soft aqua tint and gently moving caustic
-      // light, deeper water turns blue-green and hides the bed. The ripples are carried along by the current, soft on
-      // still water and stronger where it runs; their flanks catch a little sky sheen and small sun glints. White water
-      // where it runs fast (down a drop), and a lacy rim along the shore. No screen derivatives (no blocky pixels).
+        attribute float depth; attribute vec2 flow; attribute vec4 wsed;
+        varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;
+        void main(){ vD = depth; vP = position; vF = flow; vSed = wsed; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
-        uniform float uTime; uniform vec3 uTint;
-        varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV;${LAMP_GLSL}
-        float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float wNoise(vec2 p){
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          float a = wHash(i), b = wHash(i + vec2(1.0, 0.0)), c = wHash(i + vec2(0.0, 1.0)), d = wHash(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
+        uniform float uTime; uniform vec3 uTint; uniform sampler2D uWaterTex; uniform vec3 uSunDir; uniform vec3 uSkyCol;
+        varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;${LAMP_GLSL}
         void main(){
+          if (vD < 0.004) discard;
           float d = max(vD, 0.0);
           float sp = length(vF);
           float moving = smoothstep(0.04, 0.45, sp);
-          // ripples: two copies of a soft pattern carried downstream at half the water speed, each restarting while the
-          // other is at full weight (the blend keeps the contrast steady, no pulsing); over still water a slow breeze
-          float t0 = fract(uTime * 0.8), t1 = fract(uTime * 0.8 + 0.5);
+
+          // Phase-blended dual-flow taps into pre-baked uWaterTex (zero per-pixel wNoise loops).
+          float t0 = fract(uTime * 0.65), t1 = fract(uTime * 0.65 + 0.5);
           float k0 = 1.0 - abs(1.0 - 2.0 * t0), k1 = 1.0 - k0, kn = inversesqrt(k0 * k0 + k1 * k1);
-          vec2 carry = vF * 1.625;              // pattern units moved over one 1.25 s cycle
-          vec2 p = vP.xz * 2.6 + vec2(uTime * 0.07, -uTime * 0.05) * (1.0 - moving);
-          vec2 a0 = p - carry * t0, a1 = p - carry * t1 + vec2(3.7, 1.9);
-          float b0 = wNoise(a0), b1 = wNoise(a1);
-          float n0 = b0 * 0.65 + wNoise(a0 * 2.3 + vec2(17.0, 5.0)) * 0.35, n1 = b1 * 0.65 + wNoise(a1 * 2.3 + vec2(17.0, 5.0)) * 0.35;
-          float n = 0.5 + (n0 * k0 + n1 * k1 - 0.5) * kn;
-          // how far the ripples tilt toward the sun's glint (a step of the big ripples toward it): sheen and glints
-          vec2 o = vec2(0.1, 0.16);
-          float tilt = ((wNoise(a0 + o) - b0) * k0 + (wNoise(a1 + o) - b1) * k1) * kn;
-          // colour: soaked-up light with depth
-          float absorb = 1.0 - exp(-d * 9.0);
-          vec3 c = mix(vec3(0.58, 0.84, 0.82), vec3(0.11, 0.4, 0.5), absorb);
-          float a = mix(0.16, 0.9, absorb);
-          // caustics: a soft web of light dancing on a shallow bed
-          float shallow = smoothstep(0.008, 0.035, d) * (1.0 - smoothstep(0.07, 0.22, d)) * (1.0 - 0.6 * moving);
+          vec2 carry = vF * 1.40;
+          vec2 baseUv = vP.xz * 0.38 + vec2(uTime * 0.018, -uTime * 0.014) * (1.0 - moving);
+          vec2 a0 = baseUv - carry * t0;
+          vec2 a1 = baseUv - carry * t1 + vec2(0.37, 0.71);
+          vec4 w0 = texture2D(uWaterTex, a0);
+          vec4 w1 = texture2D(uWaterTex, a1);
+          vec2 bUv = vec2(vP.x * 0.866 - vP.z * 0.5, vP.x * 0.5 + vP.z * 0.866) * 0.73 + vec2(-uTime * 0.022, uTime * 0.019);
+          vec4 w2 = texture2D(uWaterTex, bUv - carry * 0.5 * t0);
+
+          vec2 slope = ((w0.rg - 0.5) * k0 + (w1.rg - 0.5) * k1) * kn * 0.72 + (w2.rg - 0.5) * 0.28;
+          float waveAmp = mix(0.26, 0.88, moving);
+          vec3 N = normalize(vec3(-slope.x * waveAmp, 1.0, -slope.y * waveAmp));
+          float hWave = clamp(0.5 + (((w0.b - 0.5) * k0 + (w1.b - 0.5) * k1) * kn * 0.75 + (w2.b - 0.5) * 0.25), 0.0, 1.0);
+
+          // Beer-Lambert per-channel absorption: clear shallows revealing stones/bed, blue-green deep pools.
+          vec3 trans = exp(-d * vec3(2.8, 1.15, 0.72));
+          float absorb = 1.0 - (trans.r * 0.45 + trans.g * 0.35 + trans.b * 0.20);
+          vec3 c = mix(vec3(0.06, 0.24, 0.34), vec3(0.46, 0.78, 0.78), trans);
+          float a = clamp(mix(0.10, 0.90, absorb), 0.08, 0.92);
+
+          // Live suspended sediment / turbidity plumes from wsed.
+          float turb = clamp(vSed.a * 1.65, 0.0, 0.95);
+
+          // Animated refractive Voronoi caustics on shallow beds (dimmed by turbidity).
+          float shallow = smoothstep(0.008, 0.035, d) * (1.0 - smoothstep(0.18, 0.85, d)) * (1.0 - 0.55 * moving) * (1.0 - turb);
           if (shallow > 0.01) {
-            vec2 q = vP.xz * 3.1 - vF * uTime * 0.5;
-            float ca = wNoise(q + vec2(uTime * 0.23, uTime * 0.17)), cb = wNoise(q * 1.13 + vec2(5.2, 1.3) - vec2(uTime * 0.19, -uTime * 0.21));
-            float web = 1.0 - smoothstep(0.0, 0.16, abs(ca - cb));
-            c += vec3(0.2, 0.22, 0.18) * web * shallow;
-            a = max(a, 0.3 * web * shallow);
+            vec2 q0 = vP.xz * 0.32 - vF * uTime * 0.10 + vec2(uTime * 0.028, uTime * 0.021);
+            vec2 q1 = vP.xz * 0.46 + vec2(0.37, 0.71) + vec2(-uTime * 0.024, uTime * 0.031);
+            float caustics = texture2D(uWaterTex, q0).a * 0.62 + texture2D(uWaterTex, q1).a * 0.48;
+            c += vec3(0.24, 0.27, 0.21) * caustics * shallow;
+            a = max(a, 0.26 * caustics * shallow);
           }
-          // the ripples: lighter crests and darker troughs, soft on still water, stronger where it runs
+
           float rk = 0.35 + 0.65 * moving;
-          c += vec3(0.07, 0.09, 0.09) * smoothstep(0.55, 0.85, n) * rk;
-          c -= vec3(0.04, 0.04, 0.02) * (1.0 - smoothstep(0.15, 0.45, n)) * rk;
-          // sky sheen on the flanks that face the sky, a shade darker on the ones turned away, and small sun glints
-          c = mix(c, vec3(0.84, 0.93, 1.0), clamp(tilt * 2.2, 0.0, 0.3) * (0.4 + 0.6 * absorb));
-          c *= 1.0 - clamp(-tilt * 0.8, 0.0, 0.12);
-          float glint = smoothstep(0.13, 0.2, tilt * (0.8 + 0.4 * moving)) * smoothstep(0.015, 0.05, d) * 0.6;
-          // white water where it runs fast (down a drop it always does), broken up by the streaks
+          c += vec3(0.06, 0.08, 0.08) * smoothstep(0.55, 0.85, hWave) * rk;
+          c -= vec3(0.03, 0.03, 0.02) * (1.0 - smoothstep(0.15, 0.45, hWave)) * rk;
+
+          // Sediment color tint & opacity boost.
+          c = mix(c, vSed.rgb * 1.15, turb * 0.82);
+          a = max(a, turb * 0.88);
+
+          // Schlick Fresnel sky reflection + crisp Blinn-Phong sun sparkle.
+          vec3 V = normalize(vec3(dot(viewMatrix[0].xyz, -vV), dot(viewMatrix[1].xyz, -vV), dot(viewMatrix[2].xyz, -vV)));
+          vec3 L = normalize(uSunDir);
+          float ndotv = clamp(dot(N, V), 0.0, 1.0);
+          float fresnel = (0.02 + 0.98 * pow(1.0 - ndotv, 5.0)) * smoothstep(0.006, 0.04, d);
+          c = mix(c, uSkyCol, fresnel * 0.75);
+          vec3 H = normalize(L + V);
+          float glint = pow(max(dot(N, H), 0.0), 160.0) * smoothstep(0.012, 0.05, d);
+
+          // Rapids whitewater foam & lacy shore edge foam.
           float foam = smoothstep(0.55, 1.5, sp);
-          float fm = foam * smoothstep(0.35, 0.75, n + foam * 0.3);
-          // a lacy white rim along every shore, busier where the water is running
+          float fm = foam * smoothstep(0.35, 0.75, hWave + foam * 0.3);
           float edge = 1.0 - smoothstep(0.004, 0.035, vD);
           float shore = 0.0;
           if (edge > 0.0) {
-            float lace = wNoise(vP.xz * 7.0 + vec2(uTime * 0.25, -uTime * 0.2)) * 0.6 + wNoise(vP.xz * 15.0 - uTime * 0.3) * 0.4;
-            shore = edge * smoothstep(0.45 - 0.12 * moving, 0.66 - 0.12 * moving, lace);
+            float lace = texture2D(uWaterTex, vP.xz * 0.95 + vec2(uTime * 0.04, -uTime * 0.03)).b * 0.6
+                       + texture2D(uWaterTex, vP.xz * 2.1 - uTime * 0.05).a * 0.4;
+            shore = edge * smoothstep(0.42 - 0.12 * moving, 0.66 - 0.12 * moving, lace);
           }
           float white = max(shore * 0.8, fm * 0.75);
           c = mix(c, vec3(0.96, 0.99, 1.0), white);
-          c += vec3(1.0, 0.98, 0.92) * glint * (1.0 - white);
-          a = max(a, max(white, glint) * 0.92);
-          if (vD < 0.004) discard;
-          // the machines' headlights and beacons on the water (lights.js): tinted by the water, stronger where it is deep
+          c += vec3(1.0, 0.97, 0.90) * glint * 1.3 * (1.0 - white);
+          a = max(a, max(max(white, glint * 0.9) * 0.92, fresnel * 0.55));
+
           vec3 lamp = lampLight(vV, viewMatrix[1].xyz);
           c += lamp * mix(vec3(0.5, 0.62, 0.62), vec3(0.3, 0.5, 0.56), absorb);
           a = max(a, min(0.6, dot(lamp, vec3(0.25)) * absorb));
-          gl_FragColor = vec4(c * uTint, a);
+          gl_FragColor = vec4(c * uTint, clamp(a, 0.0, 0.98));
           #include <colorspace_fragment>
         }`,
     });
@@ -836,7 +819,7 @@ float sandHash(vec2 p) {
     // comes back (digging in a dry sandbox sends the sand alone)
     const wet = anyWater || wetNow || this.water.visible;
     const sandArrs = this.sandArrs || (this.sandArrs = this.gmat3 ? [[this.pos, 3], [this.nrm, 3], [this.col, 3], [this.gmat, 4], [this.gmat3, 4]] : [[this.pos, 3], [this.nrm, 3], [this.col, 3], [this.gmat, 4]]);
-    const waterArrs = this.waterArrs || (this.waterArrs = [[this.wpos, 3], [this.wdep, 1], [this.wflow, 2]]);
+    const waterArrs = this.waterArrs || (this.waterArrs = [[this.wpos, 3], [this.wdep, 1], [this.wflow, 2], [this.wsed, 4]]);
     const g2Arrs = this.gmat2 ? [[this.gmat2, 4]] : null;
     if (anySand) {
       for (let bj = 0; bj < nb; bj++) {
@@ -886,13 +869,15 @@ float sandHash(vec2 p) {
     const s = this.sand, n = s.n, B = BLOCK;
     const h = s.h, m = s.m, w = s.w, dx = s.dx, gmat = s.mat, ga = this.gmat.array, pk = s.pack, g2 = this.gmat2 ? this.gmat2.array : null, g3 = this.gmat3 ? this.gmat3.array : null;
     const pos = this.pos.array, nrm = this.nrm.array, col = this.col.array;
-    const wpos = this.wpos.array, wdep = this.wdep.array, wflow = this.wflow.array, vx = s.vx, vz = s.vz;
+    const wpos = this.wpos.array, wdep = this.wdep.array, wflow = this.wflow.array, wsed = this.wsed.array, vx = s.vx, vz = s.vz, sed = s.sed, sedMat = s.sedMat;
     const J0 = Math.max(0, bj * B - 1), J1 = Math.min(n - 1, (bj + 1) * B);
     const I0 = Math.max(0, bi * B - 1), I1 = Math.min(n - 1, (bi + 1) * B);
     const lh = this.lastH || (this.lastH = new Float32Array(n * n)), lw = this.lastW || (this.lastW = new Float32Array(n * n));
     const lm = this.lastMat || (this.lastMat = new Uint8Array(n * n));
     const bi0 = bi * B, bi1 = bi0 + B - 1, bj0 = bj * B, bj1 = bj0 + B - 1;
     let i0 = I0, i1 = I1, j0 = J0, j1 = J1;
+    const sb = s.sedBlock, nb = s.nb;
+    const checkSed = full || this.wsedBlock[b] || (sb ? (sb[b] || (bi > 0 && sb[b - 1]) || (bi + 1 < nb && sb[b + 1]) || (bj > 0 && sb[b - nb]) || (bj + 1 < nb && sb[b + nb])) : 1);
     let bw = 0;   // any water drawn in this block or the cells round it (the water's index, see wetIndex)
     if (!full) {
       // row 76: only the cells that changed since this block was last drawn, and the ones round them (their normals and
@@ -902,21 +887,47 @@ float sandHash(vec2 p) {
       // normals and shore lean on, from copies only the block owning the cell keeps (lastH, lastW), since the block
       // beside it may already have redrawn it as part of its ring without redrawing its neighbours on this side
       const prevH = this.prevH, P = WATER_PACE;
-      let x0 = n, x1 = -1, y0 = n, y1 = -1, hx0 = n, hx1 = -1, hy0 = n, hy1 = -1;
-      for (let j = J0; j <= J1; j++) for (let i = I0, k = j * n + I0; i <= I1; i++, k++) {
-        const wk = w[k], hk = h[k];
-        if (wk > 0.004) bw = 1;
-        let hc = pos[k * 3 + 1] !== hk, wc = false;
-        if (i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1) {
-          if (lh[k] !== hk) { lh[k] = hk; hc = true; }
-          if (lw[k] !== wk) { lw[k] = wk; wc = true; }
+      let x0 = n, x1 = -1, y0 = n, y1 = -1, hx0 = n, hx1 = -1, hy0 = n, hy1 = -1, hasWsed = 0;
+      if (checkSed) {
+        for (let j = J0; j <= J1; j++) for (let i = I0, k = j * n + I0; i <= I1; i++, k++) {
+          const wk = w[k], hk = h[k];
+          if (wk > 0.004) bw = 1;
+          let hc = pos[k * 3 + 1] !== hk, wc = false;
+          if (i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1) {
+            if (lh[k] !== hk) { lh[k] = hk; hc = true; }
+            if (lw[k] !== wk) { lw[k] = wk; wc = true; }
+          }
+          if (hc) { if (i < hx0) hx0 = i; if (i > hx1) hx1 = i; if (j < hy0) hy0 = j; if (j > hy1) hy1 = j; }
+          const sk = sed ? sed[k] : 0;
+          const sa = sk > 0 ? (sk >= 0.032 ? 255 : (sk * 7968.75 + 0.5) | 0) : 0;
+          const wa = wsed[k * 4 + 3];
+          if (sa > 0 || wa > 0) hasWsed = 1;
+          const dsa = sa - wa;
+          const c = hc || wc || col[k * 3] !== m[k] || gmat[k] !== lm[k] || (pk && ga[k * 4 + 3] !== pk[k])
+            || (vx && (wflow[k * 2] !== Math.fround(vx[k] * P) || wflow[k * 2 + 1] !== Math.fround(vz[k] * P)))
+            || dsa > 2 || dsa < -2;
+          if (c) {
+            if (prevH[k] < 0) prevH[k] = hk;
+            if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+          }
         }
-        if (hc) { if (i < hx0) hx0 = i; if (i > hx1) hx1 = i; if (j < hy0) hy0 = j; if (j > hy1) hy1 = j; }
-        const c = hc || wc || col[k * 3] !== m[k] || gmat[k] !== lm[k] || (pk && ga[k * 4 + 3] !== pk[k])
-          || (vx && (wflow[k * 2] !== Math.fround(vx[k] * P) || wflow[k * 2 + 1] !== Math.fround(vz[k] * P)));
-        if (c) {
-          if (prevH[k] < 0) prevH[k] = hk;
-          if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+        this.wsedBlock[b] = hasWsed;
+      } else {
+        for (let j = J0; j <= J1; j++) for (let i = I0, k = j * n + I0; i <= I1; i++, k++) {
+          const wk = w[k], hk = h[k];
+          if (wk > 0.004) bw = 1;
+          let hc = pos[k * 3 + 1] !== hk, wc = false;
+          if (i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1) {
+            if (lh[k] !== hk) { lh[k] = hk; hc = true; }
+            if (lw[k] !== wk) { lw[k] = wk; wc = true; }
+          }
+          if (hc) { if (i < hx0) hx0 = i; if (i > hx1) hx1 = i; if (j < hy0) hy0 = j; if (j > hy1) hy1 = j; }
+          const c = hc || wc || col[k * 3] !== m[k] || gmat[k] !== lm[k] || (pk && ga[k * 4 + 3] !== pk[k])
+            || (vx && (wflow[k * 2] !== Math.fround(vx[k] * P) || wflow[k * 2 + 1] !== Math.fround(vz[k] * P)));
+          if (c) {
+            if (prevH[k] < 0) prevH[k] = hk;
+            if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+          }
         }
       }
       if (this.wB[b] !== bw) { this.wB[b] = bw; this.wBChanged = true; }
@@ -959,6 +970,18 @@ float sandHash(vec2 p) {
       wdep[k] = wk;
       if (wk <= 0.004) this.shoreVertex(k, i, j);
       if (vx) { wflow[k * 2] = vx[k] * WATER_PACE; wflow[k * 2 + 1] = vz[k] * WATER_PACE; }
+      if (checkSed) {
+        const sk = sed ? sed[k] : 0;
+        if (sk > 0) {
+          const sq = sedMat ? sedMat[k] : 0, q3 = sq < NMAT ? sq * 3 : 0;
+          wsed[k4] = G_SED[q3]; wsed[k4 + 1] = G_SED[q3 + 1]; wsed[k4 + 2] = G_SED[q3 + 2];
+          const sa = (sk * 7968.75 + 0.5) | 0;
+          wsed[k4 + 3] = sa >= 255 ? 255 : sa;
+          this.wsedBlock[b] = 1;
+        } else if (wsed[k4 + 3] !== 0) {
+          wsed[k4] = 180; wsed[k4 + 1] = 120; wsed[k4 + 2] = 80; wsed[k4 + 3] = 0;
+        }
+      }
       if (wk > 0.004) bw2 = 1;
     }
     if (!full) return bw;
@@ -997,20 +1020,40 @@ float sandHash(vec2 p) {
   // shows there.
   waterBlock(b, bi, bj, sp) {
     const s = this.sand, n = s.n, B = BLOCK;
-    const h = s.h, w = s.w, wpos = this.wpos.array, wdep = this.wdep.array, wflow = this.wflow.array, vx = s.vx, vz = s.vz, lw = this.lastW;
+    const h = s.h, w = s.w, wpos = this.wpos.array, wdep = this.wdep.array, wflow = this.wflow.array, wsed = this.wsed.array, vx = s.vx, vz = s.vz, sed = s.sed, sedMat = s.sedMat, lw = this.lastW;
     const J0 = Math.max(0, bj * B - 1), J1 = Math.min(n - 1, (bj + 1) * B);
     const I0 = Math.max(0, bi * B - 1), I1 = Math.min(n - 1, (bi + 1) * B);
     const bi0 = bi * B, bi1 = bi0 + B - 1, bj0 = bj * B, bj1 = bj0 + B - 1, P = WATER_PACE;
     // row 76: as sandBlock, only the cells whose water changed and the ones round them (the shore leans on them). Water
     // depth is checked against the copy the block owning the cell keeps (lastW), the flow against what was drawn
-    let bw = 0, x0 = n, x1 = -1, y0 = n, y1 = -1;
-    for (let j = J0; j <= J1; j++) for (let i = I0, k = j * n + I0; i <= I1; i++, k++) {
-      const wk = w[k];
-      if (wk > 0.004) bw = 1;
-      let c = wflow[k * 2] !== Math.fround(vx[k] * P) || wflow[k * 2 + 1] !== Math.fround(vz[k] * P);
-      if (lw === null) c = true;
-      else if (i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1 && lw[k] !== wk) { lw[k] = wk; c = true; }
-      if (c) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+    const sb = s.sedBlock, nb = s.nb;
+    const checkSed = this.wsedBlock[b] || (sb ? (sb[b] || (bi > 0 && sb[b - 1]) || (bi + 1 < nb && sb[b + 1]) || (bj > 0 && sb[b - nb]) || (bj + 1 < nb && sb[b + nb])) : 1);
+    let bw = 0, x0 = n, x1 = -1, y0 = n, y1 = -1, hasWsed = 0;
+    if (checkSed) {
+      for (let j = J0; j <= J1; j++) for (let i = I0, k = j * n + I0; i <= I1; i++, k++) {
+        const wk = w[k];
+        if (wk > 0.004) bw = 1;
+        const sk = sed ? sed[k] : 0;
+        const sa = sk > 0 ? (sk >= 0.032 ? 255 : (sk * 7968.75 + 0.5) | 0) : 0;
+        const wa = wsed[k * 4 + 3];
+        if (sa > 0 || wa > 0) hasWsed = 1;
+        const dsa = sa - wa;
+        let c = wflow[k * 2] !== Math.fround(vx[k] * P) || wflow[k * 2 + 1] !== Math.fround(vz[k] * P)
+          || dsa > 2 || dsa < -2;
+        if (lw === null) c = true;
+        else if (i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1 && lw[k] !== wk) { lw[k] = wk; c = true; }
+        if (c) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+      }
+      this.wsedBlock[b] = hasWsed;
+    } else {
+      for (let j = J0; j <= J1; j++) for (let i = I0, k = j * n + I0; i <= I1; i++, k++) {
+        const wk = w[k];
+        if (wk > 0.004) bw = 1;
+        let c = wflow[k * 2] !== Math.fround(vx[k] * P) || wflow[k * 2 + 1] !== Math.fround(vz[k] * P);
+        if (lw === null) c = true;
+        else if (i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1 && lw[k] !== wk) { lw[k] = wk; c = true; }
+        if (c) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+      }
     }
     if (this.wB[b] !== bw) { this.wB[b] = bw; this.wBChanged = true; }
     if (x1 < 0) return bw;
@@ -1023,6 +1066,18 @@ float sandHash(vec2 p) {
       wdep[k] = wk;
       if (wk <= 0.004) this.shoreVertex(k, i, j);
       wflow[k * 2] = vx[k] * WATER_PACE; wflow[k * 2 + 1] = vz[k] * WATER_PACE;
+      if (checkSed) {
+        const k4 = k * 4, sk = sed ? sed[k] : 0;
+        if (sk > 0) {
+          const sq = sedMat ? sedMat[k] : 0, q3 = sq < NMAT ? sq * 3 : 0;
+          wsed[k4] = G_SED[q3]; wsed[k4 + 1] = G_SED[q3 + 1]; wsed[k4 + 2] = G_SED[q3 + 2];
+          const sa = (sk * 7968.75 + 0.5) | 0;
+          wsed[k4 + 3] = sa >= 255 ? 255 : sa;
+          this.wsedBlock[b] = 1;
+        } else if (wsed[k4 + 3] !== 0) {
+          wsed[k4] = 180; wsed[k4 + 1] = 120; wsed[k4 + 2] = 80; wsed[k4 + 3] = 0;
+        }
+      }
     }
     return bw;
   }

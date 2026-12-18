@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Sand, BED } from './sim.js';
 import { Terrain } from './terrain.js';
+import { SurfaceScatter } from './scatter.js';
 import { Excavator } from './excavator.js';
 import { Particles } from './particles.js';
 import { Audio } from './audio.js';
@@ -95,6 +96,7 @@ function updateBadge() {
 }
 updateBadge();
 const terrain = preserve ? preserve.terrain : new Terrain(sand);
+const scatter = new SurfaceScatter(sand);
 const scenery = preserve ? { group: { visible: false }, update: () => false, coneAt: () => null, hitPoints: () => [] } : new Scenery(SIZE);
 const hose = new Hose(preserve ? { sand, audio, particles, x: -19.5, z: 19.5, y: sand.heightAt(-19.5, 19.5) - 0.1, dir: new THREE.Vector3(1, 0, -1).normalize() } : { sand, audio, particles });
 const wellCollars = new THREE.Group();
@@ -158,7 +160,7 @@ scene.add(crew.group);
 const weather = new Weather({ scene, sand, extras, daylight, terrain, preserve, playing: sitePlaying,
   zoom: () => (cam.view === 'whole' ? 1e3 : cam.span), drawing: () => quiet <= 30 });
 
-scene.add(terrain.mesh, terrain.water, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group, hose.group, wellCollars);
+scene.add(terrain.mesh, terrain.water, scatter.group, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group, hose.group, wellCollars);
 if (!preserve) scene.add(scenery.group);
 for (const m of fleet) { scene.add(m.root); m.root.userData.machine = true; }
 // The scene's matrices are brought up to date by hand just before drawing (see drawScene), so a sleeping machine's
@@ -531,6 +533,7 @@ function resetSandbox() {
   builder.clear();
   terrain.clearMarks();
   terrain.updateAll();
+  scatter.update(true);
   saveNow();
   wakeRender();
 }
@@ -704,12 +707,18 @@ function frameBody(now) {
   if (daylight.justEnded) { daylight.justEnded = false; endOfDay(); busy = true; }
 
   if (preserve) busy = preserve.update() || busy;   // the preserve's window slides and far ground (before terrain.update)
+  scatter.update(false);
   terrain.update();
   scene.background = daylight.bg;
   scene.fog.color.copy(daylight.bg);
   particles.uniforms.uTint.value.copy(daylight.tint);
   particles.waterfx.uniforms.uTint.value.copy(daylight.tint);
-  if (terrain.waterUniforms) { terrain.waterUniforms.uTime.value = waterClock; terrain.waterUniforms.uTint.value.copy(daylight.tint); }
+  if (terrain.waterUniforms) {
+    terrain.waterUniforms.uTime.value = waterClock;
+    terrain.waterUniforms.uTint.value.copy(daylight.tint);
+    if (terrain.waterUniforms.uSunDir) terrain.waterUniforms.uSunDir.value.subVectors(daylight.sun.position, daylight.sun.target.position).normalize();
+    if (terrain.waterUniforms.uSkyCol) terrain.waterUniforms.uSkyCol.value.copy(daylight.hemi.color);
+  }
 
   saveClock += dt;
   if (saveClock > 20) { saveClock = 0; if (dirtySave) saveNow(); }
@@ -753,6 +762,7 @@ if (preserve) preserve.attach({ scene, camera, cam, canvas, scenery, select, wak
 layoutCamera();
 select(TOOLS.includes(store.data.tool) ? store.data.tool : 'shovel');
 terrain.updateAll();
+scatter.update(true);
 playlog.attach({ renderer, fleet, mode: preserve ? 'preserve' : 'sandbox', seed: preserve ? preserve.seed : undefined });
 requestAnimationFrame((t) => { last = t; frame(t); });
 document.body.classList.add('ready');
@@ -769,4 +779,4 @@ if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m)
 if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
 
 // for testing from the console
-window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

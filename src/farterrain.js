@@ -75,6 +75,9 @@ export class FarTerrain {
     wgeo.setAttribute('position', this.wpos);
     wgeo.setAttribute('depth', this.wdep);
     wgeo.setAttribute('flow', new THREE.BufferAttribute(new Float32Array(WV * 2), 2));
+    const wsedArr = new Uint8Array(WV * 4);
+    for (let k = 0; k < WV; k++) { wsedArr[k * 4] = 180; wsedArr[k * 4 + 1] = 120; wsedArr[k * 4 + 2] = 80; }
+    wgeo.setAttribute('wsed', new THREE.BufferAttribute(wsedArr, 4, true));
     this.widx = dyn(new Uint32Array(NC * CN * CN * 6), 1);
     wgeo.setIndex(this.widx);
     wgeo.boundingBox = new THREE.Box3(new THREE.Vector3(MAP_X0, WATER - 0.1, MAP_Z0), new THREE.Vector3(MAP_X0 + NCX * CHUNK, (store.top || 12) + 2, MAP_Z0 + NCZ * CHUNK));
