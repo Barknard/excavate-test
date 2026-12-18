@@ -7,6 +7,7 @@ import { Particles } from './particles.js';
 import { Audio } from './audio.js';
 import { Ambience } from './ambience.js';
 import { Scenery } from './scenery.js';
+import { Hose } from './hose.js';
 import { createFleet } from './vehicles.js';
 import './feller.js';   // the feller buncher joins the preserve's machines (it lives in a file of its own)
 import { Toolbar } from './toolbar.js';
@@ -83,7 +84,8 @@ particles.audio = audio;   // row 69: worked-ground looks also make their touch 
 // river rework: no seed passed, so the preserve picks a new random world each visit (?seed=123 brings one back)
 const preserve = PRESERVE ? new Preserve({ sand }) : null;
 const terrain = preserve ? preserve.terrain : new Terrain(sand);
-const scenery = new Scenery(SIZE);
+const scenery = preserve ? { group: { visible: false }, update: () => false, coneAt: () => null, hitPoints: () => [] } : new Scenery(SIZE);
+const hose = new Hose(preserve ? { sand, audio, particles, x: -19.5, z: 19.5, y: sand.heightAt(-19.5, 19.5) - 0.1, dir: new THREE.Vector3(1, 0, -1).normalize() } : { sand, audio, particles });
 const excavator = new Excavator({ sand, audio, particles, terrain, home: { ...HOME } });
 const fleet = [excavator];
 excavator.fleet = fleet;
@@ -99,6 +101,7 @@ const marker = new Marker(sand);
 fleet.onTeam = (a, b) => { marker.link(a, b); wakeRender(); };
 const teams = new Teams({ sand, fleet }); scene.add(teams.group);   // teams (teamup.js)   // a soft dotted line when one machine calls another to help
 const daylight = new Daylight(scene, SIZE);
+daylight.sunlight = store.data.sunlight || 'auto';
 daylight.sessionLength = store.data.minutes * 60;
 // toys in the sand, castles, a seagull, crabs, a worker, mud and the odd shower
 const extras = new Extras({ sand, fleet, particles, audio, daylight, view: viewInfo, asleep: () => input.asleep });
@@ -124,7 +127,8 @@ scene.add(crew.group);
 const weather = new Weather({ scene, sand, extras, daylight, terrain, preserve, playing: sitePlaying,
   zoom: () => (cam.view === 'whole' ? 1e3 : cam.span), drawing: () => quiet <= 30 });
 
-scene.add(terrain.mesh, terrain.water, scenery.group, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group);
+scene.add(terrain.mesh, terrain.water, particles.points, particles.grains.mesh, particles.waterfx.group, marker.group, extras.group, hose.group);
+if (!preserve) scene.add(scenery.group);
 for (const m of fleet) { scene.add(m.root); m.root.userData.machine = true; }
 // The scene's matrices are brought up to date by hand just before drawing (see drawScene), so a sleeping machine's
 // hundreds of parts are not recomputed every frame while another machine works.
@@ -284,9 +288,8 @@ function layoutCamera() {
   camera.updateProjectionMatrix();
   particles.uniforms.uScale.value = cam.ppu * renderer.getPixelRatio();
   particles.waterfx.uniforms.uScale.value = cam.ppu * renderer.getPixelRatio();
-  const sc = daylight.sun.shadow.camera;
-  const r = cam.view === 'whole' ? (preserve ? preserve.across * 0.55 : H * 1.5 + 3) : Math.max(hw, hh) * 1.25 + 3;
-  sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.far = Math.max(sc.far, 160); sc.updateProjectionMatrix();
+  const r = cam.view === 'whole' ? (preserve ? Math.min(preserve.across * 0.55, 110) : H * 1.5 + 3) : Math.max(hw, hh) * 1.25 + 3;
+  daylight.setExtent(r);
   // haze only far beyond what is on screen, so the far edges melt away
   const reach = Math.max(hw, hh / Math.sin(cam.elev));
   scene.fog.near = cam.view === 'whole' ? 1e4 : 60 + reach * 0.9;
@@ -460,6 +463,7 @@ function endOfDay() {
   // every machine settles down right where it is and goes to sleep; taps only get a soft hush now
   for (const m of fleet) { m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
   marker.cancel();
+  hose.stop();
   input.putDownAll();   // the shovel's load and what the hand holds go down where they are (no sand is lost)
   input.asleep = true;
   input.updateCursor(null);
@@ -480,6 +484,7 @@ function resetSandbox() {
   for (const m of fleet) m.cancelOrders();
   input.carry = 0; input.carryAt = null;
   marker.cancel();
+  hose.stop();
   particles.clear();
   if (preserve) preserve.reset();
   else {
@@ -502,6 +507,7 @@ const panel = new ParentPanel(store, {
     if (k === 'view') { cam.view = v; cam.vel.set(0, 0, 0); layoutCamera(); }
     if (k === 'brush') { input.setBrush(v); toolbar.show(input.sel, input.brushR); }
     if (k === 'contours') { terrain.contour.value = v ? 1 : 0; wakeRender(); }
+    if (k === 'sunlight') { daylight.sunlight = v; wakeRender(); }
   },
   newSession() {
     daylight.reset();
@@ -537,7 +543,7 @@ function zoomBy(f) {
 }
 
 const input = new Input({
-  canvas, camera, sand, fleet, scenery, audio, marker, particles,
+  canvas, camera, sand, fleet, scenery, hose, audio, marker, particles,
   hooks: {
     touched() {
       audio.unlock();
@@ -627,6 +633,7 @@ function frameBody(now) {
   for (const m of fleet) { const b = m.update(dt, time); m.root.userData.busy = b; busy = b || busy; }
   busy = particles.update(dt) || busy;
   if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
+  busy = hose.update(dt) || busy;
   busy = input.update(dt, time) || busy;
   busy = updateCamera(dt) || busy;
   busy = daylight.update(dt) || busy;
@@ -712,4 +719,4 @@ if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m)
 if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
 
 // for testing from the console
-window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose };   // weather hook: excavate.weather.set('rain') forces a state

@@ -26,6 +26,7 @@ export const BASE = 3.5;              // the ground level of the yard (the sandb
 export const YARD = 20;               // the gravel yard: super-ellipse half-width from (0, 0)
 export const PACK_MID = 128;
 const SUB = FINE / CN;                // fine cells a coarse cell side (4)
+const MAX_FINE = 48;                  // LRU cap on cached fine chunk details in RAM
 
 // ---------------- the world (biomes.js makes it from the seed) ----------------
 export const WATER = WATER_LEVEL;     // the lake and the puddles sit at this level (the river runs down to it: WS)
@@ -236,13 +237,20 @@ export class ChunkStore {
     }
   }
 
+  touchFine(ci, s) {
+    this.fine.delete(ci);
+    this.fine.set(ci, s);
+  }
+
   // A chunk's detail, written into sand-shaped arrays (row stride `n`, starting at cell `o`): the saved detail if the
   // chunk was played on, otherwise rebuilt from the coarse grid (smooth heights and rock, kinds with slightly ragged
   // borders, water up to the water level wherever the ground lies below it). A.rock and A.shore are filled when the
   // arrays have them. Returns true when the chunk brings water with it.
   fillInto(cx, cz, A, n, o) {
-    const saved = this.fine.get(cz * NCX + cx);
+    const ci = cz * NCX + cx;
+    const saved = this.fine.get(ci);
     if (saved) {
+      this.touchFine(ci, saved);
       for (let j = 0; j < FINE; j++) {
         const s = j * FINE, d = o + j * n;
         A.h.set(saved.h.subarray(s, s + FINE), d); A.m.set(saved.m.subarray(s, s + FINE), d);
@@ -338,7 +346,8 @@ export class ChunkStore {
   saveFrom(cx, cz, A, n, o) {
     const ci = cz * NCX + cx, N = FINE * FINE;
     let s = this.fine.get(ci);
-    if (!s) { s = { h: new Float32Array(N), m: new Float32Array(N), mat: new Uint8Array(N), under: new Uint8Array(N), pack: new Uint8Array(N), top: null, w: null, rock: null, shore: null }; this.fine.set(ci, s); }
+    if (!s) s = { h: new Float32Array(N), m: new Float32Array(N), mat: new Uint8Array(N), under: new Uint8Array(N), pack: new Uint8Array(N), top: null, w: null, rock: null, shore: null };
+    this.touchFine(ci, s);
     let layered = false, wet = false, rocky = false, shored = false;
     for (let j = 0; j < FINE; j++) {
       const d = j * FINE, a = o + j * n;
@@ -366,6 +375,14 @@ export class ChunkStore {
     s.shore = keep(shored, s.shore, A.shore, Uint8Array);
     this.dampOut(s.m, s.mat, s.shore, N);
     this.coarseFrom(cx, cz, A, n, o);
+    while (this.fine.size > MAX_FINE) {
+      let drop = -1;
+      for (const k of this.fine.keys()) {
+        if (!(this.isChunkActive && this.isChunkActive(k % NCX, (k / NCX) | 0))) { drop = k; break; }
+      }
+      if (drop < 0) break;
+      this.fine.delete(drop);
+    }
   }
 
   // the coarse ground of a chunk from its detail (sand-shaped arrays): corner heights from the fine cells round each

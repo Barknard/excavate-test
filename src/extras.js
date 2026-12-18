@@ -361,14 +361,16 @@ export class Extras {
   clearToys() { for (const t of this.toys) { this.group.remove(t.obj); t.st = 'gone'; } this.toys.length = 0; }
   // rocks, sticks and a log lying on the sand, mostly within the crane's reach, clear of the machines and each other
   scatterProps() {
-    const s = this.sand, lim = s.size / 2 - 3;
+    const s = this.sand, ox = s.ox || 0, oz = s.oz || 0;
+    const bx = s.bound != null ? 0 : ox, bz = s.bound != null ? 0 : oz;
+    const lim = (s.bound ?? s.size / 2) - 3;
     const taken = this.toys.map((t) => [t.x, t.z]);
-    const crane = this.fleet.find((m) => m.kind === 'crane'), cx = crane ? crane.root.position.x : 0, cz = crane ? crane.root.position.z : 0;
+    const crane = this.fleet.find((m) => m.kind === 'crane'), cx = crane ? crane.root.position.x : ox, cz = crane ? crane.root.position.z : oz;
     PROP_SET.forEach((k, n) => {
       for (let tries = 0; tries < 80; tries++) {
         const a = Math.random() * TAU, d = n < 4 ? rnd(4.5, 9) : rnd(6, 23);
         const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
-        if (Math.abs(x) > lim || Math.abs(z) > lim) continue;
+        if (Math.abs(x - bx) > lim || Math.abs(z - bz) > lim) continue;
         if (taken.some(([p, q]) => Math.hypot(p - x, q - z) < 3)) continue;
         if (this.fleet.some((m) => Math.hypot(m.root.position.x - x, m.root.position.z - z) < (m.radius || 2) + 2.2)) continue;
         if (s.sample(s.w, x, z) > 0.02) continue;
@@ -413,12 +415,15 @@ export class Extras {
     });
   }
   buryToys() {
-    const s = this.sand, lim = s.size / 2 - 5;
+    const s = this.sand, ox = s.ox || 0, oz = s.oz || 0, hw = s.size / 2 - 5;
+    const hb = s.bound != null ? s.bound - 5 : Infinity;
+    const minX = Math.max(-hb, ox - hw), maxX = Math.min(hb, ox + hw);
+    const minZ = Math.max(-hb, oz - hw), maxZ = Math.min(hb, oz + hw);
     const taken = [];
     for (const k of TOY_SET) {
       const spec = TOYS[k];
       for (let tries = 0; tries < 60; tries++) {
-        const x = rnd(-lim, lim), z = rnd(-lim, lim);
+        const x = rnd(minX, maxX), z = rnd(minZ, maxZ);
         if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 7)) continue;
         if (this.fleet.some((m) => Math.hypot(m.root.position.x - x, m.root.position.z - z) < 5)) continue;
         const g = s.heightAt(x, z), y = g - spec.h - rnd(0.3, 0.75);
@@ -450,6 +455,8 @@ export class Extras {
     let busy = false;
     for (const t of this.toys) {
       const sp = t.spec;
+      if (t.st === 'held' || t.st === 'ride') continue;   // the crane carries it (crane.js places it), or it rides on the flatbed's deck
+      if (s.inBounds && !s.inBounds(t.x, t.z)) continue;
       if (t.st === 'buried') {
         if ((t.chk -= dt) > 0) continue;
         t.chk = 0.2;
@@ -462,7 +469,6 @@ export class Extras {
         }
         continue;
       }
-      if (t.st === 'held' || t.st === 'ride') continue;   // the crane carries it (crane.js places it), or it rides on the flatbed's deck
       const g = s.heightAt(t.x, t.z), wd = s.sample(s.w, t.x, t.z);
       if (t.st === 'pop') {
         busy = true;
@@ -483,8 +489,9 @@ export class Extras {
         if (t.vy === 0 && t.y <= g + 0.01) t.vy = 0.9;
         moved = true;
       }
-      const lim = s.size / 2 - sp.r;
-      t.x = clamp(t.x, -lim, lim); t.z = clamp(t.z, -lim, lim);
+      const bx = s.bound != null ? 0 : (s.ox || 0), bz = s.bound != null ? 0 : (s.oz || 0);
+      const lim = (s.bound ?? s.size / 2) - sp.r;
+      t.x = clamp(t.x, bx - lim, bx + lim); t.z = clamp(t.z, bz - lim, bz + lim);
       t.float = sp.floats ? wd > sp.floatD : t.k === 'duck' && wd > 0.07;
       if (t.float) {
         // a duck (or a stick, or the log) floats, bobs and drifts with the water
@@ -934,9 +941,12 @@ export class Extras {
     const sel = this.fleet.find((m) => m.selected) || null;
     const focus = sel ? sel.root.position : null;
     const fx = focus ? focus.x : v.x, fz = focus ? focus.z : v.z;
+    const wx = s.ox || 0, wz = s.oz || 0;
     if (!k.placed) {
       k.side = 1;
-      const x = clamp(fx + RIGHT[0] * 6 + TO_CAM[0] * 2, -s.size / 2 + 2, s.size / 2 - 2), z = clamp(fz + RIGHT[1] * 6 + TO_CAM[1] * 2, -s.size / 2 + 2, s.size / 2 - 2);
+      const hw = s.size / 2 - 2, hb = s.bound != null ? s.bound - 2 : Infinity;
+      const x = clamp(fx + RIGHT[0] * 6 + TO_CAM[0] * 2, Math.max(-hb, wx - hw), Math.min(hb, wx + hw));
+      const z = clamp(fz + RIGHT[1] * 6 + TO_CAM[1] * 2, Math.max(-hb, wz - hw), Math.min(hb, wz + hw));
       k.x = x; k.z = z; k.y = s.heightAt(x, z); k.placed = true; k.yaw = Math.atan2(fx - x, fz - z);
     }
     let busy = false;
@@ -946,13 +956,15 @@ export class Extras {
       const ox = k.x - fx, oz = k.z - fz;
       if (Math.abs(ox * RIGHT[0] + oz * RIGHT[1]) > 2) k.side = Math.sign(ox * RIGHT[0] + oz * RIGHT[1]);
       let tx = fx + RIGHT[0] * 6 * k.side + TO_CAM[0] * 2.5, tz = fz + RIGHT[1] * 6 * k.side + TO_CAM[1] * 2.5;
-      const lim = s.size / 2 - 1.5;
-      if (Math.abs(tx) > lim || Math.abs(tz) > lim) { k.side = -k.side; tx = fx + RIGHT[0] * 6 * k.side + TO_CAM[0] * 2.5; tz = fz + RIGHT[1] * 6 * k.side + TO_CAM[1] * 2.5; }
-      tx = clamp(tx, -lim, lim); tz = clamp(tz, -lim, lim);
+      const hw = s.size / 2 - 1.5, hb = s.bound != null ? s.bound - 1.5 : Infinity;
+      const minX = Math.max(-hb, wx - hw), maxX = Math.min(hb, wx + hw);
+      const minZ = Math.max(-hb, wz - hw), maxZ = Math.min(hb, wz + hw);
+      if (tx < minX || tx > maxX || tz < minZ || tz > maxZ) { k.side = -k.side; tx = fx + RIGHT[0] * 6 * k.side + TO_CAM[0] * 2.5; tz = fz + RIGHT[1] * 6 * k.side + TO_CAM[1] * 2.5; }
+      tx = clamp(tx, minX, maxX); tz = clamp(tz, minZ, maxZ);
       if (this.clearance(tx, tz) > 2 && s.sample(s.w, tx, tz) < 0.04) { k.tx = tx; k.tz = tz; }   // never aim for the sea or a pond
       // well out of sight: slip round to just past the edge of the screen and walk in from there
       if (Math.hypot(k.x - v.x, k.z - v.z) > v.r + 10 && k.tx != null && s.sample(s.w, v.x + RIGHT[0] * k.side * (v.r + 2), v.z + RIGHT[1] * k.side * (v.r + 2)) < 0.04) {
-        k.x = clamp(v.x + RIGHT[0] * k.side * (v.r + 2), -lim, lim); k.z = clamp(v.z + RIGHT[1] * k.side * (v.r + 2), -lim, lim);
+        k.x = clamp(v.x + RIGHT[0] * k.side * (v.r + 2), minX, maxX); k.z = clamp(v.z + RIGHT[1] * k.side * (v.r + 2), minZ, maxZ);
         k.y = s.heightAt(k.x, k.z);
       }
     }

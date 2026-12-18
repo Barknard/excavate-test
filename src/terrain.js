@@ -598,6 +598,7 @@ float sandHash(vec2 p) {
     mat.customProgramCacheKey = () => 'sand-contours3-ground-dig1' + (OLD_LOOK ? '-old' : '-phong') + (XK ? '-kinds' : '-rock');
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
+    this.mesh.castShadow = true;
 
     // water: same grid, its own see-through layer
     const wpos = new Float32Array(N * 3), wdep = new Float32Array(N);

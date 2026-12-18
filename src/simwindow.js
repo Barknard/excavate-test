@@ -33,6 +33,7 @@ export class SimWindow {
     this.cx0 = Math.round((0 - MAP_X0) / CHUNK) - SLOTS / 2;
     this.cz0 = Math.round((0 - MAP_Z0) / CHUNK) - SLOTS / 2;
     this.place();
+    store.isChunkActive = (cx, cz) => cx >= this.cx0 && cx < this.cx0 + SLOTS && cz >= this.cz0 && cz < this.cz0 + SLOTS;
     if (sand.fillRough) sand.fillRough(0, 0, sand.n, sand.n);   // the ground's softness, where the window starts
     this.touched = new Uint8Array(SLOTS * SLOTS);   // window chunks that changed since they came in (saved on leaving)
     this.sig = new Float64Array(SLOTS * SLOTS);     // each window chunk's ground signature as it came in (see signature)
@@ -185,6 +186,8 @@ export class SimWindow {
     // per-block bookkeeping moves with the ground too (left behind, it pointed at the wrong blocks: water stuck, then a flood)
     for (const nm of ['rainAt', 'rbM']) if (s[nm]) shiftArray(s[nm], ax, d, nb, BS);
     if (s.dryB) shiftArray(s.dryB, ax, d, nb, BS);
+    if (s.riverMark) shiftArray(s.riverMark, ax, d, n, S);
+    s.springs = null; s.bedFed = false; s.pushN = 0;
     if (s.wKey) s.wKey.fill(-1);   // the water rectangles are rebuilt for the new window
     shiftArray(this.touched, ax, d, SLOTS, 1); shiftArray(this.sig, ax, d, SLOTS, 1);
     if (ax === 'x') this.cx0 += d; else this.cz0 += d;
@@ -204,6 +207,7 @@ export class SimWindow {
         s.shore.set(st.shore.subarray(a, a + S), b);
         s.freshMat.fill(0, b, b + S); s.sed.fill(0, b, b + S); s.sedMat.fill(0, b, b + S);
         if (s.ice) s.ice.fill(NaN, b, b + S);   // (row 95: a chunk's ice is not kept once it leaves the window)
+        if (s.riverMark) s.riverMark.fill(0, b, b + S);
         for (const name of FLOW_ARRAYS) s[name].fill(0, b, b + S);   // new water starts still
       }
       for (let bj = sz * BS; bj < sz * BS + BS; bj++) for (const name of WATER_BLOCKS) s[name].fill(0, bj * nb + sx * BS, bj * nb + sx * BS + BS);

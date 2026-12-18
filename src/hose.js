@@ -4,19 +4,21 @@
 import * as THREE from 'three';
 import { toon, PartBuilder } from './toon.js';
 import { RIM_TOP } from './scenery.js';
+import { BED } from './sim.js';
 
 const RUN = 12;          // seconds of water per tap
 const FLOW = 14;         // water added per second (sand height units x cells)
 
 export class Hose {
-  constructor({ sand, audio, particles }) {
+  constructor({ sand, audio, particles, x, z, y, dir }) {
     this.sand = sand; this.audio = audio; this.particles = particles;
     const H = sand.size / 2;
     this.group = new THREE.Group();
-    this.base = new THREE.Vector3(-H - 0.75, -0.1, H + 0.75);
+    this.base = new THREE.Vector3();
+    this.base.set(x ?? (-H - 0.75), y ?? (BED - 0.1), z ?? (H + 0.75));
     this.group.position.copy(this.base);
     // inward direction across the box diagonal
-    this.dir = new THREE.Vector3(1, 0, -1).normalize();
+    this.dir = (dir ? dir.clone() : new THREE.Vector3(1, 0, -1)).normalize();
     this.group.rotation.y = Math.atan2(this.dir.x, this.dir.z);
 
     const pb = new PartBuilder();
@@ -52,7 +54,7 @@ export class Hose {
     this.group.updateMatrixWorld(true);
     this.nozzle = this.group.localToWorld(new THREE.Vector3(0, RIM_TOP + 0.38, 2.3));
     this.spoutDir = this.dir.clone().multiplyScalar(1.5).add(new THREE.Vector3(0, 0.9, 0));
-    this.landing = new THREE.Vector3(-H + 1.4, 0, H - 1.4);
+    this.landing = new THREE.Vector3(this.base.x + this.dir.x * 3.0406, 0, this.base.z + this.dir.z * 3.0406);
     this.on = 0;          // seconds of water left
     this.spin = 0;
   }
@@ -81,8 +83,11 @@ export class Hose {
       this.audio.setHose(f);
       this.particles.water(this.nozzle, this.spoutDir, Math.random() < f * dt * 60 ? 2 : 0);
       const p = this.landing;
-      this.sand.addWater(p.x + (Math.random() - 0.5) * 0.3, p.z + (Math.random() - 0.5) * 0.3, 0.35, FLOW * f * dt);
-      if (Math.random() < dt * 4 * f) this.particles.dust({ x: p.x, y: this.sand.surfaceAt(p.x, p.z) + 0.05, z: p.z }, 1);
+      if (!this.sand.inBounds || this.sand.inBounds(p.x, p.z)) {
+        const wx = p.x + (Math.random() - 0.5) * 0.3, wz = p.z + (Math.random() - 0.5) * 0.3;
+        if (!this.sand.inBounds || this.sand.inBounds(wx, wz)) this.sand.addWater(wx, wz, 0.35, FLOW * f * dt);
+        if (Math.random() < dt * 4 * f) this.particles.dust({ x: p.x, y: this.sand.surfaceAt(p.x, p.z) + 0.05, z: p.z }, 1);
+      }
       if (this.on === 0 && before > 0) { this.spin = 1; this.audio.valve(); this.audio.setHose(0); }
       busy = true;
     }

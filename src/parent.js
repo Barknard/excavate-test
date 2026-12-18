@@ -9,7 +9,7 @@ const KEY = 'excavate.v1';
 
 export class Store {
   constructor() {
-    this.data = { minutes: 0, volume: 0.55, view: 'close', brush: 'L', contours: true, weather: 'sunny', season: 'calendar', sand: null };
+    this.data = { minutes: 0, volume: 0.55, view: 'close', brush: 'L', contours: true, sunlight: 'auto', weather: 'sunny', season: 'calendar', sand: null };
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) Object.assign(this.data, JSON.parse(raw));
@@ -57,6 +57,8 @@ export class ParentPanel {
         <button data-v="close">Close up, follows the picked machine</button><button data-v="whole">Whole site on one screen</button></div></div>
       <div class="row"><div class="lbl">Elevation lines on the sand</div><div class="seg" data-k="contours">
         <button data-v="true">On</button><button data-v="false">Off</button></div></div>
+      <div class="row"><div class="lbl">Sunlight</div><div class="seg" data-k="sunlight">
+        <button data-v="auto">Moves slowly</button><button data-v="morning">Morning</button><button data-v="noon">Noon</button><button data-v="afternoon">Afternoon</button></div></div>
       <div class="row" data-weather><div class="lbl">Weather</div><div class="seg" data-k="weather">
         <button data-v="sunny">Sunny</button><button data-v="random">Changes through the day</button><button data-v="cloudy">Cloudy</button><button data-v="rain">Rain</button></div></div>
       <div class="row" data-season><div class="lbl">Season</div><div class="seg" data-k="season">
@@ -81,7 +83,7 @@ export class ParentPanel {
       const b = e.target.closest('button'); if (!b) return;
       const k = seg.dataset.k; let v = b.dataset.v;
       if (k === 'contours') v = v === 'true';
-      else if (k !== 'view' && k !== 'brush' && k !== 'weather' && k !== 'season') v = Number(v);
+      else if (k !== 'view' && k !== 'brush' && k !== 'sunlight' && k !== 'weather' && k !== 'season') v = Number(v);
       if (k === 'weather' && !this.setWeather(v)) return;
       this.store.data[k] = v; this.store.save();
       this.actions.setting(k, v);

@@ -28,6 +28,12 @@ const AZ = Math.PI / 4;
 const TO_CAM = [Math.sin(AZ), Math.cos(AZ)];      // on the ground, toward the viewer
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+function winBounds(s, m) {
+  const ox = s.ox || 0, oz = s.oz || 0, hw = s.size / 2 - m;
+  if (s.bound == null) return [ox - hw, ox + hw, oz - hw, oz + hw];
+  const hb = s.bound - m;
+  return [Math.max(-hb, ox - hw), Math.min(hb, ox + hw), Math.max(-hb, oz - hw), Math.min(hb, oz + hw)];
+}
 const rnd = (a, b) => a + Math.random() * (b - a);
 const WALK = 1.05;           // strolling speed, units a second
 const SIDESTEP = 2.4;        // stepping out of a machine's way
@@ -254,10 +260,10 @@ export class Crew {
   }
 
   place(p, v) {
-    const lim = this.sand.size / 2 - 2;
+    const [minX, maxX, minZ, maxZ] = winBounds(this.sand, 2);
     for (let t = 0; t < 30; t++) {
       const a = (p.i / this.people.length) * TAU + rnd(-0.6, 0.6), r = v.r * rnd(0.45, 0.85);
-      const x = clamp(v.x + Math.sin(a) * r, -lim, lim), z = clamp(v.z + Math.cos(a) * r, -lim, lim);
+      const x = clamp(v.x + Math.sin(a) * r, minX, maxX), z = clamp(v.z + Math.cos(a) * r, minZ, maxZ);
       if (t < 25 && !this.goodSpot(x, z, p)) continue;
       p.x = x; p.z = z; p.y = this.sand.heightAt(x, z); p.yaw = Math.atan2(v.x - x, v.z - z);
       p.placed = true; p.root.visible = true;
@@ -268,7 +274,8 @@ export class Crew {
 
   // where to go next: out to watch a busy machine, or a stroll somewhere on screen (often near the sandbox's edge)
   choose(p, v) {
-    const s = this.sand, lim = s.size / 2 - 1.8;
+    const s = this.sand, [minX, maxX, minZ, maxZ] = winBounds(s, 1.8);
+    const bLim = (s.bound ?? s.size / 2) - 1.8, bx = s.bound != null ? 0 : (s.ox || 0), bz = s.bound != null ? 0 : (s.oz || 0);
     const busy = this.fleet.filter((m) => m.root.userData.busy && m.state !== 'asleep' && !m.parked && m.kind !== 'crane' && Math.hypot(m.root.position.x - v.x, m.root.position.z - v.z) < v.r + 4);
     const watchy = { clip: 0.75, walkie: 0.55, cone: 0.35, shovel: 0.45 }[p.role];
     for (let t = 0; t < 8; t++) {
@@ -280,17 +287,17 @@ export class Crew {
         if (t > 3) a = rnd(0, TAU);
         const r = (look.radius || 2) + KEEP + rnd(1, 2.5);
         x = mp.x + Math.sin(a) * r; z = mp.z + Math.cos(a) * r;
-      } else if (Math.random() < 0.35 && (Math.abs(v.x) + v.r > lim || Math.abs(v.z) + v.r > lim)) {
+      } else if (Math.random() < 0.35 && (Math.abs(v.x - bx) + v.r > bLim || Math.abs(v.z - bz) + v.r > bLim)) {
         // along the edge of the sandbox that is on screen
-        const alongX = Math.abs(v.z) + v.r > lim;
-        const e = alongX ? Math.sign(v.z || 1) * (lim - 0.4) : Math.sign(v.x || 1) * (lim - 0.4);
+        const alongX = Math.abs(v.z - bz) + v.r > bLim;
+        const e = alongX ? bz + Math.sign((v.z - bz) || 1) * (bLim - 0.4) : bx + Math.sign((v.x - bx) || 1) * (bLim - 0.4);
         const o = (alongX ? v.x : v.z) + rnd(-0.8, 0.8) * v.r;
         x = alongX ? o : e; z = alongX ? e : o;
       } else {
         const a = rnd(0, TAU), r = v.r * Math.sqrt(rnd(0.05, 0.75));
         x = v.x + Math.sin(a) * r; z = v.z + Math.cos(a) * r;
       }
-      x = clamp(x, -lim, lim); z = clamp(z, -lim, lim);
+      x = clamp(x, minX, maxX); z = clamp(z, minZ, maxZ);
       if (Math.hypot(x - p.x, z - p.z) < 1.5 || !this.goodSpot(x, z, p)) continue;
       p.tx = x; p.tz = z; p.look = look; p.mode = 'walk';
       p.stay = look ? rnd(4, 9) : rnd(2, 6);
@@ -312,8 +319,9 @@ export class Crew {
       if (!p.placed) { if (!this.place(p, v)) continue; busy = true; }
       // well out of sight while the site is busy: slip round to just past the edge of the screen and walk in from there
       if (active && p.flee <= 0 && Math.hypot(p.x - v.x, p.z - v.z) > v.r + 12) {
-        const a = Math.atan2(p.x - v.x, p.z - v.z), lim = s.size / 2 - 2;
-        const x = clamp(v.x + Math.sin(a) * (v.r + 3), -lim, lim), z = clamp(v.z + Math.cos(a) * (v.r + 3), -lim, lim);
+        const a = Math.atan2(p.x - v.x, p.z - v.z);
+        const [minX, maxX, minZ, maxZ] = winBounds(s, 2);
+        const x = clamp(v.x + Math.sin(a) * (v.r + 3), minX, maxX), z = clamp(v.z + Math.cos(a) * (v.r + 3), minZ, maxZ);
         if (this.okAt(x, z) && this.clearance(x, z) > KEEP) { p.x = x; p.z = z; p.y = s.heightAt(x, z); p.tx = null; p.mode = 'stand'; p.think = 0; }
       }
       let ux = 0, uz = 0, want = 0;

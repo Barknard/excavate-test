@@ -114,8 +114,8 @@ const DIG_KINDS = new Set(['bulldozer', 'grader', 'snowplow']);
 const LATER_NEAR = 16;
 
 export class Input {
-  constructor({ canvas, camera, sand, fleet, scenery, audio, marker, particles, hooks }) {
-    Object.assign(this, { canvas, camera, sand, fleet, scenery, audio, marker, particles, hooks });
+  constructor({ canvas, camera, sand, fleet, scenery, hose, audio, marker, particles, hooks }) {
+    Object.assign(this, { canvas, camera, sand, fleet, scenery, hose, audio, marker, particles, hooks });
     this.pinch = null;
     this.ptrs = new Map();
     this.ray = new THREE.Raycaster();
@@ -605,11 +605,12 @@ export class Input {
       // what this press dug (a tap's scoop, a drag's trench) stays on the shovel, and so does a load dragged along;
       // only a tap with a load on (no drag) puts it down, there
       if (p.scooped || p.dug || p.moved) { if (p.cur && this.carry > 0) this.carryAt = p.cur.clone(); return; }
-      if (p.hadLoad && p.cur && this.carry > 0) this.dump(p.cur);
+      if (p.hadLoad && p.cur && this.carry > 0) { this.dump(p.cur); return; }
+      if (quick && !p.cur) this.tapScenery(p.x, p.y);
       return;
     }
     if (p.mode === 'bucket' && quick && p.cur) {
-      if (poked) return;
+      if (poked || this.tapHose(p.x, p.y)) return;
       // on wet sand the bucket turns out a sandcastle; dry sand just slumps into a heap
       if (this.hooks.stamp && this.hooks.stamp(p.cur, this.brushR)) { this.hooks.wake(); return; }
       this.tower(p.cur); return;
@@ -649,7 +650,21 @@ export class Input {
     this.hooks.wake();
   }
 
+  tapHose(px, py) {
+    if (!this.hose) return false;
+    for (const p of this.hose.hitPoints()) {
+      const [sx, sy] = this.screenOf(p);
+      if (Math.hypot(sx - px, sy - py) < 42) {
+        this.hose.tap();
+        this.hooks.wake();
+        return true;
+      }
+    }
+    return false;
+  }
+
   tapScenery(px, py) {
+    if (this.tapHose(px, py)) return;
     const w = this.worldAt(px, py);
     if (!w) return;
     const cone = this.scenery.coneAt && this.scenery.coneAt(w, 0.7);
@@ -751,9 +766,10 @@ export class Input {
       if (m.command(p.cur)) { this.audio.tock(); this.hooks.commanded(m); logOrder(m, 'hook or set down here'); }
       return;
     }
+    if (!p.moved && quick && this.tapHose(p.x, p.y)) return;
     if (!p.cur) {
       // the Nature Preserve: a tap beyond the sim window (or on the whole map) sends the machine on a long drive there
-      if (quick && this.hooks.trip && !this.dropLit(m)) {
+      if ((!p.moved || quick) && this.hooks.trip && !this.dropLit(m)) {
         const w = this.worldAt(p.x, p.y);
         if (w && this.onMap(w) && this.workTap(m, w, p.x, p.y)) return;   // (row 40) a tree or a rock out there
         if (w && this.hooks.trip(m, w)) { this.dropLater(m); this.particles.tapPuff(w); this.audio.tock(); this.hooks.commanded(m); logOrder(m, 'long drive there'); return; }
@@ -958,8 +974,9 @@ export class Input {
     if (p.hand === 'grab' && quick) { this.hooks.wake(); return; }   // a tap picks it up and keeps holding it
     if (p.hand) { this.handMove(p); if (!this.toss()) this.letGo(); return; }
     // nothing held: a tap still says hello (toys hop, crabs hide, the worker waves) or knocks a cone
-    if (quick && p.cur && this.hooks.poke) this.hooks.poke(p.cur);
-    else if (quick && !p.cur) this.tapScenery(p.x, p.y);
+    if (quick && p.cur && this.hooks.poke && this.hooks.poke(p.cur)) return;
+    if (quick && this.tapHose(p.x, p.y)) return;
+    if (quick && !p.cur) this.tapScenery(p.x, p.y);
   }
   grab(t) {
     this.props.hold(t);

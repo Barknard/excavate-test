@@ -454,8 +454,9 @@ export class TowerCrane {
   }
   command(world) {
     if (this.parked) return false;
-    const lim = this.sand.size / 2 - 0.4;
-    const x = clamp(world.x, -lim, lim), z = clamp(world.z, -lim, lim);
+    const s = this.sand, ox = s.bound != null ? 0 : (s.ox || 0), oz = s.bound != null ? 0 : (s.oz || 0);
+    const lim = (s.bound ?? s.size / 2) - 0.4;
+    const x = clamp(world.x, ox - lim, ox + lim), z = clamp(world.z, oz - lim, oz + lim);
     const p = new THREE.Vector3(x, this.sand.heightAt(x, z), z);
     p.order = true;
     this.orders.push(p);
@@ -469,8 +470,9 @@ export class TowerCrane {
   // a tap with the crane picked (input.js): just swing the hook over there, nothing picked up or set down
   goTo(world) {
     if (this.parked) return false;
-    const lim = this.sand.size / 2 - 0.4;
-    const x = clamp(world.x, -lim, lim), z = clamp(world.z, -lim, lim);
+    const s = this.sand, ox = s.bound != null ? 0 : (s.ox || 0), oz = s.bound != null ? 0 : (s.oz || 0);
+    const lim = (s.bound ?? s.size / 2) - 0.4;
+    const x = clamp(world.x, ox - lim, ox + lim), z = clamp(world.z, oz - lim, oz + lim);
     const p = new THREE.Vector3(x, this.sand.heightAt(x, z), z);
     p.order = true; p.go = true;
     this.orders = this.orders.filter((o) => !o.go);
@@ -573,11 +575,12 @@ export class TowerCrane {
       T.onto = null;   // no room after all: set it down on the sand
     }
     const t = this.holding(), s = this.sand, P = this.props;
-    const r = t ? t.spec.r : 0.5, lim = s.size / 2 - r - 0.2;
+    const ox = s.bound != null ? 0 : (s.ox || 0), oz = s.bound != null ? 0 : (s.oz || 0);
+    const r = t ? t.spec.r : 0.5, lim = (s.bound ?? s.size / 2) - r - 0.2;
     let x = T.x, z = T.z;
     for (let k = 0; k < 4; k++) {
       [x, z] = this.reachable(x, z);
-      x = clamp(x, -lim, lim); z = clamp(z, -lim, lim);
+      x = clamp(x, ox - lim, ox + lim); z = clamp(z, oz - lim, oz + lim);
       if (!P || !P.clearance) break;
       const c = P.clearance(x, z, _dir) - (r * 0.6 + 0.35);
       if (c >= 0) break;

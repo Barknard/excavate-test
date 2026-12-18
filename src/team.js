@@ -142,9 +142,10 @@ export function areaKind(sand, area) {
 // three spots on a pile's near side, where a truck tips its load (the pile grows outward from there)
 function pileSpots(sand, P, fx, fz) {
   let ux = fx - P.x, uz = fz - P.z; const d = Math.hypot(ux, uz) || 1; ux /= d; uz /= d;
+  const ox = sand.bound != null ? 0 : (sand.ox || 0), oz = sand.bound != null ? 0 : (sand.oz || 0);
   const r = Math.max(1.2, P.r * 0.5), lim = (sand.bound ?? sand.size / 2) - 2.5;
   const c = { x: P.x + ux * r, z: P.z + uz * r };
-  return [0, 2.4, -2.4].map((o) => ({ x: Math.max(-lim, Math.min(lim, c.x - uz * o)), z: Math.max(-lim, Math.min(lim, c.z + ux * o)), cells: null, depot: P }));
+  return [0, 2.4, -2.4].map((o) => ({ x: Math.max(ox - lim, Math.min(ox + lim, c.x - uz * o)), z: Math.max(oz - lim, Math.min(oz + lim, c.z + ux * o)), cells: null, depot: P }));
 }
 // where sand dug from (x, z), of kind mat, is tipped when nobody picked a spot: its pile at the depot, or null
 export function depotDump(fleet, sand, mat, x, z) {
@@ -188,12 +189,13 @@ export function sourceSpot(sand, fleet, cx, cz, opt = {}) {
 }
 function spotNear(sand, fleet, cx, cz, { r0 = 0, r1 = 8, step = 1, avoid = [], keep = [], from = null, lowest = false, shun = null } = {}) {
   let best = null, bs = -Infinity;
-  const lim = sand.size / 2 - 3;
+  const ox = sand.bound != null ? 0 : (sand.ox || 0), oz = sand.bound != null ? 0 : (sand.oz || 0);
+  const lim = (sand.bound ?? sand.size / 2) - 3;
   for (let dz = -r1; dz <= r1; dz += step) for (let dx = -r1; dx <= r1; dx += step) {
     const d = Math.hypot(dx, dz);
     if (d < r0 || d > r1) continue;
     const x = cx + dx, z = cz + dz;
-    if (Math.abs(x) > lim || Math.abs(z) > lim) continue;
+    if (Math.abs(x - ox) > lim || Math.abs(z - oz) > lim) continue;
     let bad = false;
     for (const a of avoid) if (a.contains(x, z, 1.8)) { bad = true; break; }
     if (bad) continue;
@@ -229,8 +231,9 @@ export function haulAwaySpots(sand, fleet, area) {
   if (!s) return [];
   // three spots side by side so the loads spread instead of towering
   let ux = s.x - I.cx, uz = s.z - I.cz; const d = Math.hypot(ux, uz) || 1; ux /= d; uz /= d;
-  const lim = sand.size / 2 - 2.5;
-  return [0, 2.4, -2.4].map((o) => ({ x: Math.max(-lim, Math.min(lim, s.x - uz * o)), z: Math.max(-lim, Math.min(lim, s.z + ux * o)) }));
+  const ox = sand.bound != null ? 0 : (sand.ox || 0), oz = sand.bound != null ? 0 : (sand.oz || 0);
+  const lim = (sand.bound ?? sand.size / 2) - 2.5;
+  return [0, 2.4, -2.4].map((o) => ({ x: Math.max(ox - lim, Math.min(ox + lim, s.x - uz * o)), z: Math.max(oz - lim, Math.min(oz + lim, s.z + ux * o)) }));
 }
 
 // keeps the fleet's painted areas honest: an area whose machine has nothing left to do there fades away

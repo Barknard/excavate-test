@@ -22,6 +22,8 @@ for (const k of Object.values(KEYS)) for (const f of ['sun', 'sky', 'ground', 'b
 
 const WARM = 120;     // seconds of golden light before the end
 const DUSK = 25;      // seconds from gold to dusk
+const MORN_COL = new THREE.Color('#fff0d4');
+const AFT_COL = new THREE.Color('#ffe6c2');
 
 export class Daylight {
   constructor(scene, worldSize) {
@@ -33,21 +35,24 @@ export class Daylight {
     this.sun.castShadow = true;
     const sh = this.sun.shadow;
     sh.mapSize.set(2048, 2048);
-    sh.bias = -0.0006;
-    sh.normalBias = 0.02;
+    sh.bias = -0.0005;
+    sh.normalBias = 0.025;
     const cam = sh.camera;
-    cam.left = -10; cam.right = 10; cam.top = 10; cam.bottom = -10; cam.near = 0.5; cam.far = 60;
+    cam.left = -10; cam.right = 10; cam.top = 10; cam.bottom = -10; cam.near = 1; cam.far = 130;
     scene.add(this.sun);
     scene.add(this.sun.target);
     this.bg = new THREE.Color();
     this.tint = new THREE.Color(1, 1, 1);
     this.focus = new THREE.Vector3();
     this.sessionLength = 0;   // 0 = no timer (the default); a grown-up can set one
+    this.sunlight = 'auto';
+    this.orbitD = 45;
     this.reset();
   }
 
   reset() {
     this.elapsed = 0;          // seconds of play counted so far
+    this.dayClock = 0;
     this.running = false;      // starts on the first touch
     this.over = false;
     this.sunrise = 1;          // 0..1 eases in after a new session
@@ -59,8 +64,22 @@ export class Daylight {
   // where the shadows are needed most: the part of the site the camera is looking at
   setFocus(x, z) { this.focus.set(x, 0, z); }
 
+  setExtent(r) {
+    r = Math.max(8, Math.min(115, r));
+    const sh = this.sun.shadow, sc = sh.camera;
+    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r;
+    this.orbitD = Math.max(45, r * 1.25);
+    sc.near = 1; sc.far = this.orbitD * 2 + r + 30;
+    sh.bias = -0.0005;
+    sh.normalBias = Math.max(0.025, r * 0.0018);
+    sc.updateProjectionMatrix();
+  }
+
   update(dt) {
-    if (this.running && !this.over && !this.paused) this.elapsed += dt;   // paused while the phone is upright
+    if (this.running && !this.over && !this.paused) {
+      this.elapsed += dt;   // paused while the phone is upright
+      if (this.sessionLength === 0 && this.sunlight === 'auto') this.dayClock = (this.dayClock + dt) % 720;
+    }
     if (this.sunrise < 1) this.sunrise = Math.min(1, this.sunrise + dt / 4);
     const left = this.sessionLength > 0 ? this.sessionLength - this.elapsed : Infinity;
     let a, b, k;
@@ -85,9 +104,26 @@ export class Daylight {
     this.bg.copy(mixC(L('bg'), 'bg'));
     this.tint.copy(mixC(L('tint'), 'tint'));
 
-    const elev = THREE.MathUtils.degToRad(mixN(n('elev'), 'elev'));
-    const az = THREE.MathUtils.degToRad(-35 + 40 * this.mix);   // the sun swings round a little as it sets
-    const d = 25;
+    let elevDeg, azDeg;
+    if (this.sunlight === 'morning') {
+      elevDeg = 28; azDeg = -58;
+      if (left > WARM) this.sun.color.lerp(MORN_COL, 0.25);
+    } else if (this.sunlight === 'noon') {
+      elevDeg = 58; azDeg = -20;
+    } else if (this.sunlight === 'afternoon') {
+      elevDeg = 30; azDeg = 46;
+      if (left > WARM) this.sun.color.lerp(AFT_COL, 0.30);
+    } else if (this.sessionLength === 0) {
+      const ang = this.dayClock * Math.PI * 2 / 720;
+      azDeg = -12 - 36 * Math.cos(ang);
+      elevDeg = Math.max(26, Math.min(60, mixN(n('elev'), 'elev') + 6 * Math.sin(ang)));
+    } else {
+      azDeg = -35 + 40 * this.mix;   // the sun swings round a little as it sets
+      elevDeg = mixN(n('elev'), 'elev');
+    }
+    const elev = THREE.MathUtils.degToRad(elevDeg);
+    const az = THREE.MathUtils.degToRad(azDeg);
+    const d = this.orbitD || 45;
     const f = this.focus;
     this.sun.position.set(f.x + Math.cos(elev) * Math.sin(az) * d, Math.sin(elev) * d, f.z + Math.cos(elev) * Math.cos(az) * d);
     this.sun.target.position.copy(f);

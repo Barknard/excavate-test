@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BUCKETERS, YIELD } from '../team.js';
+import { GROUND } from '../materials.js';
 import { AMB, BK, CH, DK, LR, ST, WH, Y, axle, box, cab, clamp, gridInside, lamp, loadKind, mat, mats, rbox, rod, stack, steerWheel, torus } from './kit.js';
 import { Machine } from './machine.js';
 
@@ -96,7 +97,7 @@ export class TruckBase extends Machine {
     const a = Math.max(0, Math.min(vol, this.capacity - this.load));
     if (a <= 0) return 0;
     this.loadMoist = (this.loadMoist * this.load + moist * a) / (this.load + a);
-    loadKind(this, mat >= 0 && mat < 4 ? mat | 0 : 0, a);
+    loadKind(this, mat >= 0 && mat < GROUND.length ? mat | 0 : 0, a);
     this.load += a;
     this.idle = 0;
     return a;
