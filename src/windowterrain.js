@@ -113,13 +113,13 @@ export class WindowTerrain {
       cx: -1, cz: -1, built: false, prevH: new Float32Array(GV),
       ref: new Float32Array(GV),   // the ground as laid under each vertex (row 45: how deep it is dug; see place)
       pos: dyn(new Float32Array(NV * 3), 3), nrm: dyn(new Float32Array(NV * 3), 3), col: dyn(new Float32Array(NV * 3), 3),
-      gmat: dyn(new Uint8Array(NV * 4), 4, true), gmat2: dyn(new Uint8Array(NV * 4), 4, true), gmat3: dyn(new Uint8Array(NV * 4), 4, true),
+      gmat: dyn(new Uint8Array(NV * 4), 4, true), gmat2: dyn(new Uint8Array(NV * 4), 4, true), gmat3: dyn(new Uint8Array(NV * 4), 4, true), gmat4: dyn(new Uint8Array(NV * 4), 4, true),
       uv: dyn(new Float32Array(NV * 2), 2),
       wpos: dyn(new Float32Array(GV * 3), 3), wdep: dyn(new Float32Array(GV), 1), wflow: dyn(new Float32Array(GV * 2), 2),
       r0: V, r1: -1, w0: V, w1: -1, full: false, rows: new Uint8Array(V), wrows: new Uint8Array(V),   // rows written since the last upload
     };
     geo.setAttribute('position', sl.pos); geo.setAttribute('normal', sl.nrm); geo.setAttribute('color', sl.col);
-    geo.setAttribute('gmat', sl.gmat); geo.setAttribute('gmat2', sl.gmat2); geo.setAttribute('gmat3', sl.gmat3); geo.setAttribute('uv', sl.uv);
+    geo.setAttribute('gmat', sl.gmat); geo.setAttribute('gmat2', sl.gmat2); geo.setAttribute('gmat3', sl.gmat3); geo.setAttribute('gmat4', sl.gmat4); geo.setAttribute('uv', sl.uv);
     geo.boundingBox = new THREE.Box3(); geo.boundingSphere = new THREE.Sphere();
     sl.mesh = new THREE.Mesh(geo, this.material);
     sl.mesh.receiveShadow = true; sl.mesh.visible = false; sl.mesh.matrixAutoUpdate = false;
@@ -302,8 +302,9 @@ export class WindowTerrain {
           const v4 = v * 4;
           ga[v4] = q === 1 ? 255 : 0; ga[v4 + 1] = q === 2 ? 255 : 0; ga[v4 + 2] = q === 3 ? 255 : 0; ga[v4 + 3] = pk;
           g2[v4] = q === 4 ? 255 : 0; g2[v4 + 1] = q === 5 ? 255 : 0; g2[v4 + 2] = q === 6 ? 255 : 0; g2[v4 + 3] = q === 7 ? 255 : 0;
-          const g3 = sl.gmat3.array;
+          const g3 = sl.gmat3.array, g4 = sl.gmat4.array;
           g3[v4] = q === 8 ? 255 : 0; g3[v4 + 1] = rough; g3[v4 + 2] = digByte(sl.ref[v] - hk); g3[v4 + 3] = over;
+          g4[v4] = q === 9 ? 255 : 0; g4[v4 + 1] = q === 10 ? 255 : 0;
           if (b < sl.r0) sl.r0 = b; if (b > sl.r1) sl.r1 = b; sl.rows[b] = 1;
         }
         sl.wpos.array[v * 3 + 1] = wy; sl.wdep.array[v] = wdv;
@@ -357,7 +358,7 @@ export class WindowTerrain {
   // the skirts copy the edge vertices, 3 units lower. Only the edge vertices in rows written since the last copy
   // (r0..r1, every row when full): the rest have not changed (row 76)
   skirts(sl) {
-    const pos = sl.pos.array, nrm = sl.nrm.array, col = sl.col.array, ga = sl.gmat.array, uv = sl.uv.array, g2 = sl.gmat2.array, g3 = sl.gmat3.array;
+    const pos = sl.pos.array, nrm = sl.nrm.array, col = sl.col.array, ga = sl.gmat.array, uv = sl.uv.array, g2 = sl.gmat2.array, g3 = sl.gmat3.array, g4 = sl.gmat4.array;
     const r0 = sl.full ? 0 : sl.r0, r1 = sl.full ? V - 1 : sl.r1;
     for (let side = 0; side < 4; side++) {
       // sides 0 and 1 are whole rows (0 and V - 1); sides 2 and 3 are columns, one vertex in each row
@@ -369,7 +370,7 @@ export class WindowTerrain {
       pos[s * 3] = pos[e * 3]; pos[s * 3 + 1] = pos[e * 3 + 1] - SKIRT; pos[s * 3 + 2] = pos[e * 3 + 2];
       nrm[s * 3] = nrm[e * 3]; nrm[s * 3 + 1] = nrm[e * 3 + 1]; nrm[s * 3 + 2] = nrm[e * 3 + 2];
       col[s * 3] = col[e * 3]; col[s * 3 + 1] = col[e * 3 + 1]; col[s * 3 + 2] = col[e * 3 + 2];
-      for (let u = 0; u < 4; u++) { ga[s * 4 + u] = ga[e * 4 + u]; g2[s * 4 + u] = g2[e * 4 + u]; g3[s * 4 + u] = g3[e * 4 + u]; }
+      for (let u = 0; u < 4; u++) { ga[s * 4 + u] = ga[e * 4 + u]; g2[s * 4 + u] = g2[e * 4 + u]; g3[s * 4 + u] = g3[e * 4 + u]; g4[s * 4 + u] = g4[e * 4 + u]; }
       uv[s * 2] = uv[e * 2]; uv[s * 2 + 1] = uv[e * 2 + 1];
       }
     }
@@ -449,7 +450,7 @@ export class WindowTerrain {
         // only the runs of rows written (scattered blocks of a slowly wearing river would otherwise send the whole chunk)
         const runs = sl.full ? null : rowRuns(sl.rows, sl.r0, sl.r1, 3);
         this.skirts(sl);
-        for (const [a, c] of [[sl.pos, 3], [sl.nrm, 3], [sl.col, 3], [sl.gmat, 4], [sl.gmat2, 4], [sl.gmat3, 4]]) {
+        for (const [a, c] of [[sl.pos, 3], [sl.nrm, 3], [sl.col, 3], [sl.gmat, 4], [sl.gmat2, 4], [sl.gmat3, 4], [sl.gmat4, 4]]) {
           if (sl.full) { a.clearUpdateRanges(); queueRange(a, 0, NV * c); }
           else { for (let q = 0; q < runs.length; q += 2) queueRange(a, runs[q] * V * c, (runs[q + 1] - runs[q] + 1) * V * c); queueRange(a, GV * c, SK * c); }
         }

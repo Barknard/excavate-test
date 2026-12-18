@@ -376,7 +376,7 @@
       // the preserve is a different world, built when the page loads: open it fresh, skipping the studio intro and the
       // title this time (?grow=1: the new page opens on this grown picture and loads behind it)
       closeSnd();
-      growCard(nat, function () { location.href = 'index.html?preserve=1&skip=1&grow=1' + (/[?&]look=new/.test(location.search) ? '&look=new' : ''); });
+      growCard(nat, function () { location.href = 'index.html?preserve=1&skip=1&grow=1' + (/[?&]look=old(&|$)/.test(location.search) ? '&look=old' : ''); });
     });
     nat.addEventListener('animationend', function (e) { if (e.animationName === 'tl-wob') nat.classList.remove('wob'); });
     // a tap on the title once the game is ready skips straight to the choice

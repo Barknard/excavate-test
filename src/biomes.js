@@ -21,7 +21,7 @@
 
 import { GROUND } from './materials.js';
 
-export const G = { SAND: 0, SOIL: 1, GRAVEL: 2, CLAY: 3, SNOW: 4, MUD: 5, ROCK: 6, RED: 7, GRASS: 8 };
+export const G = { SAND: 0, SOIL: 1, GRAVEL: 2, CLAY: 3, SNOW: 4, MUD: 5, ROCK: 6, RED: 7, GRASS: 8, GREYCLAY: 10 };
 export const WATER_LEVEL = 2.95;      // the lake, the river, the pond and the puddles (the yard is at 3.5)
 const L = WATER_LEVEL;
 
@@ -765,8 +765,9 @@ export class World {
         case B.BEACH: if (lakeOut < 13 + rag * 4) { g = G.SAND; u = G.SAND; wet = 0.04; } break;
         case B.SWAMP:
           wet = 0.8; shore = Math.round(0.7 * 254);
-          if (puddle < 0.05 && vnoise(x / 3, z / 3, s + 86) > 0.7) { g = G.GRASS; u = G.MUD; }
-          else { g = G.MUD; u = G.MUD; }
+          if (puddle < 0.05 && vnoise(x / 3, z / 3, s + 86) > 0.7) { g = G.GRASS; u = G.GREYCLAY; }
+          else if (puddle < 0.15 && vnoise(x / 4.5, z / 4.5, s + 94) > 0.68) { g = G.GREYCLAY; u = G.GREYCLAY; }
+          else { g = G.MUD; u = vnoise(x / 5, z / 5, s + 95) > 0.55 ? G.GREYCLAY : G.MUD; }
           break;
       }
     }

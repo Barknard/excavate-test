@@ -29,9 +29,9 @@ export class FarTerrain {
     const dyn = (a, c, norm) => new THREE.BufferAttribute(a, c, norm).setUsage(THREE.DynamicDrawUsage);
     this.pos = dyn(new Float32Array(NV * 3), 3); this.nrm = dyn(new Float32Array(NV * 3), 3);
     this.col = dyn(new Float32Array(NV * 3), 3); this.gmat = dyn(new Uint8Array(NV * 4), 4, true);
-    this.gmat2 = dyn(new Uint8Array(NV * 4), 4, true); this.gmat3 = dyn(new Uint8Array(NV * 4), 4, true);
+    this.gmat2 = dyn(new Uint8Array(NV * 4), 4, true); this.gmat3 = dyn(new Uint8Array(NV * 4), 4, true); this.gmat4 = dyn(new Uint8Array(NV * 4), 4, true);
     geo.setAttribute('position', this.pos); geo.setAttribute('normal', this.nrm); geo.setAttribute('color', this.col);
-    geo.setAttribute('gmat', this.gmat); geo.setAttribute('gmat2', this.gmat2); geo.setAttribute('gmat3', this.gmat3);
+    geo.setAttribute('gmat', this.gmat); geo.setAttribute('gmat2', this.gmat2); geo.setAttribute('gmat3', this.gmat3); geo.setAttribute('gmat4', this.gmat4);
     geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(NV * 2), 2));   // the marks map: one white pixel
     const maxIdx = NC * (CN * CN * 6 + 4 * CN * 12);
     this.idx = dyn(new Uint32Array(maxIdx), 1);
@@ -83,7 +83,7 @@ export class FarTerrain {
     this.water.name = 'far-water';
     this.water.renderOrder = 2; this.water.matrixAutoUpdate = false;
     for (let c = 0; c < NC; c++) this.buildChunk(c);
-    this.pos.needsUpdate = this.nrm.needsUpdate = this.col.needsUpdate = this.gmat.needsUpdate = this.gmat2.needsUpdate = this.gmat3.needsUpdate = true;
+    this.pos.needsUpdate = this.nrm.needsUpdate = this.col.needsUpdate = this.gmat.needsUpdate = this.gmat2.needsUpdate = this.gmat3.needsUpdate = this.gmat4.needsUpdate = true;
     this.wdep.needsUpdate = true; this.wpos.needsUpdate = true;
   }
 
@@ -100,7 +100,7 @@ export class FarTerrain {
   buildChunk(c) {
     const S = this.store, H = S.H, W = S.W, K = S.K, M = S.M, H0 = S.H0 || H, R = S.R;
     const cx = c % NCX, cz = (c / NCX) | 0, q0 = cx * CN, r0 = cz * CN, base = c * CV;
-    const pos = this.pos.array, nrm = this.nrm.array, col = this.col.array, ga = this.gmat.array, g2 = this.gmat2.array, g3 = this.gmat3.array;
+    const pos = this.pos.array, nrm = this.nrm.array, col = this.col.array, ga = this.gmat.array, g2 = this.gmat2.array, g3 = this.gmat3.array, g4 = this.gmat4.array;
     for (let b = 0; b < P; b++) for (let a = 0; a < P; a++) {
       const q = q0 + a, r = r0 + b, v = base + b * P + a, k = r * W + q;
       const y = H[k];
@@ -115,6 +115,7 @@ export class FarTerrain {
       ga[v * 4] = g === 1 ? 255 : 0; ga[v * 4 + 1] = g === 2 ? 255 : 0; ga[v * 4 + 2] = g === 3 ? 255 : 0; ga[v * 4 + 3] = S.P ? S.P[cell] : g === 2 ? 190 : 128;
       g2[v * 4] = g === 4 ? 255 : 0; g2[v * 4 + 1] = g === 5 ? 255 : 0; g2[v * 4 + 2] = g === 6 ? 255 : 0; g2[v * 4 + 3] = g === 7 ? 255 : 0;
       g3[v * 4] = g === 8 ? 255 : 0;
+      g4[v * 4] = g === 9 ? 255 : 0; g4[v * 4 + 1] = g === 10 ? 255 : 0;
       // row 45: how deep it is dug below the ground as laid, and the loose ground left over the rock (as the window)
       g3[v * 4 + 2] = digByte(H0[k] - y); g3[v * 4 + 3] = R ? digByte(y - R[k]) : 255;
     }
@@ -123,7 +124,7 @@ export class FarTerrain {
       const e = base + edge(side, t), s = base + CG + side * P + t;
       pos[s * 3] = pos[e * 3]; pos[s * 3 + 1] = pos[e * 3 + 1] - SKIRT; pos[s * 3 + 2] = pos[e * 3 + 2];
       for (let u = 0; u < 3; u++) { nrm[s * 3 + u] = nrm[e * 3 + u]; col[s * 3 + u] = col[e * 3 + u]; }
-      for (let u = 0; u < 4; u++) { ga[s * 4 + u] = ga[e * 4 + u]; g2[s * 4 + u] = g2[e * 4 + u]; g3[s * 4 + u] = g3[e * 4 + u]; }
+      for (let u = 0; u < 4; u++) { ga[s * 4 + u] = ga[e * 4 + u]; g2[s * 4 + u] = g2[e * 4 + u]; g3[s * 4 + u] = g3[e * 4 + u]; g4[s * 4 + u] = g4[e * 4 + u]; }
     }
     this.built[c] = S.version[c];
   }
@@ -197,7 +198,7 @@ export class FarTerrain {
       this.stats.rebuilds++;
     }
     if (hi >= 0) {
-      for (const [a, k] of [[this.pos, 3], [this.nrm, 3], [this.col, 3], [this.gmat, 4], [this.gmat2, 4], [this.gmat3, 4]]) {
+      for (const [a, k] of [[this.pos, 3], [this.nrm, 3], [this.col, 3], [this.gmat, 4], [this.gmat2, 4], [this.gmat3, 4], [this.gmat4, 4]]) {
         queueRange(a, lo * CV * k, (hi - lo + 1) * CV * k);
       }
       queueRange(this.wdep, lo * CG, (hi - lo + 1) * CG);

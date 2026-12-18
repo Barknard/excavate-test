@@ -637,7 +637,7 @@ export class Preserve {
     let lattice = 0;
     for (const k of ['H', 'R', 'K', 'U', 'M', 'P', 'S', 'Wm']) lattice += S[k].byteLength * 2;   // and its pristine copy
     let slots = 0;
-    for (const sl of this.terrain.slots) for (const k of ['pos', 'nrm', 'col', 'gmat', 'gmat2', 'gmat3', 'uv', 'wpos', 'wdep', 'wflow']) slots += sl[k].array.byteLength;
+    for (const sl of this.terrain.slots) for (const k of ['pos', 'nrm', 'col', 'gmat', 'gmat2', 'gmat3', 'gmat4', 'uv', 'wpos', 'wdep', 'wflow']) slots += sl[k].array.byteLength;
     const g = this.far.mesh.geometry;
     let far = 0;
     for (const k in g.attributes) far += g.attributes[k].array.byteLength;

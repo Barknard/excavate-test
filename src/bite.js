@@ -5,14 +5,15 @@
 // grains lay in the bucket (loadheap.js) comes out different every time.
 // The dice is the machine's own (the game's Math.random order stays as it was).
 
-// sim.js ground kinds: 0 sand, 1 soil, 2 gravel, 3 clay, others (cement, poured rock...) dig as gravel
-const KIND = [
+// sim.js ground kinds: 0 sand, 1 soil, 2 gravel, 3 clay, 10 grey clay; others (cement, poured rock...) dig as gravel
+const KIND = {
   // depth, drag, entry, curl, fill: the middle of each (the dice spreads them)
-  { depth: 1.12, drag: 1.1, entry: 0.0, curl: 0.0, fill: 0.93, wetFill: 0.07 },    // sand: runs off dry, heaps damp
-  { depth: 1.0, drag: 1.0, entry: 0.05, curl: 0.05, fill: 0.97, wetFill: 0.03 },  // soil
-  { depth: 0.7, drag: 0.85, entry: 0.12, curl: -0.08, fill: 0.86, wetFill: 0 },   // gravel: chunky, gaps between stones
-  { depth: 0.8, drag: 0.8, entry: 0.1, curl: 0.06, fill: 0.98, wetFill: -0.03 },  // clay: short sticky bites, heaped
-];
+  0: { depth: 1.12, drag: 1.1, entry: 0.0, curl: 0.0, fill: 0.93, wetFill: 0.07 },    // sand: runs off dry, heaps damp
+  1: { depth: 1.0, drag: 1.0, entry: 0.05, curl: 0.05, fill: 0.97, wetFill: 0.03 },  // soil
+  2: { depth: 0.7, drag: 0.85, entry: 0.12, curl: -0.08, fill: 0.86, wetFill: 0 },   // gravel: chunky, gaps between stones
+  3: { depth: 0.8, drag: 0.8, entry: 0.1, curl: 0.06, fill: 0.98, wetFill: -0.03 },  // clay: short sticky bites, heaped
+  10: { depth: 0.85, drag: 0.78, entry: 0.09, curl: 0.07, fill: 0.98, wetFill: -0.04 }, // grey clay: sticky gley clay bites
+};
 let SEED = 0x2545f491;
 export function biteDice() {
   let a = (SEED = (SEED * 1103515245 + 12345) >>> 0);

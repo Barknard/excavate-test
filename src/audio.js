@@ -1303,7 +1303,7 @@ const CHUFF_PER_S = 3;
 // row 85: how quiet the farthest sounds get (never silent) and how far left or right a sound can sit (1 = one ear)
 const SPATIAL_FLOOR = 0.15;
 const SPATIAL_PAN = 0.75;
-const TOUCH_ALIAS = { asphalt: 'gravel', road: 'gravel', dirt: 'soil', earth: 'soil', grass: 'soil', redrock: 'rock', stone: 'rock', boulder: 'rock', splash: 'water', wood: 'chips', branch: 'chips' };
+const TOUCH_ALIAS = { asphalt: 'gravel', road: 'gravel', dirt: 'soil', earth: 'soil', grass: 'soil', greyclay: 'clay', redrock: 'rock', stone: 'rock', boulder: 'rock', splash: 'water', wood: 'chips', branch: 'chips' };
 // things that sound like themselves whatever the ground's wetness
 const TOUCH_SOLID = { tree: 1, treefall: 1, log: 1, chips: 1, water: 1 };
 const TOUCH = {
