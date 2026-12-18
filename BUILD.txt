@@ -1,1 +1,1 @@
-test build 12: Build 12: Fast baked-texture Phong terrain (fixes silhouettes & FPS) + Sprint 2 spike-free piling & random Sandbox geology
+test build 13: Sprint 3 (Build 13): Natural Nature Preserve biome progression & ecotones

@@ -18,7 +18,7 @@
 //      .revive()  every plant back as the world made it   .kinds[name].mesh.geometry (fell.js draws a falling tree with it)
 import * as THREE from 'three';
 import { toon, OUTLINE_COLOR } from './toon.js';
-import { B, G, hash2 } from './biomes.js';
+import { B, G, hash2, smooth } from './biomes.js';
 import { CHUNK, NCX, NCZ, MAP_X0, MAP_Z0, MAP_X1, MAP_Z1, YARD, WATER } from './chunks.js';
 import { season } from './season.js';
 
@@ -308,53 +308,124 @@ export class Flora {
     for (const k of FLORA_KINDS) lists[k] = [];
     const SP = 1.6, w = new Float64Array(8);
     const geo = st.geo && st.geo.on ? st.geo : null;
+    const rate = {};
     for (let gz = MAP_Z0 + SP / 2; gz < MAP_Z1; gz += SP) for (let gx = MAP_X0 + SP / 2; gx < MAP_X1; gx += SP) {
-      const h1 = hash2(gx * 7.1, gz * 7.3, seed + 301), h2 = hash2(gx * 5.3, gz * 9.1, seed + 303), h3 = hash2(gx * 3.7, gz * 2.9, seed + 305);
+      const h1 = hash2(gx * 7.1, gz * 7.3, seed + 301), h2 = hash2(gx * 5.3, gz * 9.1, seed + 303);
       const x = gx + (h1 - 0.5) * SP * 0.9, z = gz + (h2 - 0.5) * SP * 0.9;
       if (x < MAP_X0 + 1.5 || x > MAP_X1 - 1.5 || z < MAP_Z0 + 1.5 || z > MAP_Z1 - 1.5) continue;
-      if (Math.max(Math.abs(x), Math.abs(z)) < YARD + 2.5) continue;          // the yard stays clear
+      const yd = Wd.yardDist(x, z);
+      if (yd < YARD + 2.5) continue;                                         // organic super-ellipse yard stays clear
       if (Wd.trackNear(x, z, 2.5) > 0.05) continue;                           // and the tracks
-      Wd.weights(x, z, w);
-      // which area this spot grows: picked by its mix
-      let r = h3, q = 0;
-      for (; q < 7; q++) { r -= w[q]; if (r <= 0) break; }
-      const g = st.kindAt(x, z), wet = st.waterAt(x, z);
-      const slope = st.slopeAt(x, z);
-      // the water's edge grows reeds wherever it is (and nothing else stands in the water)
-      let near = 0;
-      if (wet <= 0) for (const [dx, dz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (st.waterAt(x + dx, z + dz) > 0.02) near++;
+      const wet = st.waterAt(x, z);
       if (wet > 0.0) continue;
       if (geo && geo.rockAt(x, z)) continue;   // row 60: the bare rock round the spring and the river's boulders (geology.js)
-      let pick = null;
-      const roll = hash2(gx * 1.9, gz * 4.7, seed + 307);
-      if (near && q !== B.DESERT && q !== B.CANYON && q !== B.MOUNTAIN) { if (roll < 0.22) pick = 'reeds'; }
-      else {
-        let acc = 0;
-        for (const [kind, p] of GROW[q]) { acc += p; if (roll < acc) { pick = kind; break; } }
+      const slope = st.slopeAt(x, z);
+      if (slope > 0.9) continue;
+
+      const g = st.kindAt(x, z);
+      const soilWet = st.M[st.cellOf(x, z)] / 255;
+      Wd.weights(x, z, w);
+      const cl = Wd.climate(x, z);
+
+      let near = 0;
+      for (const [dx, dz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (st.waterAt(x + dx, z + dz) > 0.02) near++;
+
+      for (const k of FLORA_KINDS) rate[k] = 0;
+      for (let q = 0; q < 8; q++) {
+        const wq = w[q];
+        if (wq <= 1e-4) continue;
+        for (const [kind, p] of GROW[q]) rate[kind] += wq * p;
       }
-      if (!pick) continue;
-      // what the ground allows: nothing tall on bare rock or steep ground, no snowy pine below the snow, no palm away
-      // from the lake's sand
-      if (g === G.ROCK || g === G.RED) { if (!ROCKY.has(pick)) continue; }
-      if (slope > (ROCKY.has(pick) ? 0.9 : 0.45)) continue;
-      if (pick === 'snowpine' && g !== G.SNOW && g !== G.GRAVEL) pick = g === G.GRASS ? 'pine' : null;
-      // the snowfield stays mostly open (a few snowy pines dotted over it), so it reads as one white area
-      if (pick === 'snowpine' && g === G.SNOW && hash2(gx * 3.1, gz * 1.3, seed + 313) < 0.6) continue;
-      if (pick === 'palm' && g !== G.SAND) continue;
-      if (pick === 'reeds' && g === G.SNOW) continue;
-      // row 55: the season's changes (summer leaves all as it was)
+
+      // Continuous climate & moisture modulation across 15-30 m ecotones
+      const alpineTree = 1 - smooth((cl.E - 3.6) / 3.2);
+      const moistTree = smooth((cl.M - 0.24) / 0.24);
+      const moistLush = smooth((cl.M - 0.20) / 0.24);
+
+      rate.pine = rate.pine * moistTree * smooth((0.68 - cl.T) / 0.24) * (0.35 + 0.65 * alpineTree)
+        + 0.035 * w[B.MEADOW] * smooth((0.46 - cl.T) / 0.18) * smooth((cl.M - 0.52) / 0.18);
+      rate.snowpine = rate.snowpine * (0.25 + 0.75 * smooth((0.42 - cl.T) / 0.22)) * (1 - smooth((cl.E - 7.5) / 4.5));
+      rate.leafy *= smooth((cl.T - 0.22) / 0.20) * smooth((cl.M - 0.28) / 0.22) * alpineTree;
+      rate.bigtree *= smooth((cl.T - 0.60) / 0.16) * smooth((cl.M - 0.50) / 0.20) * alpineTree;
+      rate.palm *= smooth((cl.T - 0.48) / 0.18);
+      if (g !== G.SAND) rate.palm *= (g === G.SOIL && w[B.BEACH] > 0.15) ? 0.35 * smooth((w[B.BEACH] - 0.15) / 0.35) : 0;
+
+      rate.cactus = rate.cactus * smooth((0.44 - cl.M) / 0.18) * smooth((cl.T - 0.46) / 0.20)
+        + 0.006 * smooth((0.30 - cl.M) / 0.16) * smooth((cl.T - 0.62) / 0.18) * w[B.MEADOW];
+      if (g === G.MUD || g === G.SNOW || g === G.GREYCLAY || g === G.ROCK || g === G.RED) rate.cactus = 0;
+
+      rate.bush = rate.bush * (0.35 + 0.65 * moistLush) * smooth((cl.T - 0.15) / 0.18) * (0.4 + 0.6 * alpineTree)
+        + 0.018 * smooth((0.42 - cl.T) / 0.18) * smooth((cl.T - 0.18) / 0.14) * w[B.MOUNTAIN]
+        + 0.012 * w[B.CANYON] * smooth((cl.M - 0.24) / 0.16);
+      rate.flowers *= moistLush * smooth((cl.T - 0.24) / 0.18) * (0.35 + 0.65 * alpineTree);
+
+      const reedClim = smooth((cl.M - 0.26) / 0.25) * smooth((cl.T - 0.18) / 0.18);
+      rate.reeds *= smooth((soilWet - 0.28) / 0.35) * reedClim;
+      if (near > 0) rate.reeds = Math.max(rate.reeds, 0.22 * reedClim * (0.55 + 0.45 * Math.min(1, near / 2)));
+      else if (soilWet > 0.55 && cl.M > 0.62) rate.reeds += 0.06 * smooth((soilWet - 0.55) / 0.30) * reedClim;
+
+      rate.boulder += 0.035 * smooth((slope - 0.24) / 0.32) * (w[B.MOUNTAIN] + w[B.CANYON] + w[B.FOREST] * 0.4 + w[B.MEADOW] * 0.2);
+      if (g === G.GRAVEL) rate.pebbles += 0.018;
+
+      // Season shifts (continuous pine <-> snowpine via snowProb, tropical evergreen shift, frost fade)
       if (SEASON === 'winter') {
-        if (g === G.SNOW && (pick === 'flowers' || pick === 'reeds')) continue;            // nothing blooms in the snow
-        if (pick === 'pine' && g === G.SNOW) pick = 'snowpine';                             // snow on the pines
-        if (pick === 'leafy' && q === B.JUNGLE) pick = 'bigtree';                           // the jungle has no winter
-      } else if (SEASON === 'autumn' && pick === 'flowers' && hash2(gx * 1.7, gz * 2.3, seed + 315) < 0.65) continue;
+        const sp = Wd.snowProb(x, z, slope);
+        const snowShift = Math.max(g === G.SNOW ? 0.92 : 0, sp);
+        const pShift = rate.pine * snowShift;
+        rate.pine -= pShift; rate.snowpine += pShift;
+        rate.flowers *= g === G.SNOW ? 0 : 1 - smooth((sp - 0.15) / 0.45);
+        rate.reeds *= g === G.SNOW ? 0 : 1 - smooth((sp - 0.35) / 0.40);
+        const tropKeep = smooth((w[B.JUNGLE] - 0.20) / 0.35) * smooth((cl.T - 0.62) / 0.14);
+        const lShift = rate.leafy * tropKeep;
+        rate.leafy -= lShift; rate.bigtree += lShift;
+      } else {
+        const alpShift = Math.max(g === G.SNOW ? 0.85 : 0, smooth((0.18 - cl.T) / 0.12));
+        const pShift = rate.pine * alpShift;
+        rate.pine -= pShift; rate.snowpine += pShift;
+        if (SEASON === 'autumn') rate.flowers *= 0.35;
+      }
+
+      // Keep the high alpine snowfield open & readable
+      rate.snowpine *= 1 - 0.58 * Math.max(g === G.SNOW ? 0.85 : 0, smooth((cl.E - 2.8) / 2.5));
+
+      // Yard apron & track verge density tapering, plus rock/steep-slope exclusions
+      const yardTaper = smooth((yd - (YARD + 2.5)) / 5.5);
+      const trackTaper = 1 - Wd.trackNear(x, z, 5.0) * 0.55;
+      const edgeFade = yardTaper * trackTaper;
+      const tallYardFade = smooth((yd - (YARD + 3.2)) / 5.5);
+      const rockyOnly = g === G.ROCK || g === G.RED || slope > 0.45;
+      for (const k of FLORA_KINDS) {
+        if (rockyOnly && !ROCKY.has(k)) { rate[k] = 0; continue; }
+        rate[k] *= TALL.has(k) ? edgeFade * tallYardFade : edgeFade;
+      }
+
+      let pick = null, acc = 0;
+      const roll = hash2(gx * 1.9, gz * 4.7, seed + 307);
+      for (const k of FLORA_KINDS) { acc += rate[k]; if (roll < acc) { pick = k; break; } }
       if (!pick) continue;
+
       const h4 = hash2(gx * 2.3, gz * 6.1, seed + 309);
       let s = TALL.has(pick) ? 0.78 + h4 * 0.5 : 0.75 + h4 * 0.6;
       if (pick === 'boulder') s = 0.6 + h4 * h4 * 1.6;
+      if (TALL.has(pick)) {
+        const alpScale = 0.56 + 0.44 * smooth((cl.T - 0.08) / 0.22);
+        const aridScale = 0.64 + 0.36 * smooth((cl.M - 0.24) / 0.22);
+        const ydScale = 0.72 + 0.28 * yardTaper;
+        const slScale = 0.76 + 0.24 * (1 - smooth((slope - 0.20) / 0.25));
+        s *= alpScale * aridScale * ydScale * slScale;
+      } else if (pick === 'bush') {
+        s *= (0.72 + 0.28 * smooth((cl.M - 0.22) / 0.22)) * (0.75 + 0.25 * smooth((cl.T - 0.14) / 0.18));
+      }
+
       const c = [1, 1, 1];
-      const tint = ROCKY.has(pick) ? ROCK_TINT[q] : null;
-      if (tint) { c[0] = tint[0]; c[1] = tint[1]; c[2] = tint[2]; }
+      if (ROCKY.has(pick)) {
+        const wM = w[B.MOUNTAIN], wC = w[B.CANYON], wD = w[B.DESERT];
+        const wO = Math.max(0, 1 - wM - wC - wD);
+        const rM = ROCK_TINT[B.MOUNTAIN], rC = ROCK_TINT[B.CANYON], rD = ROCK_TINT[B.DESERT];
+        c[0] = wM * rM[0] + wC * rC[0] + wD * rD[0] + wO;
+        c[1] = wM * rM[1] + wC * rC[1] + wD * rD[1] + wO;
+        c[2] = wM * rM[2] + wC * rC[2] + wD * rD[2] + wO;
+      }
       const v = 0.92 + hash2(gx, gz, seed + 311) * 0.14;   // a little difference between neighbours
       // row 55 autumn: each leafy tree turns its own way, some redder, some more golden
       if (SEASON === 'autumn' && pick === 'leafy') { const t = hash2(gx * 4.1, gz * 1.9, seed + 317); if (t < 0.33) { c[1] = 0.78; c[2] = 0.8; } else if (t > 0.66) { c[0] = 1.02; c[1] = 1.12; c[2] = 0.9; } }

@@ -10,7 +10,7 @@
 // The yard sits round the world's middle (0, 0), which is a chunk corner, so a 64 x 64 sim window centred on the
 // yard lines up with whole chunks. North is -z, east is +x.
 
-import { World, WATER_LEVEL, G, B, hash2 } from './biomes.js';
+import { World, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
 import { RainDamp } from './damp.js';
 import { Geology } from './geology.js';
 import { season } from './season.js';
@@ -23,18 +23,16 @@ export const MAP_X0 = -96, MAP_Z0 = -80, NCX = 12, NCZ = 11;
 export const MAP_X1 = MAP_X0 + NCX * CHUNK, MAP_Z1 = MAP_Z0 + NCZ * CHUNK;
 export const LX = NCX * CN, LZ = NCZ * CN;   // coarse cells across the map (384 x 352)
 export const BASE = 3.5;              // the ground level of the yard (the sandbox's fresh sand depth)
-export const YARD = 20;               // the gravel yard: a square this far each way from (0, 0)
+export const YARD = 20;               // the gravel yard: super-ellipse half-width from (0, 0)
 export const PACK_MID = 128;
 const SUB = FINE / CN;                // fine cells a coarse cell side (4)
 
 // ---------------- the world (biomes.js makes it from the seed) ----------------
 export const WATER = WATER_LEVEL;     // the lake and the puddles sit at this level (the river runs down to it: WS)
 const GRASS_T = 0.06;                 // how thick the grass lies on the soil
-// Row 55 winter (season.js): snow lies this thick over the land, outside the desert, the beach and the jungle, the
-// yard and the tracks (the work spots stay as they are), the water, and bare rock (too steep to hold it); dry enough
-// to stay snow (SNOW_M), so it plows and piles as snow, not slush
-const SNOW_T = 0.22, SNOW_M = 0.12, TRACK_CLEAR = 3.4, YARD_CLEAR = YARD + 3;
-const NO_SNOW = new Set([B.DESERT, B.BEACH, B.JUNGLE]);
+// Row 55 winter (season.js): snow lies this thick over cold land, feathered via continuous snowProb() across warm
+// hillsides and around the rounded super-ellipse yard apron and dirt tracks; dry enough to plow and pile as snow (SNOW_M)
+const SNOW_T = 0.22, SNOW_M = 0.12;
 const GROUND_LAYER = 0.004;           // as in sim.js: thinner than this, a top layer is not there at all
 const STEEP = 0.6;                    // steeper than this (about 31 degrees) fresh ground is held by its rock
 
@@ -133,11 +131,12 @@ export class ChunkStore {
     for (let r = 0; r < LZ; r++) for (let q = 0; q < LX; q++) {
       const k = r * W + q, a = H[k], b = H[k + 1], c = H[k + W], d = H[k + W + 1];
       const gx = ((b - a) + (d - c)) / (2 * CS), gz = ((c - a) + (d - b)) / (2 * CS);
-      Wd.sample(MAP_X0 + (q + 0.5) * CS, MAP_Z0 + (r + 0.5) * CS, o, Math.hypot(gx, gz));
-      const cell = r * LX + q;
-      this.K[cell] = o.g; this.U[cell] = o.u; this.K0[cell] = o.g; this.U0[cell] = o.u; this.M[cell] = Math.round(o.wet * 255);
-      this.P[cell] = o.pack; this.S[cell] = o.shore;
+      const slope = Math.hypot(gx, gz);
       const xc = MAP_X0 + (q + 0.5) * CS, zc = MAP_Z0 + (r + 0.5) * CS;
+      Wd.sample(xc, zc, o, slope);
+      const cell = r * LX + q;
+      this.K[cell] = o.g; this.U[cell] = o.u; this.K0[cell] = o.g; this.U0[cell] = o.u; this.M[cell] = Math.min(255, Math.round(o.wet * 255));
+      this.P[cell] = o.pack; this.S[cell] = o.shore;
       if (geo.near(xc, zc)) {
         geo.apply(xc, zc, o.h, ga);
         if (ga.g >= 0) { this.K[cell] = ga.g; this.U[cell] = ga.g; }
@@ -145,19 +144,23 @@ export class ChunkStore {
       }
       const WS = this.WS;
       this.Wm[cell] = (a + b + c + d) * 0.25 < (WS[k] + WS[k + 1] + WS[k + W] + WS[k + W + 1]) * 0.25 - 0.004 ? 1 : 0;
-      if (season.now === 'winter') this.snowOn(cell, xc, zc, o);
+      if (season.now === 'winter') this.snowOn(cell, xc, zc, o, slope);
     }
   }
 
   // row 55 winter: a snow skin on coarse cell `cell` (at xc, zc; o: the world's sample there), over what was on top
-  snowOn(cell, xc, zc, o) {
+  snowOn(cell, xc, zc, o, slope = this.slopeAt(xc, zc)) {
     const g = this.K[cell], u = this.U[cell];
-    if (o.water || this.Wm[cell] || this.M[cell] > 200 || NO_SNOW.has(o.b)) return;
-    if (Math.max(Math.abs(xc), Math.abs(zc)) < YARD_CLEAR || o.track < TRACK_CLEAR) return;
+    if (o.water || this.Wm[cell] || this.M[cell] > 200) return;
     if (g === G.ROCK || g === G.RED || u === G.ROCK || u === G.RED || g === G.SNOW) return;
+    const p = this.world.snowProb(xc, zc, slope, o.track);
+    if (p <= 0) return;
+    const drift = (vnoise(xc / 2.6, zc / 2.6, this.seed + 541) - 0.5) * 0.42 + (vnoise(xc / 1.0, zc / 1.0, this.seed + 547) - 0.5) * 0.14;
+    if (p < 0.5 + drift) return;
     const under = g === G.GRASS ? u : g;
     this.K[cell] = this.K0[cell] = G.SNOW; this.U[cell] = this.U0[cell] = under;
-    this.M[cell] = Math.min(this.M[cell], Math.round(SNOW_M * 255)); this.S[cell] = Math.min(this.S[cell], Math.round(SNOW_M * 254));
+    this.M[cell] = Math.min(255, Math.min(this.M[cell], Math.round(SNOW_M * 255)));
+    this.S[cell] = Math.min(254, Math.min(this.S[cell], Math.round(SNOW_M * 254)));
   }
 
   static chunkOf(x, z) { return [Math.floor((x - MAP_X0) / CHUNK), Math.floor((z - MAP_Z0) / CHUNK)]; }

@@ -39,7 +39,7 @@ export function vnoise(x, z, s) {
   const a = hash2(i, j, s), b = hash2(i + 1, j, s), c = hash2(i, j + 1, s), d = hash2(i + 1, j + 1, s);
   return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;   // 0..1
 }
-function fbm(x, z, s) { return vnoise(x, z, s) * 0.6 + vnoise(x * 2.03, z * 2.03, s + 17) * 0.28 + vnoise(x * 4.1, z * 4.1, s + 29) * 0.12; }
+export function fbm(x, z, s) { return vnoise(x, z, s) * 0.6 + vnoise(x * 2.03, z * 2.03, s + 17) * 0.28 + vnoise(x * 4.1, z * 4.1, s + 29) * 0.12; }
 export const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // each part of the world draws its own numbers from the map's seed and its own name (the mountain, the lake, the
 // spring...), so one seed always makes the same world and a new seed moves every part of it
@@ -63,22 +63,24 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 
 // ---------------- the areas ----------------
-// x, z: the middle, r: how far it reaches (it is all this area well inside, blending into its neighbours at the rim).
-// These are each area's usual spot: every seed moves each a little and makes it a little bigger or smaller (World).
+// Climate-coherent arrangement along Temperature T(x,z), Moisture M(x,z), and Relief E(x,z) gradients:
+//   - Altitudinal chain (center -> W/NW -> N-NW): Meadow -> Forest -> Alpine Scree -> Mountain Rock -> Alpine Snow
+//   - Aridity / Rain-Shadow chain (center -> E/NE): Meadow -> Dry Scrub -> Red Clay Badlands -> Red-Rock Canyon -> Desert Dunes
+//   - Hydrological chain (center -> S/SE & SW): Meadow -> Damp Grey-Clay Lowland -> Marsh/Swamp -> Beach -> Lake (and humid Forest -> Jungle in SW)
 export const BIOMES = [
-  { name: 'meadow' },                                   // whatever is left, round the yard
-  { name: 'forest', x: -62, z: 2, r: 44 },               // big enough to spill east of the river towards the yard
-  { name: 'jungle', x: -62, z: 66, r: 32 },
-  { name: 'mountain', x: -6, z: -63, r: 44 },
-  { name: 'canyon', x: 62, z: -54, r: 34 },
-  { name: 'desert', x: 76, z: 12, r: 30 },
-  { name: 'beach', x: 48, z: 66, r: 30 },
-  { name: 'swamp', x: 2, z: 76, r: 22 },
+  { name: 'meadow' },                                   // temperate Piedmont heart round the yard
+  { name: 'forest', x: -58, z: -14, r: 42 },             // cool-temperate moist woodland (W-NW foothills)
+  { name: 'jungle', x: -62, z: 54, r: 34 },              // warm humid tropical forest (SW, far from snow)
+  { name: 'mountain', x: -22, z: -57, r: 42 },           // cold elevated alpine range (N-NW)
+  { name: 'canyon', x: 62, z: -38, r: 34 },              // warm-dry rain-shadow mesas (NE)
+  { name: 'desert', x: 74, z: 14, r: 32 },               // hot parched dunes in eastern rain shadow (E)
+  { name: 'beach', x: 44, z: 68, r: 28 },                // warm sandy lake shore (SE)
+  { name: 'swamp', x: -12, z: 68, r: 25 },               // warm-temperate inundated wetland (S, far from desert)
 ];
 export const B = { MEADOW: 0, FOREST: 1, JUNGLE: 2, MOUNTAIN: 3, CANYON: 4, DESERT: 5, BEACH: 6, SWAMP: 7 };
 const NB = BIOMES.length;
 
-const LAKE = { x: 50, z: 68, rx: 22, rz: 15, depth: 1.3 };
+const LAKE = { x: 46, z: 68, rx: 22, rz: 15, depth: 1.3 };
 const VALLEY = 2.6;   // the water's valleys reach up this far above the water, no higher (the mountain stays whole)
 // The river (makeRiver): its spring at the mountain's foot pours SPRING_Q (in the sim's own measure: cells x depth a
 // paced second; the sim pours this into the window, see sim.js stepSprings) into a little pool, and the water finds its
@@ -100,11 +102,11 @@ const ERODE_K = 6, ERODE_T = 160, ERODE_DEP = 0.5;   // the erosion pass: rate, 
 // meadow, so machines can drive up onto it, and out of it stand three steep peaks with ridges running down them, the
 // middle one the tallest. The snowfield is all snow above SNOW_UP (a clean line that only wobbles a little), with a
 // gravel scree band just below it; the peaks are bare rock where steep, with snow caps above CAP_UP.
-const MT = { x: -6, z: -62, sx: 1.5, rim: 38, mid: 16, apron: 4.4, top: 2.6 };
+const MT = { x: -22, z: -56, sx: 1.3, rim: 34, mid: 14, apron: 4.4, top: 2.6 };
 const PEAKS = [
-  { x: -6, z: -70, sx: 1.15, r: 12.5, h: 30, k: 0.3 },   // the big one in the middle
-  { x: -29, z: -66, sx: 1.1, r: 8.5, h: 18, k: 4.1 },    // west
-  { x: 16, z: -69, sx: 1.1, r: 9.5, h: 21, k: 7.7 },     // east
+  { x: -22, z: -63, sx: 1.15, r: 12.0, h: 30, k: 0.3 },   // the big one in the middle
+  { x: -44, z: -60, sx: 1.1, r: 8.5, h: 18, k: 4.1 },     // west
+  { x: -1, z: -62, sx: 1.1, r: 9.0, h: 21, k: 7.7 },      // east
 ];
 const SNOW_UP = 3.4;   // the snow line, above the yard
 const SCREE = 1.2;     // the gravel scree band just under the snow line
@@ -112,13 +114,13 @@ const CAP_UP = 18;     // above this even the steep rock wears snow (the peaks' 
 
 // the dirt tracks, from inside the yard out to each area (the last point is a flat turning pad)
 const TRACK_KEYS = [
-  { to: 'mountain', pts: [[0, -16], [0, -26], [-2, -34], [-3, -38]] },
-  { to: 'canyon', pts: [[15, -15], [28, -28], [42, -40], [54, -50], [62, -58]] },
-  { to: 'desert', pts: [[16, 2], [34, 4], [50, 8], [64, 10]] },
-  { to: 'beach', pts: [[15, 15], [26, 28], [34, 40], [38, 48]] },
-  { to: 'swamp', pts: [[2, 16], [2, 32], [1, 48], [2, 66]] },
-  { to: 'jungle', pts: [[-15, 15], [-28, 30], [-42, 46], [-52, 56]] },
-  { to: 'forest', pts: [[-16, 0], [-34, 1], [-50, 3], [-62, 4]] },
+  { to: 'mountain', pts: [[0, -16], [-4, -26], [-12, -34], [-18, -38]] },
+  { to: 'canyon', pts: [[15, -13], [28, -22], [42, -30], [54, -36], [62, -42]] },
+  { to: 'desert', pts: [[16, 2], [34, 5], [50, 9], [64, 12]] },
+  { to: 'beach', pts: [[15, 15], [24, 28], [32, 42], [36, 50]] },
+  { to: 'swamp', pts: [[-2, 16], [-5, 32], [-8, 48], [-10, 60]] },
+  { to: 'jungle', pts: [[-15, 15], [-28, 26], [-42, 38], [-54, 48]] },
+  { to: 'forest', pts: [[-16, -2], [-32, -6], [-46, -10], [-58, -12]] },
 ];
 // the yard's stockpiles (row 62, Eddie: "lets have the starting spot contain a few piles of material. that way, we can
 // collect stuff there and then go build road"): real heaps of loose ground, in a row along the yard's west side and
@@ -247,6 +249,8 @@ export class World {
     this._pile = { h: 0, p: null };
     this._w = new Float64Array(NB);
     this._rv = { d: 1e9, ws: L, hw: 2, dep: 0.2 };
+    this._cl = { E: 0, T: 0.5, M: 0.5 };
+    this._clX = NaN; this._clZ = NaN;
     this.layout();
     // the tracks: first as lines only (the river finds its way round them, and the canyon's mesas keep clear of them
     // while it does), then each with a height profile along it: the land's own height (without the mesas), smoothed
@@ -260,6 +264,7 @@ export class World {
     this.tracks = lines;
     this.river = this.makeRiver();
     this.tracks = undefined;
+    this._clX = NaN; this._clZ = NaN;   // invalidate climate cache once river riparian field exists
     for (const L_ of lines) {
       const P = L_.pts, n = P.length, raw = new Float64Array(n);
       for (let k = 0; k < n; k++) raw[k] = this.land(P[k][0], P[k][1]);
@@ -270,7 +275,7 @@ export class World {
         prof[k] = s / c;
       }
       // the first few points are in the yard: level with it
-      for (let k = 0; k < n; k++) if (Math.max(Math.abs(P[k][0]), Math.abs(P[k][1])) < yard) prof[k] = base;
+      for (let k = 0; k < n; k++) if (this.yardDist(P[k][0], P[k][1]) < yard) prof[k] = base;
       // no ford is dug deeper than the river's shallow crossing: the track dips no lower than the water near the river
       for (let k = 0; k < n; k++) {
         const rv = this.riverAt(P[k][0], P[k][1]);
@@ -279,7 +284,7 @@ export class World {
       for (let pass = 0; pass < 2; pass++) {
         for (let k = 1; k < n; k++) prof[k] = clamp(prof[k], prof[k - 1] - MAX_GRADE, prof[k - 1] + MAX_GRADE);
         for (let k = n - 2; k >= 0; k--) prof[k] = clamp(prof[k], prof[k + 1] - MAX_GRADE, prof[k + 1] + MAX_GRADE);
-        for (let k = 0; k < n; k++) if (Math.max(Math.abs(P[k][0]), Math.abs(P[k][1])) < yard) prof[k] = base;
+        for (let k = 0; k < n; k++) if (this.yardDist(P[k][0], P[k][1]) < yard) prof[k] = base;
       }
       L_.prof = prof;
     }
@@ -320,6 +325,131 @@ export class World {
     });
   }
 
+  // Organic super-ellipse distance from the yard center (p = 4.5 squircle: keeps parked fleet at ±14 and stockpiles
+  // dead level inside, while domain-warped fBM feathers the outer apron organically into tracks & meadow).
+  yardDist(x, z) {
+    const ax = Math.abs(x), az = Math.abs(z);
+    const p = 4.5;
+    const r = Math.pow(Math.pow(ax, p) + Math.pow(az, p), 1 / p);
+    const outer = smooth((r - (this.yard - 2.5)) / 4.5);
+    if (outer <= 0) return r;
+    const n = (fbm(x / 9, z / 9, this.seed + 503) - 0.5) * 2.8 + (vnoise(x / 3.2, z / 3.2, this.seed + 509) - 0.5) * 1.1;
+    return r + n * outer;
+  }
+
+  // Smooth yard flattening weight: 1 inside the core yard, 0 outside the organic apron.
+  yardMask(x, z) {
+    return 1 - smooth((this.yardDist(x, z) - this.yard) / 6);
+  }
+
+  // Analytical mountain relief estimate above base (without mutating this._peak), used by climate(x, z).
+  mountainRelief(x, z) {
+    const MT_ = this.mt;
+    const d = Math.hypot((x - MT_.x) / MT_.sx, z - MT_.z);
+    if (d >= MT_.rim + 10) return 0;
+    const a = smooth((MT_.rim - d) / (MT_.rim - MT_.mid));
+    let h = MT_.apron * a + MT_.top * smooth((MT_.mid - d) / 10);
+    let pk = 0;
+    for (const P of this.peaks) {
+      const dx = (x - P.x) / P.sx, dz = z - P.z, r = Math.hypot(dx, dz) + 1e-6;
+      const t = 1 - r / (P.r * 1.05);
+      if (t > 0) {
+        const v = P.h * Math.pow(t, 1.2);
+        if (v > pk) pk = v;
+      }
+    }
+    return h + pk;
+  }
+
+  // Continuous Whittaker environmental fields at (x, z):
+  //   E: macro relief relative to yard base (metres)
+  //   T: temperature 0..1 (0 = freezing alpine .. 1 = hot arid/tropical)
+  //   M: moisture 0..1 (0 = parched desert .. 1 = inundated wetland/lake)
+  climate(x, z, out = this._cl) {
+    if (x === this._clX && z === this._clZ) {
+      if (out !== this._cl) { out.E = this._cl.E; out.T = this._cl.T; out.M = this._cl.M; }
+      return out;
+    }
+    const s = this.seed, m = this.map;
+    const wx = x + (vnoise(x / 31, z / 31, s + 97) - 0.5) * 14;
+    const wz = z + (vnoise(x / 31, z / 31, s + 99) - 0.5) * 14;
+    const zn = clamp((wz - m.z0) / (m.z1 - m.z0), 0, 1);
+
+    // 1. Macro relief E(x, z)
+    const mtE = this.mountainRelief(x, z);
+    const ld = this.lakeAt(x, z);
+    const swB = this.biomes[B.SWAMP];
+    const swEnv = smooth((z - (swB.z - 36)) / 32) * (1 - smooth((Math.hypot(x - swB.x, z - swB.z) - 8) / 30));
+    const cnyB = this.biomes[B.CANYON];
+    const cnyEnv = 1 - smooth((Math.hypot(x - cnyB.x, z - cnyB.z) / cnyB.r - 0.45) / 0.6);
+    const lakeDip = ld < 1.15 ? -this.lake.depth * (1 - smooth(ld / 1.15)) : 0;
+    const baseRelief = (fbm(x / 26, z / 26, s + 3) - 0.5) * 0.7;
+    const E = mtE + baseRelief + cnyEnv * 0.35 + lakeDip + swEnv * (L - this.base + 0.15);
+
+    // 2. Temperature T(x, z): North-to-South gradient + eastern arid warmth + SW tropical warmth + lapse cooling
+    const tMacro = lerp(0.24, 0.78, smooth(zn * 1.05))
+      + 0.28 * smooth((wx + 4) / 68)
+      + 0.11 * smooth((wz - 18) / 45) * smooth((-12 - wx) / 52)
+      - 0.08 * swEnv
+      - 0.06 * (1 - smooth((ld - 0.7) / 0.8));
+    const tWarp = (fbm(wx / 32, wz / 32, s + 101) - 0.5) * 0.10;
+    const lapse = 0.048 * Math.max(0, mtE - 0.35);
+    const T = clamp(tMacro + tWarp - lapse, 0, 1);
+
+    // 3. Moisture M(x, z): West-to-East precipitation gradient - mountain rain shadow + jungle humidity + riparian
+    const mMacro = lerp(0.68, 0.24, smooth((wx + 32) / 110))
+      + 0.16 * smooth((wz - 10) / 45) * smooth((-10 - wx) / 50);
+    const rsX = smooth((wx - (this.mt.x + 24)) / 44);
+    const rsZ = 1 - smooth((wz - 22) / 36);
+    const rainShadow = -0.14 * rsX * rsZ;
+    const mWarp = (fbm(wx / 28, wz / 28, s + 107) - 0.5) * 0.11;
+    let mRip = 0.58 * (1 - smooth((ld - 0.85) / 0.85)) + 0.42 * swEnv;
+    if (this.river) {
+      const dr = this.riverAt(x, z).d;
+      mRip = Math.max(mRip, 0.42 * (1 - smooth((dr - 1.5) / 10)));
+    }
+    const M = clamp(mMacro + rainShadow + mWarp + mRip, 0, 1);
+
+    this._cl.E = E; this._cl.T = T; this._cl.M = M;
+    this._clX = x; this._clZ = z;
+    if (out !== this._cl) { out.E = E; out.T = T; out.M = M; }
+    return out;
+  }
+
+  // Distance from (x, z) to the nearest track centerline or turning pad.
+  trackDist(x, z) {
+    if (!this.tracks) return 1e9;
+    let trD = 1e9;
+    for (const T of this.tracks) {
+      nearest(T, x, z, this._n);
+      let d = this._n[0];
+      const dp = Math.hypot(x - T.end[0], z - T.end[1]);
+      if (dp < PAD_R + TRACK_FADE && dp - PAD_R + TRACK_HW < d) d = Math.max(0, dp - PAD_R + TRACK_HW);
+      if (d < trD) trD = d;
+    }
+    return trD;
+  }
+
+  // Continuous winter snow probability 0..1 from temperature T(x, z), snow-drift noise, slope fade, organic
+  // super-ellipse yard apron, and feathered track clearing (replaces boolean NO_SNOW & square yard wall).
+  snowProb(x, z, slope = 0, trackDist = undefined) {
+    const s = this.seed;
+    const cl = this.climate(x, z);
+    const drift = (fbm(x / 10, z / 10, s + 521) - 0.5) * 0.09 + (vnoise(x / 3.2, z / 3.2, s + 523) - 0.5) * 0.04;
+    const tTerm = smooth(((1 - cl.T) + drift - 0.375) / 0.18);
+    if (tTerm <= 0) return 0;
+    const slopeFade = smooth((slope - 0.44) / 0.22);
+    if (slopeFade >= 1) return 0;
+    const yd = this.yardDist(x, z);
+    const yardWob = (vnoise(x / 3.5, z / 3.5, s + 529) - 0.5) * 2.2;
+    const yardClear = smooth((yd - (this.yard + 0.6 + yardWob)) / 3.6);
+    if (yardClear <= 0) return 0;
+    const trD = trackDist !== undefined ? trackDist : this.trackDist(x, z);
+    const trWob = (vnoise(x / 3.5, z / 3.5, s + 533) - 0.5) * 1.4;
+    const trackClear = smooth((trD - (TRACK_HW + 0.5 + trWob)) / 2.0);
+    return clamp(tTerm * (1 - slopeFade) * yardClear * trackClear, 0, 1);
+  }
+
   // The river: no set course. Its spring rises somewhere on the mountain's apron (a new spot and height every seed)
   // and its water finds its own way down and carves its own channel, in a quick pass at the start:
   //   1. the land on a coarse grid (ROUTE units), with soft and hard patches (the water wanders round the hard ones),
@@ -344,7 +474,7 @@ export class World {
       let v = this.land(x, z) + (fbm(x / 9, z / 9, rs) - 0.5) * 0.6;
       // the yard stays dry: walled off, with the ground round it leaning gently away (so the water keeps its distance
       // without running along the wall)
-      const yd = Math.max(Math.abs(x), Math.abs(z)) - yard;
+      const yd = this.yardDist(x, z) - yard;
       if (yd < 10) v += 60; else if (yd < 30) v += (30 - yd) * 0.03;
       if (this.trackNear(x, z, 1) > 0.5) v += 0.35;
       e[k] = v;
@@ -375,14 +505,14 @@ export class World {
     // 3. the spring: a random way round the mountain's southern side, at a random height on its apron, clear of the
     // tracks, the yard and the map's edge
     const rsp = rng(s, 'spring'), mt = this.mt;
-    let sx = mt.x - 22, sz = mt.z + 24, up = SPRING.up[0];
+    let sx = mt.x - 18, sz = mt.z + 22, up = SPRING.up[0];
     for (let tries = 0; tries < 40; tries++) {
       const ang = (0.12 + rsp() * 0.76) * Math.PI, u = SPRING.up[0] + rsp() * (SPRING.up[1] - SPRING.up[0]);
       let ok = false;
       for (let d = mt.mid; d < mt.rim + 8; d += 0.5) {
         const x = mt.x + Math.cos(ang) * d * mt.sx, z = mt.z + Math.sin(ang) * d;
         if (this.land(x, z) - base > u) continue;
-        ok = this.trackNear(x, z, 9) < 0.02 && Math.max(Math.abs(x), Math.abs(z)) > yard + 10 && x > m.x0 + 14 && x < m.x1 - 14 && z > m.z0 + 14;
+        ok = this.trackNear(x, z, 9) < 0.02 && this.yardDist(x, z) > yard + 10 && x > m.x0 + 14 && x < m.x1 - 14 && z > m.z0 + 14;
         if (ok) { sx = x; sz = z; up = u; }
         break;
       }
@@ -502,16 +632,28 @@ export class World {
 
   // how far (x, z) is from the river's middle line (ambience.js: the brook's sound)
   riverDist(x, z) { return nearest(this.river, x, z, this._n)[0]; }
-  // how much each area (index B) a spot belongs to, into w (sums to 1)
+
+  // Continuous climate-coherent area weights w[0..7] (sums to 1) with wide 15-30 m domain-warped ecotone rims.
   weights(x, z, w = this._w) {
     const s = this.seed;
-    // a gentle warp, so the borders wander instead of being round
-    const wx = x + (vnoise(x / 23, z / 23, s + 41) - 0.5) * 16, wz = z + (vnoise(x / 23, z / 23, s + 43) - 0.5) * 16;
+    const cl = this.climate(x, z);
+    const wx = x + (vnoise(x / 23, z / 23, s + 41) - 0.5) * 18;
+    const wz = z + (vnoise(x / 23, z / 23, s + 43) - 0.5) * 18;
     let sum = 0;
     for (let q = 1; q < NB; q++) {
       const b = this.biomes[q];
       const d = Math.hypot(wx - b.x, wz - b.z) / b.r;
-      const v = 1 - smooth((d - 0.5) / 0.55);
+      let v = 1 - smooth((d - 0.42) / 0.68);
+      if (v > 0) {
+        // Climate envelope gating prevents incompatible biomes (Desert vs Swamp, Snow vs Jungle) from touching
+        if (q === B.FOREST) v *= smooth((0.68 - cl.T) / 0.24) * smooth((cl.M - 0.36) / 0.24);
+        else if (q === B.JUNGLE) v *= smooth((cl.T - 0.645) / 0.14) * smooth((cl.M - 0.54) / 0.22);
+        else if (q === B.MOUNTAIN) v *= smooth((0.55 - cl.T) / 0.24);
+        else if (q === B.CANYON) v *= smooth((0.42 - cl.M) / 0.22) * smooth((cl.T - 0.32) / 0.22);
+        else if (q === B.DESERT) v *= smooth((0.45 - cl.M) / 0.24) * smooth((cl.T - 0.52) / 0.22);
+        else if (q === B.BEACH) v *= smooth((cl.T - 0.46) / 0.22);
+        else if (q === B.SWAMP) v *= smooth((cl.M - 0.55) / 0.24) * smooth((1.4 - cl.E) / 1.6);
+      }
       w[q] = v; sum += v;
     }
     w[0] = Math.max(0, 1 - sum);
@@ -566,11 +708,11 @@ export class World {
   // the mountain range's height above the yard at (x, z) (see MT and PEAKS). Also leaves in this._peak how far into
   // the nearest peak's foot the spot is (0 at the foot, 1 at the summit, below 0 outside), for the scree and rock
   mountain(x, z) {
-    const s = this.seed, MT = this.mt;
+    const s = this.seed, MT_ = this.mt;
     // the snowfield: a gentle apron up from the rim, then a gentle rise to the middle
-    const d = Math.hypot((x - MT.x) / MT.sx, z - MT.z);
-    const a = smooth((MT.rim - d) / (MT.rim - MT.mid));
-    let h = MT.apron * a + MT.top * smooth((MT.mid - d) / 10) + (fbm(x / 12, z / 12, s + 9) - 0.5) * 0.8 * a;
+    const d = Math.hypot((x - MT_.x) / MT_.sx, z - MT_.z);
+    const a = smooth((MT_.rim - d) / (MT_.rim - MT_.mid));
+    let h = MT_.apron * a + MT_.top * smooth((MT_.mid - d) / 10) + (fbm(x / 12, z / 12, s + 9) - 0.5) * 0.8 * a;
     // the peaks: each a steep cone whose reach varies round it (by direction, so there is no seam), which makes spurs
     // and gullies run down from the summit; the tallest of them wins where they meet, so saddles lie between them
     let pk = 0, near = -9;
@@ -608,8 +750,6 @@ export class World {
     return d;
   }
 
-  // Everything at a spot. out: { h, rock, g, u, wet, shore, pack, water, b (main area), track, river }
-  // slope: how steep the land is there (for snow and bare rock); heightOnly: stop once out.h is known
   // the yard's stockpile at (x, z), if any: its height above the yard there in out.h, its kind in out.p (null: none)
   pileAt(x, z, out) {
     for (const p of this.piles) {
@@ -628,8 +768,17 @@ export class World {
     return out;
   }
 
+  // Multi-scale domain-warped ecotone dither in roughly [-0.40, +0.40].
+  _dither(x, z, off) {
+    const s = this.seed;
+    return (fbm(x / 7.5, z / 7.5, s + off) - 0.5) * 0.55 + (vnoise(x / 1.9, z / 1.9, s + off + 13) - 0.5) * 0.25;
+  }
+
+  // Everything at a spot. out: { h, rock, g, u, wet, shore, pack, water, b (main area), track, river }
+  // slope: how steep the land is there (for snow and bare rock); heightOnly: stop once out.h is known
   sample(x, z, out, slope = 0, heightOnly = false) {
     const base = this.base, s = this.seed, w = this.weights(x, z);
+    const cl = this.climate(x, z);
     this._peak = -9;   // (the mountain's height sets it, where the mountain reaches)
     let h = this.base;
     for (let q = 0; q < NB; q++) if (w[q] > 1e-4) h += w[q] * this.biomeHeight(q, x, z);
@@ -646,7 +795,6 @@ export class World {
       if (d >= TRACK_HW + TRACK_FADE) continue;
       const v = 1 - smooth((d - TRACK_HW) / TRACK_FADE);
       if (v > tr) {
-        // the profile at the nearest point
         const Ls = T.len, P = T.prof;
         let k = 0;
         while (k < Ls.length - 2 && Ls[k + 1] < sAlong) k++;
@@ -687,8 +835,9 @@ export class World {
     if (!inPool && dpd < SP.r + LEVEE && eb >= 0) h = Math.max(h, SP.ws + 0.05 + (dpd - SP.r) * 0.06);
     // each spot's water surface: the river's (and its pool's) beside them, the lake's level everywhere else
     out.ws = inPool || dpd < SP.r + LEVEE ? SP.ws : dr < hw + LEVEE ? rws : L;
-    // the yard: dead level
-    const yd = 1 - smooth((Math.max(Math.abs(x), Math.abs(z)) - this.yard) / 6);
+    // the yard: dead level inside organic super-ellipse, smoothly feathered outside
+    const yDist = this.yardDist(x, z);
+    const yd = 1 - smooth((yDist - this.yard) / 6);
     h = h + (base - h) * yd;
     const pile = yd > 0.99 ? this.pileAt(x, z, this._pile).p : null;
     if (pile) h += this._pile.h;
@@ -696,87 +845,182 @@ export class World {
     out.h = h;
     if (heightOnly) return out;
 
-    // ---- the ground ----
+    // ---- the ground (continuous physical properties + multi-scale warped ecotones; zero switch(b) cuts) ----
     let b = 0, bw = 0;
     for (let q = 0; q < NB; q++) if (w[q] > bw) { bw = w[q]; b = q; }
     out.b = b; out.track = trD; out.river = dr;
     out.water = h < out.ws - 0.002;
-    let g = G.GRASS, u = G.SOIL, wet = 0.08, shore = 0, pack = 128, depth = 8;   // depth: loose ground over the rock
-    const rag = (vnoise(x / 3, z / 3, s + 81) - 0.5);   // ragged borders
-    const lakeOut = (ld - 1) * lr;                       // world units from the lake shore (negative in it)
-    if (yd > 0.5 + rag * 0.3) { g = G.GRAVEL; u = G.GRAVEL; wet = 0; pack = 190;
-      // a stockpile: loose, dry, its own kind all through (the yard's gravel under it)
-      if (pile && this._pile.h > 0.03) { g = pile.kind; u = pile.kind; pack = 20; }
+
+    const rag = vnoise(x / 3, z / 3, s + 81) - 0.5;
+    const lakeOut = (ld - 1) * lr;
+    const upElev = dry - base;
+
+    // Continuous base moisture from biome weights + climate lowland wetness + swamp puddles + riparian/lake edges
+    let wet = w[B.MEADOW] * (0.06 + 0.14 * cl.M)
+      + w[B.FOREST] * 0.22
+      + w[B.JUNGLE] * 0.46
+      + w[B.MOUNTAIN] * 0.08
+      + w[B.CANYON] * 0.01
+      + w[B.DESERT] * 0.00
+      + w[B.BEACH] * 0.06
+      + w[B.SWAMP] * 0.80;
+    wet += clamp((cl.M - 0.56) * 0.36, 0, 0.22);
+    if (ws > 0.02) wet += 0.22 * puddle * smooth(ws * 1.4);
+
+    // Riparian & lake shoreline dampness (applies continuously across soil/grass/sand, not gated on g === GRASS)
+    const bankNear = Math.min(dr - hw - 1.4, lakeOut - 7) - rag;
+    let ripWet = 0;
+    if (bankNear < BANK_GREEN) ripWet = 0.5 * (1 - smooth(bankNear / BANK_GREEN));
+    if (lakeOut < 7 + rag * 3) ripWet = Math.max(ripWet, 0.85 * (1 - smooth(lakeOut / 3.2)));
+    if (dr < hw + 1.4 + rag) ripWet = Math.max(ripWet, 0.55 * (1 - smooth((dr - hw) / 1.6)));
+    if (dpd < SP.r + 1.6 + rag) ripWet = Math.max(ripWet, 0.32 * (1 - smooth((dpd - SP.r) / 2.2)));
+    wet = Math.max(wet, ripWet);
+
+    // Smooth track and yard moisture blending
+    const trMask = 1 - smooth((trD - (TRACK_HW - 0.2)) / 2.0);
+    if (trMask > 0) wet = lerp(wet, 0.05, trMask);
+    const ydApron = 1 - smooth((yDist - (this.yard - 0.8)) / 5.0);
+    if (ydApron > 0) wet = lerp(wet, 0.0, ydApron);
+
+    // Resting shore moisture (0..254 dry, 255 open still water)
+    let shore = 0;
+    if (ripWet > 0.04) shore = Math.round(ripWet * 254);
+    if (ws > 0.05 || cl.M > 0.72) {
+      const swShore = clamp(ws * 0.75 + clamp((cl.M - 0.72) * 1.2, 0, 0.4), 0, 0.78);
+      shore = Math.max(shore, Math.round(swShore * 254));
     }
-    else if (out.water) {
-      // (the lake and the puddles hold their level, 255; the river and its pool run, 254: always wet, never drained)
+
+    // Default Piedmont ground & dipping subsurface strata (u):
+    // Upland Piedmont exposes NC Red Clay (G.CLAY) under loam; damp lowlands expose NC Grey/Gley Clay (G.GREYCLAY).
+    let g = G.GRASS, u = G.SOIL, pack = 128, depth = 8;
+    const clayStrata = cl.M < 0.70 ? smooth((0.66 - cl.M) / 0.26) * smooth((w[B.MEADOW] + w[B.CANYON] * 0.9 + w[B.FOREST] * 0.45 - 0.12) / 0.45) + (vnoise(x / 11, z / 11, s + 201) - 0.5) * 0.42 : 0;
+    const greyStrata = cl.M > 0.48 ? smooth((cl.M - 0.58) / 0.22) * smooth((w[B.SWAMP] * 1.4 + w[B.JUNGLE] * 0.45 + w[B.MEADOW] * 0.35 - 0.18) / 0.45) + (vnoise(x / 10, z / 10, s + 207) - 0.5) * 0.40 : 0;
+    if (greyStrata > 0.54) u = G.GREYCLAY;
+    else if (clayStrata > 0.54) u = G.CLAY;
+
+    // 1. Yard & stockpiles (organic super-ellipse apron: gravel -> compacted soil -> meadow)
+    if (yDist < this.yard - 0.8) {
+      g = G.GRAVEL; u = G.GRAVEL; wet = 0; shore = 0; pack = 190;
+      if (pile && this._pile.h > 0.03) { g = pile.kind; u = pile.kind; pack = 20; }
+    } else if (out.water) {
       wet = 1; shore = out.ws > L + 0.01 ? 254 : 255;
       if (dr < hw + 0.5) { g = G.GRAVEL; u = G.GRAVEL; }
       else if (ld < 1.02) { g = G.SAND; u = G.SAND; }
       else if (dpd < SP.r + 0.5) { g = G.GRAVEL; u = G.GRAVEL; }
-      else { g = G.MUD; u = G.MUD; }
-    } else if (trD < TRACK_HW - 0.3 + rag * 1.2) { g = G.SOIL; u = G.SOIL; pack = 215; wet = 0.05; }
-    else if (lakeOut < 7 + rag * 3) {
-      g = G.SAND; u = G.SAND; wet = 0.85 * (1 - smooth(lakeOut / 3.2)); pack = 140;
-      if (wet > 0.04) shore = Math.round(wet * 254);
+      else { g = G.MUD; u = greyStrata > 0.35 ? G.GREYCLAY : G.MUD; }
+    } else if (yDist < this.yard + 4.2 && ydApron + this._dither(x, z, 511) * 0.7 > 0.38) {
+      const aScore = ydApron + this._dither(x, z, 511) * 0.7;
+      if (aScore > 0.64) { g = G.GRAVEL; u = G.SOIL; pack = Math.round(lerp(145, 188, ydApron)); }
+      else { g = G.SOIL; u = u === G.CLAY ? G.CLAY : G.SOIL; pack = Math.round(lerp(135, 175, ydApron)); }
+      wet = lerp(wet, 0.02, ydApron);
+    } else if (trD < TRACK_HW + 1.1 + rag * 0.8 && trMask + this._dither(x, z, 519) * 0.65 > 0.45) {
+      g = G.SOIL; u = u === G.CLAY || u === G.GREYCLAY ? u : G.SOIL;
+      pack = Math.round(lerp(145, 215, trMask));
+    } else if (lakeOut < 5.5 + rag * 2.5) {
+      g = G.SAND; u = G.SAND; pack = 140;
     } else if (dr < hw + 1.4 + rag) {
-      g = dr < hw + 0.7 ? G.SAND : G.SOIL; u = G.SOIL; wet = 0.55 * (1 - smooth((dr - hw) / 1.6)); shore = Math.round(wet * 254);
-    } else if (dpd < SP.r + 1.6 + rag) { g = G.GRAVEL; u = G.GRAVEL; wet = 0.3; }
-    else if (slope > 0.55 + rag * 0.1 && Math.max(w[B.MOUNTAIN], w[B.CANYON]) > 0.02) {
-      // a steep face near the mountain or the canyon is bare rock, whichever area it leans to; the mountain's highest
-      // faces wear a snow cap, held like the rock it lies on (too steep to drive or slide)
-      g = u = w[B.CANYON] > w[B.MOUNTAIN] ? G.RED : dry - base > CAP_UP + rag * 4 ? G.SNOW : G.ROCK; depth = 0; wet = 0;
+      const rEdge = 1 - smooth((dr - (hw + 0.4)) / 1.4) + this._dither(x, z, 527) * 0.45;
+      g = rEdge > 0.55 ? G.SAND : G.SOIL;
+      u = u === G.GREYCLAY ? G.GREYCLAY : G.SOIL;
+    } else if (dpd < SP.r + 1.6 + rag) {
+      g = G.GRAVEL; u = G.GRAVEL;
+    } else if (slope > 0.55 + rag * 0.1 && Math.max(w[B.MOUNTAIN], w[B.CANYON]) > 0.02) {
+      g = u = w[B.CANYON] > w[B.MOUNTAIN] ? G.RED : upElev > CAP_UP + rag * 4 ? G.SNOW : G.ROCK;
+      depth = 0; wet = 0;
     } else {
-      switch (b) {
-        case B.MEADOW:
-          if (vnoise(x / 4, z / 4, s + 82) > 0.86) { g = G.SOIL; u = G.SOIL; }
-          break;
-        case B.FOREST:
-          wet = 0.2;
-          if (vnoise(x / 3.5, z / 3.5, s + 83) > 0.8) { g = G.SOIL; u = G.SOIL; }
-          break;
-        case B.JUNGLE:
-          wet = 0.45;
-          if (vnoise(x / 3, z / 3, s + 84) > 0.74) { g = G.SOIL; u = G.SOIL; }
-          break;
-        case B.MOUNTAIN: {
-          // the snow line: one clean edge round the snowfield that only wobbles gently (no speckled border), deep snow
-          // over the rock above it, a band of gravel scree below it, then the meadow's grass with a few gravel fans
-          const up = dry - base, line = SNOW_UP + (vnoise(x / 11, z / 11, s + 87) - 0.5) * 1.4;
-          if (slope > 0.62 + rag * 0.2) { g = G.ROCK; u = G.ROCK; depth = 0; }
-          else if (up > line) {
-            g = G.SNOW; u = G.ROCK; depth = 1; wet = 0.1;
-            // grey scree fans spill onto the snow at the foot of the peaks' faces
-            if (this._peak > -0.14 && vnoise(x / 2.6, z / 2.6, s + 88) > 0.56) { g = G.GRAVEL; depth = 0.6; wet = 0; }
-          } else if (up > line - SCREE + rag * 0.5) { g = G.GRAVEL; u = G.ROCK; depth = 0.6; wet = 0; }
-          else if (vnoise(x / 5, z / 5, s + 89) > 0.74) { g = G.GRAVEL; u = G.SOIL; depth = 2; }
-          else { g = G.GRASS; u = G.SOIL; depth = 2; }
-          break;
+      // ---- Continuous Multi-Material Ecotone Synthesis ----
+      const wM = w[B.MOUNTAIN], wC = w[B.CANYON], wD = w[B.DESERT], wS = w[B.SWAMP], wB = w[B.BEACH];
+      const wF = w[B.FOREST], wJ = w[B.JUNGLE];
+
+      // Forest / Jungle / Meadow floor litter & soil patches
+      const soilN = (wF + wJ > 0.05) ? this._dither(x, z, 193) * 0.65 : (vnoise(x / 4, z / 4, s + 193) - 0.5) * 0.55;
+      const soilPatch = smooth((wF * 0.28 + wJ * 0.36 + 0.10 - (1 - cl.M) * 0.06) * 1.4) + soilN;
+      if (soilPatch > 0.66) g = G.SOIL;
+
+      // Altitudinal Chain: Meadow / Forest -> Subalpine -> Alpine Scree Gravel -> Mountain Rock -> Alpine Snow
+      if (wM > 0.04 || cl.T < 0.28) {
+        const snowLine = SNOW_UP + (fbm(x / 12, z / 12, s + 87) - 0.5) * 1.8 + (vnoise(x / 3.2, z / 3.2, s + 88) - 0.5) * 0.7;
+        const snowBand = smooth((upElev - (snowLine - 0.8)) / 1.6) * smooth((wM - 0.06) / 0.24) + this._dither(x, z, 263) * 0.5;
+        const screeBand = smooth((upElev - (snowLine - SCREE - 1.0)) / 1.5) * smooth((wM - 0.04) / 0.20) + this._dither(x, z, 269) * 0.55;
+        if (slope > 0.60 + rag * 0.18 && wM > 0.08) {
+          g = G.ROCK; u = G.ROCK; depth = 0; wet = 0;
+        } else if (snowBand > 0.58) {
+          g = G.SNOW; u = G.ROCK; depth = 1;
+          if (this._peak > -0.14 && vnoise(x / 2.6, z / 2.6, s + 88) > 0.56) { g = G.GRAVEL; depth = 0.6; }
+        } else if (screeBand > 0.52) {
+          g = G.GRAVEL; u = wM > 0.18 ? G.ROCK : G.SOIL; depth = 0.6;
+        } else if (wM > 0.10) {
+          const subD = smooth((wM - 0.10) / 0.30) + this._dither(x, z, 271) * 0.65;
+          if (subD > 0.64) { g = G.GRAVEL; u = G.SOIL; depth = 2; }
+          else if (subD > 0.44) { g = G.SOIL; u = clayStrata > 0.46 ? G.CLAY : G.SOIL; depth = 2.5; }
         }
-        case B.CANYON: {
-          const ms = this.mesa(x, z);
-          if (ms > 0.015 || slope > 0.45) { g = G.RED; u = G.RED; depth = 0; }
-          else if (vnoise(x / 5, z / 5, s + 85) > 0.68) { g = G.SAND; u = G.RED; depth = 0.4; }
-          else { g = G.RED; u = G.RED; depth = 0.45; }
-          wet = 0;
-          break;
+      }
+
+      // Aridity / Rain-Shadow Chain: Meadow -> Dry Scrub Soil -> Red Clay & Gravel Badlands -> Red-Rock Canyon -> Desert Dunes
+      const arid = smooth((0.36 - cl.M) / 0.26);
+      if (wD > 0.02 || arid > 0.22) {
+        const dScore = smooth(wD * 1.15 + arid * 0.25) + this._dither(x, z, 211);
+        if (dScore > 0.76) {
+          g = G.SAND; u = G.SAND;
+        } else if (dScore > 0.54) {
+          g = G.SAND; u = (fbm(x / 8, z / 8, s + 213) > 0.52 ? G.SAND : clayStrata > 0.42 ? G.CLAY : G.SOIL);
+        } else if (dScore > 0.30) {
+          g = (clayStrata > 0.48 && vnoise(x / 4.2, z / 4.2, s + 215) > 0.52) ? G.CLAY : G.SOIL;
+          u = clayStrata > 0.38 ? G.CLAY : G.SOIL;
         }
-        case B.DESERT: g = G.SAND; u = G.SAND; wet = 0; break;
-        case B.BEACH: if (lakeOut < 13 + rag * 4) { g = G.SAND; u = G.SAND; wet = 0.04; } break;
-        case B.SWAMP:
-          wet = 0.8; shore = Math.round(0.7 * 254);
-          if (puddle < 0.05 && vnoise(x / 3, z / 3, s + 86) > 0.7) { g = G.GRASS; u = G.GREYCLAY; }
-          else if (puddle < 0.15 && vnoise(x / 4.5, z / 4.5, s + 94) > 0.68) { g = G.GREYCLAY; u = G.GREYCLAY; }
-          else { g = G.MUD; u = vnoise(x / 5, z / 5, s + 95) > 0.55 ? G.GREYCLAY : G.MUD; }
-          break;
+      }
+
+      if (wC > 0.02) {
+        const ms = this.mesa(x, z);
+        const cScore = smooth(wC * 1.2) + this._dither(x, z, 223);
+        if ((ms > 0.02 || slope > 0.46) && wC > 0.12) {
+          g = G.RED; u = G.RED; depth = 0;
+        } else if (cScore > 0.74) {
+          g = vnoise(x / 5, z / 5, s + 85) > 0.68 ? G.SAND : G.RED;
+          u = G.RED; depth = 0.45;
+        } else if (cScore > 0.46) {
+          // Intermediate Canyon <-> Meadow talus & NC Red Clay badlands
+          const talus = fbm(x / 4.5, z / 4.5, s + 227) + (vnoise(x / 1.8, z / 1.8, s + 229) - 0.5) * 0.25;
+          if (talus > 0.58) g = G.GRAVEL;
+          else if (talus > 0.28) g = G.CLAY;
+          else g = G.RED;
+          u = wC > 0.22 ? G.RED : G.CLAY; depth = 0.7;
+        } else if (cScore > 0.24) {
+          g = vnoise(x / 4, z / 4, s + 233) > 0.45 ? G.CLAY : G.SOIL;
+          u = G.CLAY; depth = 1.5;
+        }
+      }
+
+      // Beach <-> Lake / Meadow / Desert sandy fringe
+      if (lakeOut < 15 + rag * 4 || wB > 0.10) {
+        const bProx = 1 - smooth((lakeOut - 5) / 10);
+        const bScore = Math.max(bProx, smooth(wB * 0.9) - 0.15) + this._dither(x, z, 251);
+        if (bScore > 0.62) { g = G.SAND; u = G.SAND; }
+        else if (bScore > 0.38 && g !== G.RED && g !== G.SNOW) {
+          g = G.SOIL; u = fbm(x / 7, z / 7, s + 253) > 0.45 ? G.SAND : G.SOIL;
+        }
+      }
+
+      // Hydrological Chain: Meadow -> Damp Lowland over NC Grey Clay -> Marsh Grass/Grey Clay -> Swamp Mud
+      if (wS > 0.02 || cl.M > 0.66) {
+        const sScore = smooth(wS * 1.35 + clamp((cl.M - 0.68) / 0.28, 0, 0.32)) + this._dither(x, z, 239);
+        if (sScore > 0.74) {
+          g = G.MUD; u = vnoise(x / 5, z / 5, s + 95) > 0.45 ? G.GREYCLAY : G.MUD;
+        } else if (sScore > 0.50) {
+          g = vnoise(x / 4.2, z / 4.2, s + 94) > 0.42 ? G.GREYCLAY : G.MUD;
+          u = G.GREYCLAY;
+        } else if (sScore > 0.28) {
+          g = vnoise(x / 3.2, z / 3.2, s + 86) > 0.55 ? G.GREYCLAY : G.GRASS;
+          u = G.GREYCLAY;
+        }
       }
     }
-    // the grass by the water drinks from it: a damp, lush green strip along the river's banks and round the lake (the
-    // least moisture it keeps, as on the beach, so it stays that way)
-    if (g === G.GRASS && !out.water) {
-      const near = Math.min(dr - hw - 1.4, lakeOut - 7) - rag;
-      if (near < BANK_GREEN) { wet = Math.max(wet, 0.5 * (1 - smooth(near / BANK_GREEN))); shore = Math.max(shore, Math.round(wet * 254)); }
-    }
+
+    // Clamp continuous moisture strictly <= GROUND[g].mMax (and <= 255 in uint8 encoding)
+    const gMax = (GROUND[g] && GROUND[g].mMax) || 1;
+    wet = clamp(wet, 0, gMax);
+    if (!out.water) shore = clamp(shore, 0, Math.min(254, Math.round(gMax * 254)));
+
     // a rock layer under the mountain and the canyon (rock holds any slope; loose ground on top slumps as usual)
     const wr = Math.max(w[B.MOUNTAIN], w[B.CANYON]);
     out.rock = depth === 0 ? h : Math.max(0, h - lerp(8, depth, smooth(wr * 1.8)));
@@ -785,3 +1029,4 @@ export class World {
     return out;
   }
 }
+
