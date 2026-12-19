@@ -579,7 +579,7 @@ export class Travel {
     let look = S.steer === 'wheel' ? Math.max(4, R * 1.45) : 3.2;
     // squeezing past parked machines: aim close, so the corner is not cut into them
     if (P.tight) for (let i = this.idx(P, r.s), e = this.idx(P, r.s + look); i <= e; i++) if (P.tight[i]) { look = S.steer === 'wheel' ? 2.2 : 1.6; break; }
-    if(m.transport)look=Math.max(look,Math.min(11,R*1.65));
+    if(m.trailer)look=Math.max(look,Math.min(11,R*1.65));
     const [cx, cz] = this.at(P, Math.min(end, r.s + look));
     const st = r.step;
     if (!st) return;

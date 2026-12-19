@@ -77,7 +77,7 @@ export class FleetMind {
     for(const o of this.fleet){
       if(o===m||o.carrier)continue;
       const q=o.root.position;
-      if(Math.hypot(q.x-x,q.z-z)>(o.transport?22:Math.max(9,(o.radius||2)+r+1)))continue;
+      if(Math.hypot(q.x-x,q.z-z)>(o.trailer?22:Math.max(9,(o.radius||2)+r+1)))continue;
       const sn=Math.sin(o.heading),cs=Math.cos(o.heading);
       for(const [d,w,u] of feet(o)){
         const dx=x-q.x-d*sn-u*cs,dz=z-q.z-d*cs+u*sn;

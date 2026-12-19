@@ -471,7 +471,16 @@ export class VehicleLights {
       bm.position.x = 0;
       bm.position.y += 0.025;
     }
-    if (bar || (type === 'bar' && bm)) {
+    if (model.getObjectByName('corner0')) {
+      this.corners = Array.from({length:4}, (_,i) => {
+        const socket=model.getObjectByName('corner'+i);
+        const lamp=new Beacon({dotTexture,scale:.96,drop:socket.position.y,occ});
+        lamp.angle=(i===0 || i===3)?0:Math.PI;
+        socket.add(lamp.group);
+        return lamp;
+      });
+      this.top=this.corners[0];
+    } else if (bar || (type === 'bar' && bm)) {
       const socket = bar || bm;
       this.top = new LightBar({ dotTexture, width: socket.userData.w || 1.42, n: socket.userData.n || 6, occ });
       socket.add(this.top.group);
@@ -525,7 +534,8 @@ export class VehicleLights {
       this.tailL.reach = 3 + 2.5 * w;
       this.tailL.i = Math.min(1, t) * (0.75 + 0.25 * w);
     }
-    const topBusy = this.top.update(dt, time, on);
+    let topBusy = this.top.update(dt, time, on);
+    if(this.corners)for(let i=1;i<4;i++)topBusy=this.corners[i].update(dt,time,on)||topBusy;
     return topBusy || on > 0 || br > 0 || rv > 0;
   }
 }

@@ -1,4 +1,5 @@
 // Original Web Audio synthesis, machine recordings and event-driven accents.
+import { MotorMix, soundBed, motorFiles, motorProfile, surfaces } from './motorsound.js';
 import { FieldAudio, fieldFiles } from './fieldaudio.js';
 
 export class Audio {
@@ -43,6 +44,7 @@ export class Audio {
     // row 85: the excavator's own sounds go through mainBus, which fades and pans with where it is on screen
     [this.mainBus, this.mainPan] = this.spatialBus();
     this.outBus = this.mainBus;
+    this.excMotor=new MotorMix(this,this.mainBus,motorProfile('excavator'),.8);
 
     // shared noise
     const len = c.sampleRate * 2;
@@ -181,9 +183,10 @@ export class Audio {
       this.set(this.engClat.playbackRate, this.rate, 0.35);
       this.set(this.eng.gain, running ? (0.5 + load * 0.25 + lug * 0.12) * (this.excRec ? 0.5 : 1) : 0, 0.2);
     }
+    const base=this.excMotor.engine(rpm,running?Math.max(lug,this.hydV*.63):0);
     if (this.excRec) {
       const on = running && !this.starting && !this.stopping;
-      this.set(this.excG.gain, on ? (0.5 + load * 0.3 + lug * 0.12) * this.excLevel : 0, on ? 0.3 : 0.25);
+      this.set(this.excG.gain, on ? (0.5 + load * 0.3 + lug * 0.12) * this.excLevel * base : 0, on ? 0.3 : 0.25);
       this.set(this.excRec.playbackRate, (0.92 + rpm * 0.25) * (1 - LUG_PITCH * 0.8 * lug), 0.35);
     }
     this.set(this.engLP.frequency, 380 + load * 900 + rpm * 300 + lug * 200, 0.25);
@@ -255,7 +258,7 @@ export class Audio {
     if (!this.ready) return;
     this.hydV = v;
     const hr = !this.hydRec && v > 0.05 && this.samples && this.samples[SOUND_FILES.extra.hydraulics.f];
-    if (hr) { this.hydRecG = this.ctx.createGain(); this.hydRecG.gain.value = 0; this.hydRec = this.loopSource(hr, this.ctx.currentTime); this.hydRec.connect(this.hydRecG).connect(this.mainBus); this.hydRecL = hr.level; this.hydJit = 0.96 + Math.random() * 0.08; this.wander(this.hydRec.playbackRate); }
+    if (hr) { this.hydRecG = this.ctx.createGain(); this.hydRecG.gain.value = 0; this.hydRec = this.recording(hr, this.ctx.currentTime); this.hydRec.connect(this.hydRecG).connect(this.mainBus); this.hydRecL = hr.level; this.hydJit = 0.96 + Math.random() * 0.08; this.wander(this.hydRec.playbackRate); }
     // row 88: the pump hum comes in only once the arm really moves, eases in and out, and stays well under the engine
     const pv = v > 0.15 ? (v - 0.15) / 0.85 : 0;
     if (this.hydRec) { this.set(this.hydRecG.gain, pv * 0.2 * this.hydRecL, pv > 0 ? 0.3 : 0.45); this.set(this.hydRec.playbackRate, (0.9 + pv * 0.14 - strain * 0.04) * this.hydJit, 0.4); }
@@ -313,14 +316,15 @@ export class Audio {
     this.thump(t, 0.03 * v, 52 * pitch);
   }
 
-  setTracks(v, firmness=1, wet=0) {
+  setTracks(v, firmness=1, wet=0, material, depth) {
     if (!this.ready) return;
+    this.excMotor.travel(v,firmness,wet,1,material,depth);
     const now = this.ctx.currentTime;
     if (v > 0.05) {
       // steel track shoes clanking over the rollers, now and then a squeal
       if (now > this.trackT) {
-        this.trackT = now + 0.13 / v;
-        this.via(this.mainBus, () => { this.metal(now, .035*v*(.48+.52*firmness)*(1-.32*wet), .78+.32*firmness+Math.random()*.18, .07); if (Math.random() < .12*firmness) this.squeal(now, 0.012 * v); });
+        this.trackT = now + (.114 + Math.random()*.075) / v;
+        this.via(this.mainBus, () => { this.metal(now, .024*v*(.48+.52*firmness)*(1-.32*wet), .78+.32*firmness+Math.random()*.18, .07); if (Math.random() < .12*firmness) this.squeal(now, 0.012 * v); });
       }
       // travel alarm, kept soft
       if (!this.beepT || now > this.beepT) {
@@ -330,7 +334,7 @@ export class Audio {
     }
   }
 
-  setScrape(v) { if (this.ready) this.set(this.scrape.g.gain, v * 0.22, 0.06); }
+  setScrape(v) { if (this.ready) this.set(this.scrape.g.gain, v * 0.086, 0.06); }
   setPour(v) { if (this.ready) this.set(this.pourV.g.gain, v * 0.2, 0.15); }
   setFinger(v) { if (this.ready) this.set(this.finger.g.gain, Math.min(1, v) * 0.09, 0.05); }
   setHose(v) {
@@ -669,6 +673,33 @@ export class Audio {
   dst() { return this.outBus || this.master; }
   via(bus, fn) { const o = this.outBus; this.outBus = bus || null; try { fn(); } finally { this.outBus = o; } }
 
+  // The cut solver reports the dominant material actually removed. Limit
+  // contacts per patch so a bucket's three teeth sound like a single bite.
+  bite(x,z,kind,amount,wet){
+    if(!this.ready || this.muted || this.volume<=.01 || !surfaces[kind])return;
+    const t=this.ctx.currentTime;
+    if(t<(this.nextBite||0))return;
+    const where=this.spatial(x,z);
+    if(where && where.g<.23)return;
+    const [,,cut,bank,pitch,length,impacts]=surfaces[kind];
+    const v=Math.min(1,.38+Math.sqrt(amount)*.54)*(where?.g??1);
+    const dur=length*(.8+.38*Math.random());
+    this.nextBite=t+.055+dur*(.71+.35*Math.random());
+    const files=SOUND_FILES.touch[bank];
+    const rec=this.samples[files?files[Math.floor(Math.random()*files.length)]:'sounds/f-'+bank+'.mp3'];
+    const c=this.ctx,tone=c.createBiquadFilter();
+    tone.frequency.value=Math.max(360,cut*(1.65-.85*wet));
+    const pan=c.createStereoPanner?.();
+    if(pan){pan.pan.value=where?.pan||0;tone.connect(pan).connect(this.master);}
+    else tone.connect(this.master);
+    this.via(tone,()=>{
+      if(rec)this.playSlice(rec,t,v*(files ? .105 : .3),dur,pitch*(1-.13*wet));
+      this.sweep(t,dur,cut,Math.max(240,cut*.48),1.1,v*.037);
+      if(impacts)this.crunch(t,impacts,dur*.68,cut,v*.021);
+      else if(wet>.35)this.sweep(t,dur,590,160,3,v*.055,this.brown);
+    });
+  }
+
   travelContact(machine, distance, depth) {
     const state = machine.heft?.state;
     const key = depth >= .008 ? 'water' :
@@ -680,7 +711,7 @@ export class Audio {
     if (!key || !this.ready || (machine.nextContact -= distance) > 0) return;
     machine.nextContact = .56 + Math.random() * .82;
     const { x, z } = machine.root.position;
-    this.touch(key, x, z, key === 'water' ? Math.min(.95, .21 + depth * 3) : .34 + .25 * (machine.slip || 0));
+    this.touch(key, x, z, key === 'water' ? Math.min(.95, .21 + depth * 3) : .34 + .25 * (machine.slip || 0),null,1.2-Math.min(.53,depth*1.3));
   }
 
   // audio.touch(kind, x, z, strength): a machine (or a falling tree, a dropped log) touches something and it makes its
@@ -692,7 +723,7 @@ export class Audio {
   // state (optional): materials.js feelOf(kind, wet).state, so the sound matches what particles.worked shows: dry and
   // damp ground keeps its own sound, soupy / mud / slick ground squelches (clay keeps its thicker squelch), slush is
   // wet snow, soaked sand or soil sounds duller, and flooded ground (standing water) splashes.
-  touch(kind, x = null, z = null, strength = 0.6, state = null) {
+  touch(kind, x = null, z = null, strength = 0.6, state = null, impactPitch=1) {
     if (!this.ready || this.muted || this.volume <= .01) return false;
     let k = TOUCH_ALIAS[kind] || kind;
     if (state && TOUCH[k] && !TOUCH_SOLID[k]) {
@@ -724,9 +755,9 @@ export class Audio {
     let pn = null;
     if (sp && Math.abs(sp.pan) > 0.05) { pn = c.createStereoPanner(); pn.pan.value = sp.pan; pn.connect(this.master); setTimeout(() => { try { pn.disconnect(); } catch (e) { /* gone */ } }, (Math.max(spec.dur, rec ? rec.buf.duration / 0.9 : 0) + 0.5) * 1000); }
     this.via(pn, () => {
-      if (accent && this.field.play(accent, v, this.dst())) return;
+      if (accent && this.field.play(accent, v, this.dst(),impactPitch)) return;
       if (rec && spec.slice) this.playSlice(rec, t, v * (spec.rec || 0.5), spec.dur);
-      else if (rec) this.playClip(rec, t, v * (spec.rec || 0.5), spec.rate || 1);
+      else if (rec) this.playClip(rec, t, v * (spec.rec || 0.5), (spec.rate || 1)*impactPitch);
       else spec.play(this, t, v);
     });
     return true;
@@ -741,7 +772,7 @@ export class Audio {
     if (this.samplesStarted || typeof fetch !== 'function') return;
     this.samplesStarted = true;
     const one = (e) => (e && typeof e === 'object' ? e.f : e);
-    const files = [...new Set([SOUND_FILES.machine.excavator.f, SOUND_FILES.extra.hydraulics.f, ...fieldFiles,
+    const files = [...new Set([SOUND_FILES.machine.excavator.f, SOUND_FILES.extra.hydraulics.f, ...motorFiles, ...fieldFiles,
       ...Object.values(SOUND_FILES.machine).map(one), ...Object.values(SOUND_FILES.touch).flat(), ...Object.values(SOUND_FILES.extra).map(one)])].filter(Boolean);
     const base = (typeof document !== 'undefined' && document.baseURI) || '';
     const next = (i) => {
@@ -759,10 +790,7 @@ export class Audio {
     next(0);
   }
 
-  // a looped machine recording: the files carry SOUND_PAD seconds of their own tail before and head after the loop,
-  // so the loop points sit clear of any encoder padding and the loop is seamless however the browser decodes it
-  // row 88: a slow, slight drift on a loop's playback rate (about +-1.5%, every 5 to 9 s) so it never repeats the
-  // same way twice; returns the oscillator so its owner can stop it
+  // Slow modulation on top of the shared RPM signal.
   wander(rate) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = 'sine'; o.frequency.value = 0.11 + Math.random() * 0.09; g.gain.value = 0.015;
@@ -770,12 +798,8 @@ export class Audio {
     return o;
   }
 
-  loopSource(rec, t) {
-    const s = this.ctx.createBufferSource(); s.buffer = rec.buf; s.loop = true;
-    const len = rec.len > 0 && rec.len + SOUND_PAD <= rec.buf.duration ? rec.len : 0;
-    if (len) { s.loopStart = SOUND_PAD; s.loopEnd = SOUND_PAD + len; }
-    s.start(t, len ? SOUND_PAD + Math.random() * len : Math.random() * Math.max(0, rec.buf.duration - 0.1));
-    return s;
+  recording(rec,t) {
+    return soundBed(this.ctx,rec,t,SOUND_PAD);
   }
 
   // the excavator's own recording, once loaded: it carries the engine and the code-made diesel sits under it
@@ -783,7 +807,7 @@ export class Audio {
     if (this.excRec || !this.ready) return;
     const c = this.ctx;
     this.excG = c.createGain(); this.excG.gain.value = 0;
-    this.excRec = this.loopSource(rec, c.currentTime + 0.05);
+    this.excRec = this.recording(rec, c.currentTime + 0.05);
     this.excRec.connect(this.excG).connect(this.mainBus);
     this.excLevel = rec.level;
     this.wander(this.excRec.playbackRate);
@@ -799,11 +823,12 @@ export class Audio {
 
   // one short piece of a recording (a material being worked): a random stretch with soft edges and a little pitch
   // wobble, so the same file never sounds the same twice
-  playSlice(rec, t, v, dur) {
+  playSlice(rec, t, v, dur, pitch=1) {
     const c = this.ctx, b = rec.buf;
-    const len = Math.min(b.duration, Math.max(0.15, dur));
-    const off = Math.random() * Math.max(0, b.duration - len);
-    const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const rate=pitch*(.92+Math.random()*.16);
+    const len = Math.min(b.duration/rate, Math.max(0.15, dur));
+    const off = Math.random() * Math.max(0, b.duration - len*rate);
+    const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = rate;
     const g = c.createGain(); const a = Math.max(0.001, v * rec.level);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.015);
     g.gain.setValueAtTime(a, t + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
@@ -996,30 +1021,40 @@ export class Audio {
     };
   }
 
-  machineVoice({ pitch = 1, gain = 0.5, kind = 'diesel', id = null, at = null } = {}) {
+  machineVoice({ pitch = 1, gain = 0.5, kind = 'diesel', id = null, at = null, steer = null, engine = null } = {}) {
     if (id === "strata") return this.liftVoice(at);
     const A = this;
     gain = Math.max(0, Math.min(1, gain));
+    engine=engine||id;
     if (id==='mobilecrane')id='dumptruck';
     if (id==='cabover')id='flatbed';
     if (id==='longnose')id='dumptruck';
     if (id === 'loader') id = 'wheelloader';
     id = id || VOICE_GUESS[`${kind}:${pitch}:${gain}`] || null;
+    const profile=motorProfile(engine||id,steer);
     const P = Object.assign({}, MACHINE_SOUND_BASE, (id && MACHINE_SOUND[id]) || {});
+    if(!profile.crawler)P.clat*=.17;
     const lpBase = (kind === 'big' ? 300 : kind === 'small' ? 560 : 400) * P.lp;
     const st = { n: null, want: false, rpm: 0, running: false, work: 0, move: 0, back: false, beepT: 0, clankT: 0, revT: -9, last: [-1, -1, -1, -1], hissT: -9, moved: 0, slosh: 0, at, load: 0, armed: true, chuffT: -9, surgeT: -9, fl: -1 };
     const now = () => A.ctx.currentTime;
     const set = (p, v, tc) => p.setTargetAtTime(v, now(), tc);
-    const ent = id && SOUND_FILES.machine[id];
+    const ent = id && (SOUND_FILES.machine[id] || SOUND_FILES.machine[{
+      reclaimer:'wheelloader',driller:'excavator',padfoot:'roller',bramble:'skidsteer'
+    }[id]]);
     const attachRecording = (n, t, starting) => {
       const rec = ent && A.samples[ent.f];
       if (!rec) return;
       n.rec = rec;
       n.sg = A.ctx.createGain();
       n.sg.gain.value = 0;
-      n.smp = A.loopSource(rec, t);
+      n.smp = A.recording(rec, t);
       n.drift = A.wander(n.smp.playbackRate);
-      n.smp.connect(n.sg).connect(n.bus);
+      // Keep the block tone of each machine, roll off any mechanical
+      // rattle baked into the old wheel recordings before the tyre layer.
+      const tone=A.ctx.createBiquadFilter();
+      tone.frequency.value=profile.crawler?2700:profile.hz*.52;
+      tone.Q.value=-3;
+      n.smp.connect(tone).connect(n.sg).connect(n.bus);
       if (starting) {
         n.sg.gain.setValueAtTime(0, t);
         n.sg.gain.linearRampToValueAtTime(gain * rec.level * .8, t + 1.1);
@@ -1060,7 +1095,7 @@ export class Audio {
       whine.connect(wbp).connect(wg).connect(bus);
       // travel rumble: low brown noise
       const rum = c.createBufferSource(); rum.buffer = A.brown; rum.loop = true;
-      const rlp = c.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = kind === 'tracks' ? 260 : 180;
+      const rlp = c.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = profile.crawler ? 260 : 180;
       const rg = c.createGain(); rg.gain.value = 0;
       rum.connect(rlp).connect(rg).connect(bus);
       const off = Math.random() * 2;
@@ -1082,6 +1117,7 @@ export class Audio {
       const flA = c.createGain(); flA.gain.value = 0; fl.connect(flA).connect(out.gain);
       fl.start(t);
       st.n = { out, body, clat, lp, whine, wbp, wg, rum, rg, rlp, x, turbo, tg, cg, bus, pan, fl, flA, place: { last: [-1, 9] }, settle: t + 1.7 };
+      st.n.motor=new MotorMix(A,bus,profile,gain);
       attachRecording(st.n, t + .5, true);
       st.fl = -1;
       st.last.fill(-1);
@@ -1105,6 +1141,7 @@ export class Audio {
         for (const g of [n.out.gain, n.wg.gain, n.rg.gain]) { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 1.4); }
         if (n.sg) { n.sg.gain.cancelScheduledValues(t); n.sg.gain.setValueAtTime(n.sg.gain.value, t); n.sg.gain.linearRampToValueAtTime(0, t + 1.4); n.smp.playbackRate.linearRampToValueAtTime(0.7, t + 1.4); }
         if (n.hyg) { n.hyg.gain.cancelScheduledValues(t); n.hyg.gain.setValueAtTime(n.hyg.gain.value, t); n.hyg.gain.linearRampToValueAtTime(0, t + 0.6); }
+        n.motor.stop();
         A.pumps.delete(n);
         for (const g of [n.flA.gain, n.flB && n.flB.gain]) if (g) { g.cancelScheduledValues(t); g.setValueAtTime(0, t); }
         for (const s of [n.body, n.clat, n.whine, n.rum, n.turbo, n.smp, n.drift, n.hy, n.hyw, n.fl]) { if (s) try { s.stop(t + 1.6); } catch (e) { /* already stopped */ } }
@@ -1127,7 +1164,8 @@ export class Audio {
         const r = Math.min(1.2, rpm + Math.sin(bump * Math.PI) * 0.6 + Math.sin(surge * Math.PI) * 0.25);
         const lug = st.load;
         const rate = (0.85 + r * 0.8) * (1 - LUG_PITCH * lug) * pitch;
-        const g = gain * (0.24 + 0.16 * r + 0.08 * st.work + 0.1 * lug);
+        const blend=n.motor.engine(r,Math.max(lug,st.work*.62,Math.max(0,r-.38)*.51));
+        const g = gain * (0.24 + 0.16 * r + 0.08 * st.work + 0.1 * lug)*blend;
         const L = st.last;
         if (Math.abs(rate - L[0]) > 0.01) { L[0] = rate; set(n.body.playbackRate, rate, 0.35); set(n.clat.playbackRate, rate, 0.35); set(n.whine.frequency, 140 * rate, 0.3); }
         if (Math.abs(g - L[1]) > 0.004) {
@@ -1151,7 +1189,7 @@ export class Audio {
         st.last[3] = v;
         // a real hydraulic pump and valves under the work, made the first time the machine works
         const hr = wantsPump && A.samples[SOUND_FILES.extra.hydraulics.f];
-        if (hr) { n.hyg = A.ctx.createGain(); n.hyg.gain.value = 0; n.hy = A.loopSource(hr, now()); n.hy.connect(n.hyg).connect(n.bus); n.hyl = hr.level; n.hyj = 0.95 + Math.random() * 0.1; n.hyw = A.wander(n.hy.playbackRate); }
+        if (hr) { n.hyg = A.ctx.createGain(); n.hyg.gain.value = 0; n.hy = A.recording(hr, now()); n.hy.connect(n.hyg).connect(n.bus); n.hyl = hr.level; n.hyj = 0.95 + Math.random() * 0.1; n.hyw = A.wander(n.hy.playbackRate); }
         // row 88: the pump hum only when the work is real (v over 0.2), and at most PUMP_MAX machines hum at once
         const pv = v > 0.2 ? (v - 0.2) / 0.8 : 0;
         if (n.hy) {
@@ -1168,23 +1206,24 @@ export class Audio {
         set(n.wg.gain, pv * 0.012 * gain * 2 * (n.hy ? 0.4 : 1), 0.3);
         set(n.wbp.frequency, (280 + pv * 180) * pitch, 0.3);
       },
-      setMove(v, firm=.65, wet=0, grain=1) {
+      setMove(v, firm=.65, wet=0, grain=1, material, depth) {
         v = Math.max(0, Math.min(1, v || 0));
         const n = st.n; if (!A.ready || !n) { st.move = v; return; }
+        n.motor.travel(v,firm,wet,grain,material,depth);
         const roll=v*(.57+.31*grain+.21*firm+.17*wet);
         if (n.roll===undefined || Math.abs(roll-n.roll)>.018 || (!v && n.roll)) {
           n.roll=roll;
           set(n.rg.gain,roll*.165*gain,.12);
         }
         st.move=v;
-        const cutoff=(kind==='tracks'?155:98)+firm*140+grain*54-wet*78;
+        const cutoff=(profile.crawler?155:98)+firm*140+grain*54-wet*78;
         if (v && (!n.cutoff || Math.abs(cutoff-n.cutoff)>9)) {
           n.cutoff=cutoff; set(n.rlp.frequency,Math.max(75,cutoff),.13);
         }
         const t = now();
-        if (kind === 'tracks' && v > 0.05 && t > st.clankT) {
-          st.clankT = t + 0.16 * P.clank / v;
-          A.via(n.bus, () => A.metal(t, 0.012 * v * gain * 2 * (.5+.5*firm), (0.9 + Math.random() * 0.25) / P.clank, 0.06));
+        if (profile.crawler && v > 0.05 && t > st.clankT) {
+          st.clankT = t + (.14+.08*Math.random()) * P.clank / v;
+          A.via(n.bus, () => A.metal(t, 0.008 * v * gain * 2 * (.5+.5*firm), (0.9 + Math.random() * 0.25) / P.clank, 0.06));
         }
         // air brakes: a soft hiss when a truck comes to a stop after a real drive
         if (v > 0.25) st.moved = t;

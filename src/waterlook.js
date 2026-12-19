@@ -125,14 +125,39 @@ export const optics = `
   // Local Froude number and shear pick out riffles and turbulent edges.
   float fr = sp*2.222/sqrt(9.81*max(.036,d));
   float shear = length(fwidth(vF))/max(.02,length(fwidth(vP.xz)));
-  float rapid = smoothstep(.24,.87,fr)*smoothstep(.05,.29,sp);
+  float rapid = smoothstep(.62,1.87,fr)*smoothstep(.19,.81,sp);
   float eddy = smoothstep(.23,1.35,shear)*smoothstep(.035,.24,sp);
-  float aeration = max(rapid,eddy*.77);
+  float grade=length(face.xz);
+  float aeration = max(rapid*(.18+.82*smoothstep(.06,.49,grade)),eddy*.42);
   float bubbles = mix(w0.a,w1.a,k1)+.37*w2.a;
   float crest = hWave+.18*bubbles+.1*max(0.,slope.x+slope.y);
   float white = aeration*smoothstep(.66-.085*aeration,.82-.072*aeration,crest);
   white *= (.22+.6*resolve)*(1.-.44*turb)*smoothstep(.02,.11,d);
-  c = mix(c,vec3(.86,.94,.95)*uTint,white);
+  if(sp>.085){
+    // Follow the simulated current over riffles. Overlapping phases
+    // reset the scrolling coordinates without a visible texture jump.
+    float swift=smoothstep(.085,.88,sp)*smoothstep(.01,.095,d);
+    vec2 current=vF/max(.45,sp);
+    // Break up the tiled crest pattern before advection. Rotate the
+    // second octave so a long straight reach never aligns both grids.
+    vec2 warp=vec2(low.b-.5,low.r-low.g);
+    vec2 riverUV=vP.xz*vec2(.239,.267)+.31*warp+.049*vP.y;
+    vec2 broad=mat2(.071,.046,-.046,.071)*vP.xz;
+    vec4 pools=texture2D(uWaterTex,broad-.083*current+.13*warp);
+    vec2 drift=current*(.39+.47*min(1.,sp));
+    vec4 run0=texture2D(uWaterTex,riverUV-drift*t0);
+    vec4 run1=texture2D(uWaterTex,riverUV+vec2(.39,.67)-drift*t1);
+    vec4 run=mix(run1,run0,k0);
+    float lace=smoothstep(.52,.76,.51*run.b+.17*w2.b+.32*pools.b+.09*run.a+.043*hWave);
+    float streak=smoothstep(.57,.89,run.r*.69+run.g*.31+.15*run.a);
+    vec3 water=mix(vec3(.012,.13,.17),vec3(.073,.34,.38),.63*run.b+.27*low.b);
+    c=mix(c,water,swift*.72*(1.-.8*turb));
+    float breakup=smoothstep(.32,.69,pools.b+.22*(w2.b-.5));
+    white=white*(.43+.55*breakup)+swift*(.036*streak+aeration*
+      (.34*lace+.19*streak*breakup+.092*bubbles))*(.4+.6*resolve);
+    a=max(a,swift*.86);
+  }
+  c = mix(c,vec3(.73,.87,.91)*uTint,clamp(white,0.,.68));
   c += uTint*vec3(.37,.46,.45)*trails;
   a = max(a,max(white,max(glint,mirror)));
   vec3 lamp = lampResponse(vV,normalize(mat3(viewMatrix)*N),.96);

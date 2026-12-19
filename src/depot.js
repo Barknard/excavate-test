@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // One draped mesh, never a collision surface. Erase paint in a cut,
 // under fill and in standing water. The storage yard can still be dug up.
 export function paintDepot(scene,sand,fleet){
-  const slots=fleet.filter(m=>m.kind!=='crane').map(m=>({...m.home,long:!!m.transport,heavy:m.kind==="mobilecrane"}));
+  const slots=fleet.filter(m=>m.kind!=='crane').map(m=>({...m.home,tipper:!!m.spec?.tipper,long:!!m.transport,heavy:m.kind==="mobilecrane"}));
   const c=document.createElement('canvas'); c.width=256;c.height=512;
   const ctx=c.getContext('2d');
   ctx.fillStyle='rgba(29,40,45,.23)'; ctx.fillRect(11,64,234,422);
@@ -22,7 +22,7 @@ export function paintDepot(scene,sand,fleet){
   // The long bays share a draw with the ordinary stalls. Mark their
   // runway with a separate strip of alternating chevrons behind the deck.
   const pos=[],uv=[],idx=[],base=[],color=[];
-  for(const {x,z,heading,long,heavy} of slots){
+  for(const {x,z,heading,long,heavy,tipper} of slots){
     const sn=Math.sin(heading),cs=Math.cos(heading);
     if(long){
       for(let j=0;j<10;j++)for(const side of [-1,1]){
@@ -36,7 +36,7 @@ export function paintDepot(scene,sand,fleet){
       }
     }
     for(let j=0;j<=24;j++) for(let i=0;i<=12;i++){
-      const v=pos.length/3, u=(i-6)*(long?.62:heavy?.437:.34), d=heavy?9.6-j*.77:long?5.6-j*1.47:(12-j)*.29+.35;
+      const v=pos.length/3, u=(i-6)*(long?.62:tipper?.43:heavy?.437:.34), d=tipper?4.6-j*.675:heavy?9.6-j*.77:long?5.6-j*1.47:(12-j)*.29+.35;
       const X=x+u*cs+d*sn, Z=z-u*sn+d*cs, y=sand.heightAt(X,Z);
       pos.push(X,y+.025,Z);base.push(y);uv.push(i/12,1-j/24);color.push(1,1,1,1);
       if(i<12 && j<24)idx.push(v,v+1,v+13,v+13,v+1,v+14);

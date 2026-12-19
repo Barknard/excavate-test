@@ -148,7 +148,7 @@ return class Grid {
     }
     for (let k = 0; k < rockAt.length; k++) if (rockAt[k]) { this.GR[k] = H[k] - R[k]; R[k] = H[k]; }
     for (let r = 0; r < LZ; r++) for (let q = 0; q < LX; q++) {
-      if(!q && !(r%8)) yield .56 + .44*r/LZ;
+      if(!q && !(r%8)) yield .56 + ((Wd.wild && this.core) ? .36 : .44)*r/LZ;
       const k = r * W + q, a = H[k], b = H[k + 1], c = H[k + W], d = H[k + W + 1];
       const gx = ((b - a) + (d - c)) / (2 * CS), gz = ((c - a) + (d - b)) / (2 * CS);
       const slope = Math.hypot(gx, gz);
@@ -166,6 +166,28 @@ return class Grid {
       this.Wm[cell] = (a + b + c + d) * 0.25 < (WS[k] + WS[k + 1] + WS[k + W] + WS[k + W + 1]) * 0.25 - 0.004 ? 1 : 0;
       if (season.now === 'winter') this.snowOn(cell, xc, zc, o, slope);
     }
+    // Meter-scale relief atlas, shared by reference, excavation and revisits.
+    // Signed millimetres. Anchor the 4 m nodes so loading a detailed tile
+    // cannot turn a natural ripple into a user-built dam.
+    if(Wd.wild && this.core){
+      const stride=LX*4+1,field=this.relief=new Int16Array(stride*(LZ*4+1));
+      for(let z=0;z<LZ*4;z++){
+        if(!(z%48))yield .92+.08*z/(LZ*4);
+        for(let x=0;x<LX*4;x++){
+          if(!(x%4 || z%4))continue;
+          const i=x>>2,j=z>>2,k=j*W+i,idx=j*LX+i;
+          const height=H[k],hard=height-R[k]<.42;
+          if(height<2 || this.P[idx]>150&&!hard)continue;
+          const scale=height<4?38:hard?320:height>28?165:69;
+          field[z*stride+x]=Math.round(scale*(vnoise(x*.37,z*.49,this.seed+924)-.5));
+        }
+      }
+    }
+  }
+  reliefAt(i,j){
+    const x=(i+.5)*.125,z=(j+.5)*.125,a=x|0,b=z|0,u=x-a,v=z-b;
+    const stride=LX*4+1,k=b*stride+a,r=this.relief;
+    return .001*((1-v)*(r[k]*(1-u)+r[k+1]*u)+v*(r[k+stride]*(1-u)+r[k+stride+1]*u));
   }
 
   // row 55 winter: a snow skin on coarse cell `cell` (at xc, zc; o: the world's sample there), over what was on top
@@ -229,7 +251,7 @@ return class Grid {
         // (row 60: the rock laid sharp, as fillInto lays it)
         const x = MAP_X0 + (gi + 0.5) * dxf, z = MAP_Z0 + (gj + 0.5) * dxf;
         if (geo !== null && geo.near(x, z)) h = geo.apply(x, z, h - crAt(this.GA, W, q, rr, wx, wz, col), ga).h;
-        out[b * V + a] = h;
+        out[b * V + a] = this.relief?h+this.reliefAt(gi,gj):h;
       }
     }
   }
@@ -310,6 +332,7 @@ return class Grid {
         const k = o + j * n + i, gi = cx * FINE + i;
         let h = crAt(H, W, q, rr, wx, wz, col);
         let rk = crAt(R, W, q, rr, wx, wz, col);
+        if(this.relief){const delta=this.reliefAt(gi,gj);h+=delta;rk+=delta;}
         let gk = -1, gws = NaN;
         if (box) {
           const x = MAP_X0 + (gi + 0.5) * DXF, z = MAP_Z0 + (gj + 0.5) * DXF;

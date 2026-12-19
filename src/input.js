@@ -931,7 +931,7 @@ export class Input {
   }
 
   shovelDrag(p, w, d = 0.25) {
-    this.digRemove(w, Math.min(0.65, Math.max(0.18, d * 0.45)));
+    if(this.digRemove(w, Math.min(0.65, Math.max(0.18, d * 0.45)))>0)this.lesson?.('dig',w);
     p.dug = true;
     p.cur = w;
     this.updateCursor(null);
@@ -1427,6 +1427,7 @@ export class Input {
     this.sand.addMound(w.x, w.z, r * (fall ? .85 : 1.12), vol - fall, moisture, k, !fall);
     if (fall) this.particles.drop({ x: w.x, y: g + 1.0, z: w.z }, fall, moisture, 3 + Math.round(r * 3), r * 0.8, k);
     if (fall && Math.random() < 0.4) this.particles.pour({ x: w.x, y: g + 0.9, z: w.z }, g, 2, moisture, k);
+    if(k===KIND.sand)this.lesson?.('sand',w);
     this.pourLevel = Math.min(1, this.pourLevel + 0.3);
     this.hooks.wake();
   }
@@ -1458,6 +1459,7 @@ export class Input {
     this.sand.addMound(w.x, w.z, r, v * 0.5, moist, k);
     this.sand.addMound(w.x, w.z, r * 0.7, v * 0.3, moist, k);
     this.sand.addMound(w.x, w.z, r * 0.45, v * 0.2, moist, k);
+    if(k===KIND.sand)this.lesson?.('sand',w);
     if (k===KIND.sand) this.sand.packAt(w.x, w.z, r * 0.75, 115 / 255, 2);
     const g = this.sand.heightAt(w.x, w.z);
     this.particles.trickle({ x: w.x, y: g, z: w.z }, 5, k);
@@ -1473,6 +1475,7 @@ export class Input {
       this.particles.water({ x: w.x, y: g + 1.1, z: w.z }, { x: 0, y: -1.5, z: 0 }, 2);
       this.particles.splash({ x: w.x, y: g, z: w.z }, splash ? 6 : 2);
     }
+    if(splash)this.audio.touch?.('water',w.x,w.z,.4,null,1.08);
     this.waterLevel = 1;
     this.hooks.wake();
   }
@@ -1589,7 +1592,7 @@ export class Input {
     if (this.ptrs.size === 1 && !this.asleep) {
       const p = this.ptrs.values().next().value;
       const held = performance.now() - p.t0;
-      if (p.cur && p.mode === 'water') { this.pourWater(p.cur, dt * 0.9, false); busy = true; }
+      if (p.cur && p.mode === 'water') { this.pourWater(p.cur, dt * 0.9, false); if(held>250)this.lesson?.('pour',p.cur); busy = true; }
       if (p.cur && p.mode === 'bucket' && held > TAP_MS && (!p.moved || this.pourLevel < 0.5)) {
         this.pourSand(p.cur, Math.PI * this.brushR * this.brushR * 0.35 * dt / this.dx2); busy = true;
       }
@@ -1608,7 +1611,7 @@ export class Input {
       if (x || y) { this.hooks.panBy(-x * sp, -y * sp); busy = true; }
       if (drive && (ax || ay) && this.driver.m !== m && this.driver.take(m)) {
         this.audio.tock(); logOrder(m, 'driven by hand');
-        if (this.hooks.commanded) this.hooks.commanded(m);   // the camera follows it, and a scene it was building lets it go
+        if (this.hooks.commanded) this.hooks.commanded(m);   // release the scene assignment without moving the view
       }
       if (this.spaceHit) { this.spaceHit = false; if (drive && this.workAhead(m)) busy = true; }
       if (this.driver.m && (!drive || this.driver.m !== m)) this.driver.release();

@@ -12,7 +12,7 @@ function profile(kind,label,short){
     halfSize:{x:1.16,y:2.65,z:short?2.35:2.81},boxOffset:{x:0,y:0,z:short?0:.46},
     discs:[[short?1.35:2.24,1.05],[.58,1.08],[PIN,1.12]],radius:short?2.5:3.32};
 }
-function tractor(root,s,paint){
+export function tractor(root,s,paint){
   const b=new CB(), short=s.short, z=short?1.39:.91, nose=short?2.24:3.17;
   const chrome=short?WH:CH;
   for(const side of [-1,1]){
@@ -103,31 +103,21 @@ function platform(root,paint){
 
 }
 const point=new T.Vector3(),rot=new T.Euler();
-export class Cabover extends TruckBase{
-  static SPEC=profile('cabover','Tide · Cabover',true);
-  constructor(o){super(o,new.target.SPEC);this.transport=new Transport(this);this.align();}
-  static buildTemplate(s){
-    const root=new T.Group(),paint=s.short?sea:ember;
-    tractor(root,s,paint);platform(root,paint);return root;
-  }
-  rigMore(){
-    this.deck=this.part('fifthWheel');this.tail=this.part('ramp');
-    this.axles=[0,1,2].map(i=>this.part('bogie'+i));
-    this.towAngle=this.heading;this.tailLeaf=this.part('rampLeaf');
-  }
-  workMore(){return {positions:3,deck:DECK,ramp:RUN,kingpin:PIN,bogie:BOGIE};}
+// The same hitch, steering and anti-jackknife rules serve equipment
+// trailers and end dumps. Only the body dimensions and payload differ.
+export const Articulated=Base=>class extends Base {
   collides(x,z,h){
-    const state=followHitch(this.tow,{x:x+PIN*Math.sin(h),z:z+PIN*Math.cos(h)},h);
+    const state=followHitch(this.tow,{x:x+PIN*Math.sin(h),z:z+PIN*Math.cos(h)},h,this.trailer.bogie);
     const limit=this.sand.bound-1.52;
-    const tail=TAIL-BOGIE;
+    const tail=this.trailer.tail-this.trailer.bogie;
     if(Math.abs(state.x-tail*Math.sin(state.heading))>limit||Math.abs(state.z-tail*Math.cos(state.heading))>limit)return true;
     return super.collides(x,z,h);
   }
-  readyTick(){if(this.transport.locked)this.idle=0;}
-  makeWay(o){return !this.transport.locked&&super.makeWay(o);}
-  goTo(...a){return !this.transport.locked&&super.goTo(...a);}
+  readyTick(...args){if(this.trailer?.locked)this.idle=0;else if(this.spec.tipper)super.readyTick(...args);}
+  makeWay(o){return !this.trailer?.locked&&super.makeWay(o);}
+  goTo(...a){return !this.trailer?.locked&&super.goTo(...a);}
   moveBy(d,dh,s,back){
-    const t=this.transport;
+    const t=this.trailer;
     if(t.locked){this.v=this.turn=0;return 0;}
     const bend=wrapAngle(this.heading-this.towAngle);
     const curve=Math.min(1,Math.abs(dh/Math.max(.00001,Math.abs(d)))*this.spec.turnR);
@@ -151,11 +141,11 @@ export class Cabover extends TruckBase{
   align(){
     this.root.updateMatrixWorld(true);
     const pin=this.deck.getWorldPosition(point);
-    const state=followHitch(this.tow,pin,this.heading);
+    const state=followHitch(this.tow,pin,this.heading,this.trailer.bogie);
     this.towAngle=state.heading;this.tow=state;this._feetF=-1;
     const rear=this.sand.heightAt(state.x,state.z)+HEIGHT;
-    const pitch=clamp(Math.atan2(rear-pin.y,BOGIE),-.29,.29);
-    this.deck.quaternion.copy(this.root.quaternion).invert().multiply(new T.Quaternion().setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));
+    const pitch=clamp(Math.atan2(rear-pin.y,this.trailer.bogie),-.29,.29);
+    this.deck.quaternion.copy(this.deck.parent.getWorldQuaternion(new T.Quaternion())).invert().multiply(new T.Quaternion().setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));
     this.deck.updateMatrixWorld(true);
     for(const a of this.axles){
       a.rotation.x+=state.travel/.42;
@@ -166,6 +156,20 @@ export class Cabover extends TruckBase{
       a.rotation.z=clamp(Math.atan2(r-l,2.08),-.17,.17);
     }
   }
+};
+export class Cabover extends Articulated(TruckBase){
+  static SPEC=profile('cabover','Tide · Cabover',true);
+  constructor(o){super(o,new.target.SPEC);this.trailer=this.transport=new Transport(this);this.align();}
+  static buildTemplate(s){
+    const root=new T.Group(),paint=s.short?sea:ember;
+    tractor(root,s,paint);platform(root,paint);return root;
+  }
+  rigMore(){
+    this.deck=this.part('fifthWheel');this.tail=this.part('ramp');
+    this.axles=[0,1,2].map(i=>this.part('bogie'+i));
+    this.towAngle=this.heading;this.tailLeaf=this.part('rampLeaf');
+  }
+  workMore(){return {positions:3,deck:DECK,ramp:RUN,kingpin:PIN,bogie:BOGIE};}
   update(dt,time){
     const active=super.update(dt,time);
     this.align();this.transport.step(dt);

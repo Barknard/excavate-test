@@ -206,6 +206,7 @@ export class SimWindow {
   }
 
   shift(J) {
+    this.store.runoff?.join(this.sand);
     this.sites.handoff(J.incoming);
     const s = this.sand, n = s.n, S = FINE, nb = s.nb, BS = S / BLOCK, { ax, d } = J;
     // the river's drawn current comes off (it is laid on again for the new window: preserve.js riverEnds); the water

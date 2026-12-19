@@ -635,7 +635,8 @@ export class Foreman {
     for (let k = 0; k < MAX_TRUCKS - 1; k++) {
       let best = null, bs = -Infinity;
       for (const side of [1, -1]) for (const a of [0, -1.5, 1.5, -3, 3]) for (const r of [0, 1.5, 3]) {
-        const R = QUEUE_D + r + k * SLOT_GAP;
+        const long=C.trucks.some(o=>o.spec?.tipper);
+        const R=QUEUE_D+r+(long?4:0)+k*(long?Math.max(SLOT_GAP,14):SLOT_GAP);
         const x = E.x + sx * side * R + dx * a, z = E.z + sz * side * R + dz * a;
         if (Math.abs(x) > lim || Math.abs(z) > lim || !s.inside(x, z, 2)) continue;
         if (Math.hypot(x - E.x, z - E.z) < SWING_R + 2.2) continue;
@@ -840,8 +841,10 @@ export class Foreman {
         const D = L.D, other = D && C.trucks.some(o => {
           const leg=o._loop;
           if(o===t || leg?.crew!==C || o.parked) return false;
-          if(leg.stage==='tip' && Math.hypot(leg.D.x-D.x,leg.D.z-D.z)<5.5) return true;
-          return leg.stage==='back' && Math.hypot(o.root.position.x-D.x,o.root.position.z-D.z)<5;
+          if(leg.stage==='tip' && Math.hypot(leg.D.x-D.x,leg.D.z-D.z)<(t.trailer||o.trailer?13:5.5)) return true;
+          const tail=o.trailer?.point(o.trailer.tail);
+          return leg.stage==='back' && (Math.hypot(o.root.position.x-D.x,o.root.position.z-D.z)<5 ||
+            tail && Math.hypot(tail.x-D.x,tail.z-D.z)<5);
         });
         if (other) {
           L.waitSince ??= this.now;

@@ -102,6 +102,7 @@ if (store.data.sand || store.data.extras) { store.data.sand = null; store.data.e
 const savedSand = false;
 if (!savedSand) { sand.roughSeed(SEED); sand.fill(DEPTH, SEED); }   // the soft and hard patches follow the seed too
 const audio = new Audio();
+sand.onBite=(x,z,kind,amount,wet)=>audio.bite(x,z,kind,amount,wet);
 audio.setVolume(store.data.volume);
 const particles = new Particles(sand);
 particles.audio = audio;   // row 69: worked-ground looks also make their touch sound (the preserve sets it again in fell.js)
@@ -144,10 +145,10 @@ if(!preserve)seedSandboxYard(SEED);
 let activeSeed = preserve ? preserve.seed : SEED;
 const buildBadge = document.createElement('div');
 buildBadge.id = 'build-badge';
-buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.52);color:#fff8ec;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
+buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.8);color:#fff8ec;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.6 · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.7 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -505,6 +506,7 @@ function placeCamera() {
   if(highland && !cam.perspective){
     const h=preserve.store.heightAt(t.x,t.z);
     aim.y=Math.max(BED+.5,h+.5);
+    cam.elev=THREE.MathUtils.degToRad(40+21*THREE.MathUtils.smoothstep(h,16,84));
     scene.fog.near=92+cam.span*.85;
     scene.fog.far=scene.fog.near+78;
   }
@@ -635,7 +637,7 @@ function updateCamera(dt) {
 }
 
 // ---------------- what the finger does: a hand tool or a machine ----------------
-function select(s, keepView = false) {
+function select(s, keepView = true) {
   if(s===atlas)atlas.note(atlas.held?'Tap the landing spot':'Atlas 8 · Move to open ground, then choose Hook');
   if(s?.assignedTo===road){road.tell('Stop the road project to take over this machine',road.stage);return;}
   if(s?.assignedTo)s=s.assignedTo;
@@ -667,7 +669,7 @@ function select(s, keepView = false) {
   if (typeof s !== 'string') updateSelBox(0);   // (rows 92, 93) the box, stop sign and X show at once, not on the next drawn frame
   wakeRender();
 }
-function commanded(m) { builder.release(m, true); cam.follow = m; wakeRender(); }   // the child's order wins over building a scene
+function commanded(m) { builder.release(m, true); if(m.kind==='pickup' && input.isMoveMode(m))input.lesson?.('move'); wakeRender(); }   // the child's order wins over building a scene
 
 // ---------------- session and saving ----------------
 let started = false, dirtySave = false, saveClock = 0;
@@ -803,8 +805,8 @@ const input = new Input({
 input.setBrush(store.data.brush || 'L');
 scene.add(input.load, input.hand);
 const toolbar = new Toolbar({
-  onTool(id) { audio.unlock(); select(id); },
-  onMachine(m) { audio.unlock(); if (!started) { started = true; daylight.start(); } select(m, true); },
+  onTool(id) { audio.unlock(); select(id); if(input.sel===id)input.lesson?.(id); },
+  onMachine(m) { audio.unlock(); if (!started) { started = true; daylight.start(); } select(m, true); if(input.sel===m && m.kind==='pickup')input.lesson?.('truck'); },
   onSize(v) { input.hooks.setBrush(v); },
   onReset() { audio.unlock(); resetSandbox(); if (audio.ready) audio.tock(); },
   tucked: !!store.data.trayTucked,
@@ -840,12 +842,17 @@ if(preserve?.store.runoff){
     springs.add(new Option(p.name[0].toUpperCase()+p.name.slice(1)+' / '+Math.round(p.h)+' m',String(i)));
   }
   springs.add(new Option('Lake overlook','lake'));
+  const benches=preserve.store.world.benches;
+  const group=document.createElement('optgroup');group.label='Open work areas';
+  for(const [i,p] of benches.entries())group.append(new Option(p.title,'site'+i));
+  springs.append(group);
   springs.style.width='118px';
   springs.onchange=()=>{
     const lake=springs.value==='lake';
-    const p=lake?preserve.store.world.lake:sources[springs.value];if(!p)return;
-    cam.follow=null;cam.vel.set(0,0,0);cam.view='close';cam.span=lake?158:29;cam.perspective=false;
-    cam.target.set(p.x,lake?BED+.5:p.h+.5,p.z);springs.value='';
+    const site=springs.value.startsWith('site');
+    const p=lake?preserve.store.world.lake:site?benches[+springs.value.slice(4)]:sources[springs.value];if(!p)return;
+    cam.follow=null;cam.vel.set(0,0,0);cam.view='close';cam.span=lake?158:site?84:36;cam.perspective=false;
+    cam.target.set(p.x,lake?BED+.5:(p.h??p.level)+.5,p.z);springs.value='';
     layoutCamera();wakeRender();
   };
   document.body.append(springs);
@@ -1034,6 +1041,8 @@ function frameBody(now) {
   if (store.data.quality === 'auto' && quality.sample(dt)) {
     const prev = dpr;
     layoutCamera();
+    // A resized drawing buffer must be painted before this frame is presented.
+    if(dpr!==prev)drawScene();
     if (dpr < prev) playlog.dprDrop(dpr);
   }
 }
@@ -1104,12 +1113,15 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=199',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=200',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 
 // hidden test address ?animals=1: the Nature Preserve's small animals, a mix of them in the sandbox (animals.js)
 if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m) => m.sandboxTest({ scene, camera, sand, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));
+
+import {invite} from './lesson.js';
+invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layoutCamera,setGround,select});
 
 // for testing from the console
 window.excavate = { accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

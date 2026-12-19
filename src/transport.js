@@ -4,7 +4,7 @@ import {clamp,wrapAngle} from './machines/kit.js';
 export const PIN=-1.12, HEIGHT=1.17, DECK=16.2, TAIL=16.84, BOGIE=14.64, RUN=5.3;
 const LENGTH=Math.hypot(RUN,HEIGHT);
 const STAGE=TAIL+RUN+3.25, PLACES=3;
-export function followHitch(previous,p,h){
+export function followHitch(previous,p,h,bogie=BOGIE){
   let travel=0;
   if(previous && Math.hypot(p.x-previous.px,p.z-previous.pz)<3){
     const x=p.x-previous.x,z=p.z-previous.z;
@@ -12,7 +12,7 @@ export function followHitch(previous,p,h){
     h+=clamp(wrapAngle(target-h),-1.1,1.1);
     travel=x*Math.sin(h)+z*Math.cos(h)-BOGIE;
   }
-  return {heading:h,x:p.x-BOGIE*Math.sin(h),z:p.z-BOGIE*Math.cos(h),travel,px:p.x,pz:p.z};
+  return {heading:h,x:p.x-bogie*Math.sin(h),z:p.z-bogie*Math.cos(h),travel,px:p.x,pz:p.z};
 }
 const temp=new Vector3();
 const ease=t=>t*t*(3-2*t);
@@ -22,6 +22,7 @@ export class Transport {
     this.open=false;this.unloading=false;this.task=null;
   }
   get bogie(){return BOGIE;}
+  get tail(){return TAIL;}
   get mind(){return this.host.fleet.mind;}
   get locked(){return this.open||this.ramp>0||!!this.task||this.queue.length>0;}
   get weight(){return this.riders.reduce((a,m)=>a+this.mind.profile(m).heft.mass,0);}
@@ -32,7 +33,7 @@ export class Transport {
   }
   get requested(){return this.riders.length+this.queue.length+(this.task&&!this.unloading?1:0);}
   fits(m){
-    if(((!m.spec||!m.animate)&&m.kind!=='excavator') || m.transport || m.kind==='crane' || m.cargo?.length ||
+    if(((!m.spec||!m.animate)&&m.kind!=='excavator') || m.trailer || m.kind==='crane' || m.cargo?.length ||
       m.load>.001 || m.incoming>0 || m.logs?.length || !this.mind.idle(m))return false;
     const p=this.mind.profile(m),b=p.size.box;
     return b && b.hx<=1.46 && b.hz<=2.69 && p.drive.speed>0;
@@ -49,8 +50,8 @@ export class Transport {
       if(m===this.host||m===except||m.carrier)continue;
       const q=m.root.position;
       if(Math.hypot(q.x-p.x,q.z-p.z)<r+Math.min(2.6,m.radius||2))return false;
-      if(m.transport)for(let d=1;d<TAIL;d+=2){
-        const a=m.transport.point(d);if(Math.hypot(a.x-p.x,a.z-p.z)<r+1.6)return false;
+      if(m.trailer)for(let d=1;d<m.trailer.tail;d+=2){
+        const a=m.trailer.point(d);if(Math.hypot(a.x-p.x,a.z-p.z)<r+1.6)return false;
       }
     }
     return true;

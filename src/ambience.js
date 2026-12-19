@@ -8,6 +8,7 @@
 // It costs nothing until the sound is unlocked, and its few nodes are made once. The day's end fades it with the
 // rest (audio.fadeAll), so the evening goes quiet.
 
+import { MotorMix } from './motorsound.js';
 import { season } from './season.js';
 
 const SEASON = season.now;
@@ -57,6 +58,7 @@ export class Ambience {
     this.seaG = c.createGain(); this.seaG.gain.value = 0;
     s.connect(sl).connect(this.swell).connect(this.seaG).connect(this.out);
     for (const n of [w, wh, b, s]) n.start(0, Math.random() * 1.5);
+    this.falls=new MotorMix(A,this.out,null,1);
     this.wave = 0;
     this.built = true;
   }
@@ -89,7 +91,8 @@ export class Ambience {
     this.windBP.frequency.setTargetAtTime(260 + L.wind * 260 + Math.random() * 160, now, 2.5);
     this.whBP.frequency.setTargetAtTime(1100 + Math.random() * 700, now, 3);
     this.brookG.gain.setTargetAtTime(L.brook * 0.035, now, TC);
-    if (L.brook > .12) A.field.play('river', 1, this.brookG);
+    if (L.brook > .12) A.field.play('river', 1-.48*L.drop, this.brookG,1.12-.23*L.depth);
+    this.falls.drive('falls',L.drop*.14,.91+.21*L.drop-.14*L.depth,1700+L.drop*2900,.48);
     this.seaG.gain.setTargetAtTime(L.sea * 0.05, now, TC);
   }
 
@@ -97,7 +100,7 @@ export class Ambience {
   look() {
     const s = this.sand, f = this.focus(), z = Math.max(8, this.zoom() || 16);
     const near = Math.max(0, Math.min(1, 1.25 - z / 70));    // zoomed far out: the small sounds fade under the wind
-    let moving = 0, still = 0, n = 0;
+    let moving = 0, still = 0, n = 0, energy=0, column=0;
     if (s.inside(f.x, f.z, -R)) {
       for (let dz = -R; dz <= R; dz += 1.25) for (let dx = -R; dx <= R; dx += 1.25) {
         if (dx * dx + dz * dz > R * R) continue;
@@ -105,10 +108,20 @@ export class Ambience {
         n++;
         if (!s.inside(x, zz, 0)) continue;
         const k = s.cellAt(x, zz);
-        if (k < 0 || s.w[k] < 0.03) continue;
-        const v = s.vx && s.vz ? Math.hypot(s.vx[k], s.vz[k]) : 0;
-        const run = s.shore && s.shore[k] === 255 ? 0 : v > 0.02 ? 1 : 0;
-        if (run) moving++; else still++;
+        if(k<0)continue;
+        const d=s.waterDepth?s.waterDepth(k):s.w[k];
+        if(d<.008)continue;
+        const share=s.streamArea?Math.min(1,s.stream[k]/d):0;
+        const vx=(s.vx?.[k]||0)*(1-share)+(share?s.streamX[k]*share:0);
+        const vz=(s.vz?.[k]||0)*(1-share)+(share?s.streamZ[k]*share:0);
+        const v=Math.hypot(vx,vz);
+        if(s.shore?.[k]===255 || v<=.02){still++;continue;}
+        moving++;column+=d;
+        // Height lost along the actual current, not altitude above sea level.
+        const x1=x+vx*1.5/v,z1=zz+vz*1.5/v;
+        if(!s.inside(x1,z1,0))continue;
+        const fall=Math.max(0,s.surfaceAt(x,zz)-s.surfaceAt(x1,z1));
+        energy+=Math.min(1,fall*1.6)*Math.min(1,v/2)*Math.min(1,d*9);
       }
     }
     n = Math.max(1, n);
@@ -118,9 +131,9 @@ export class Ambience {
     const g = s.inside(f.x, f.z, 0) ? s.heightAt(f.x, f.z) : this.base;
     let brookOut = brook, seaOut = sea;
     if (this.world) {
-      // the river runs all the time, held to its level in the sim: its babble comes from how near it is
+      // The static legacy river uses proximity. Live sources need moving water.
       const rv = this.world.riverAt(f.x, f.z), rd = Math.max(0,rv.d-rv.hw+2.4), riv = Math.max(0, Math.min(1, 1 - (rd - 2.4) / 9));
-      brookOut = Math.max(brook, riv * (0.45 + 0.55 * near));
+      if(!this.world.runoff)brookOut = Math.max(brook, riv * (0.45 + 0.55 * near));
       seaOut = Math.max(0, sea - riv * 0.7);
       const W = this.world.weights(f.x, f.z);
       // meadow, forest, jungle, mountain, canyon, desert, beach, swamp
@@ -137,7 +150,7 @@ export class Ambience {
     if (SEASON === 'winter') { birds *= this.world ? 0.15 + 0.85 * (this.world.weights(f.x, f.z)[2] || 0) : 0.15; wind += 0.06; }
     else if (SEASON === 'spring') birds = birds * 1.3 + 0.03;
     else if (SEASON === 'autumn') birds *= 0.7;
-    return { wind: Math.min(1, wind), brook: brookOut, sea: seaOut, birds: Math.min(1, birds) };
+    return { drop:near*Math.min(1,energy/6),depth:Math.min(1,column/Math.max(1,moving)),wind: Math.min(1, wind), brook: brookOut, sea: seaOut, birds: Math.min(1, birds) };
   }
 
   // one small bird: a few quick whistled notes, a different little song each time

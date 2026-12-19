@@ -87,11 +87,11 @@ export class Machine {
     this.rig();
     this.contacts = gatherContacts(this.model);
     this.sinkY = 0; this.grip = 1; this.turnGrip = 1; this.slip = 0; this.climb = 0; this.wet = 0;
-    this.heftSpec = HEFT[spec.kind] || {};
+    this.heftSpec = spec.heft || HEFT[spec.kind] || {};
     this.heft = new Heft(this.heftSpec);
     this.rutAt = null; this.rutAcc = 0;
     this.addInstanceParts();
-    this.voice = audio && typeof audio.machineVoice === 'function' ? audio.machineVoice({ ...(spec.voice || {}), id: spec.kind, at: this.root.position }) : null;
+    this.voice = audio && typeof audio.machineVoice === 'function' ? audio.machineVoice({ ...(spec.voice || {}), id: spec.kind, steer: spec.steer, engine: spec.tipper ? (spec.short ? "tandem" : "tridem") : spec.kind, at: this.root.position }) : null;
     this.placeOnGround(1);
     this.root.updateMatrixWorld(true);
   }
@@ -898,7 +898,7 @@ export class Machine {
     const pos = this.root.position;
     const nh = this.heading + dh;
     // the rear axle follows its own track (no swinging out of the tail); crawlers and articulated machines pivot mid-way
-    const pz = d > 0 || this.transport ? this.spec.pivot || 0 : 0, mh = this.heading + dh / 2;   // (backing pivots mid-way: it keeps the steering simple)
+    const pz = d > 0 || this.trailer ? this.spec.pivot || 0 : 0, mh = this.heading + dh / 2;   // (backing pivots mid-way: it keeps the steering simple)
     let nx = pos.x + Math.sin(this.heading) * pz + Math.sin(mh) * d - Math.sin(nh) * pz;
     let nz = pos.z + Math.cos(this.heading) * pz + Math.cos(mh) * d - Math.cos(nh) * pz;
     [nx, nz] = this.clampXZ(nx, nz);
@@ -1040,7 +1040,7 @@ export class Machine {
       const goal = this.routeGoal(s);
       if (s.rear) {
         const h = this.heading, r = s.rear;
-        if (Math.hypot(pos.x - Math.sin(h) * r.reach - r.x, pos.z - Math.cos(h) * r.reach - r.z) < 0.45) { s.arrived = true; return 0; }
+        if (this.rearError(r) < 0.45) { s.arrived = true; return 0; }
       } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < 0.3)) {
         s.routeDone = true; return undefined;
       }
@@ -1056,7 +1056,7 @@ export class Machine {
       s.route = null;
       if (s.rear) {
         const h = this.heading, r = s.rear;
-        const e = Math.hypot(pos.x - Math.sin(h) * r.reach - r.x, pos.z - Math.cos(h) * r.reach - r.z);
+        const e = this.rearError(r);
         if (e < 0.5 || (s.routeTries || 0) >= 3) { s.arrived = true; return 0; }
         return 0;   // not quite there (part of the way, or pushed off line): plan again from here
       }
@@ -1070,7 +1070,7 @@ export class Machine {
     const v = Math.min(rem, dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3));
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
     if (moved === 0 && v > 1e-6) return 0;   // something in the way: the blocked logic above deals with it
-    s.rd += this.transport ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
+    s.rd += this.trailer ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {
       s.ri++; s.rd = 0;
       // pushed off the plan (a bump, the edge, grip): plan again from here
@@ -1289,7 +1289,7 @@ export class Machine {
       this.voice.setWork(running ? this.work : 0);
       const at=this.root.position;
       const surface=materialTypes[this.sand.materialAt(at.x,at.z)];
-      this.voice.setMove(running ? moving : 0, surface.firm, this.wet, surface.grain);
+      this.voice.setMove(running ? moving : 0, surface.firm, this.wet, surface.grain,surface.name,moving?this.sand.sample(this.sand.w,at.x,at.z):0);
       this.voice.beepReverse(running && this.reversing && Math.abs(this.v) > 0);
     }
     strainStep(this, dt, load, running);   // row 101: working hard, the engine lugs and puffs (strain.js)
@@ -1401,6 +1401,14 @@ export class Machine {
     return out;
   }
   // stand so the rear faces T, `reach` behind the centre (trucks, the backhoe): drive past, then back up to it
+  rearError(r){
+    const p=this.root.position,h=this.heading;
+    if(this.trailer){
+      const v=this.trailer.point(r.reach+this.spec.pivot);
+      return Math.hypot(v.x-r.x,v.z-r.z);
+    }
+    return Math.hypot(p.x-Math.sin(h)*r.reach-r.x,p.z-Math.cos(h)*r.reach-r.z);
+  }
   approachRear(T, reach, extra = {}) {
     if (this.spec.steer !== 'wheel') return this.approachRearOld(T, reach, extra);
     // planned when the step starts: which way round to come in, where to stop, and the backing in

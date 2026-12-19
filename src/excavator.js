@@ -1076,7 +1076,7 @@ export class Excavator {
     this.audio.setEngine(this.rpm, running);
     const atTrack=this.root.position;
     const trackType=GROUND[this.sand.materialAt(atTrack.x,atTrack.z)];
-    this.audio.setTracks(moving,trackType.firm,this.sand.sample(this.sand.m,atTrack.x,atTrack.z));
+    this.audio.setTracks(moving,trackType.firm,this.sand.sample(this.sand.m,atTrack.x,atTrack.z),trackType.name,this.sand.sample(this.sand.w,atTrack.x,atTrack.z));
     this.root.updateMatrixWorld(true);
     this.applyPose();
     if (this.state === 'digging' && this._ps !== undefined) {

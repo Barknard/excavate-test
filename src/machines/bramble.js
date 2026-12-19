@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoadRoller } from './roller.js';
-import { KIND } from '../materials.js';
+import { KIND, GROUND } from '../materials.js';
 import { LAMPS } from '../lights.js';
 import { CB, HEFT, cyl, torus, sphere, tube, rbox, marker, clamp } from './kit.js';
 
@@ -149,6 +149,13 @@ export class Bramble extends RoadRoller {
   }
   animate(dt){
     if(!this.steps[0]?.work || !this.v)this.work=0;
+    // Two tripod groups touch down per metre of gait.
+    const beat=Math.floor(this.travel*2);
+    if(this.lastBeat!==undefined && this.lastBeat!==beat && this.v){
+      const {x,z}=this.root.position;
+      this.audio?.touch?.(this.sand.sample(this.sand.w,x,z)>.03?'water':GROUND[this.sand.materialAt(x,z)].name,x,z,.15);
+    }
+    this.lastBeat=beat;
     const k=1-Math.exp(-dt*10);
     this.open+=((this.work>.1?1:0)-this.open)*k;
     this.stride+=(Math.min(1,Math.abs(this.v)/Math.max(.001,dt)*1.7)-this.stride)*k;

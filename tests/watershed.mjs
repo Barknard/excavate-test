@@ -48,3 +48,44 @@ test('pan to a running stream and back to resting dirt without reactivating the 
   for(let n=0;n<15;n++)s.step(1/60);
   assert.ok(s.h[i]<level);
 });
+
+test('springs prime dry beds once then taper even if a source is dammed',()=>{
+  g.reset();
+  const p=r.sources[0],W=r.width;
+  for(const d of [-1,1,W,-W,W+1,W-1,1-W,-1-W])r.edit[p.k+d]=40;
+  r.step();
+  for(const src of r.sources)assert.equal(src.flow,src.rate*4);
+  for(let n=0;n<320;n++)r.step();
+  assert.ok(r.sources.every(src=>src.surge===0 && src.flow<=src.rate));
+  assert.ok(r.sources.some(src=>src.reach>=8));
+  assert.ok(r.depth[p.k]<=2.6 && p.reach===0);
+  r.edit.fill(0);
+  for(let n=0;n<20;n++)r.step();
+  assert.equal(p.surge,0);
+  g.reset();
+});
+
+test('water pours, stream flow and a tyre wake exchange volume once across scales',()=>{
+  const s=new Sand(512,64);s.rock=new Float32Array(s.h.length);
+  const win=new SimWindow(s,g);s.far=win;win.loadAll();
+  const p=r.sources[0];
+  for(let i=0;i<50;i++)r.advance(.1,s);
+  while(win.update(p.x,p.z)){}
+  const scale=(s.dx/r.CS)**2;
+  const volume=()=>r.out+r.depth.reduce((a,b)=>a+b,0)+s.waterTotal*scale;
+  const before=volume(),initial=s.sample(s.w,p.x,p.z);
+  s.addWater(p.x,p.z,.25,12);
+  assert.ok(s.sample(s.w,p.x,p.z)>initial);
+  r.join(s);
+  assert.ok(Math.abs(r.joined-12*scale)<1e-7);
+  assert.ok(Math.abs(volume()-before-12*scale)<1e-7);
+  const joined=r.joined;r.sync(s);r.join(s);assert.equal(r.joined,joined);
+  const wake=s.moveWater(p.x,p.z,.28,p.x+2,p.z+2,.2);
+  assert.ok(wake>0 && r.drawn>0);
+  assert.ok(Math.abs(volume()-before-12*scale)<1e-7);
+  const k=s.cellAt(p.x,p.z);
+  s.shore[k]=255;s.w[k]=.2;s.waterTotal+=.2;
+  r.join(s);
+  assert.equal(s.w[k],Math.fround(.2));
+  g.reset();
+});

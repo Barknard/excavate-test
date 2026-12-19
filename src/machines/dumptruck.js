@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import {Articulated,tractor} from './semi.js';
+import {HEIGHT,PIN} from '../transport.js';
+import {axle} from './kit.js';
 import * as FD from '../fleetdetail.js';
 import { DIGGERS, recruit, greet, helpOrder, letGo, areasOf, sourceSpot, haulAwaySpots } from '../team.js';
 import { dropFor, sandSpots, showAuto, pileAxes, setUnloadSpot, unloadSpotOf } from '../teamup.js';
@@ -55,6 +58,8 @@ export class DumpTruck extends TruckBase {
   static buildTemplate(spec = DUMP) {
     const BC = spec.bedColor ?? RD;   // the bed's paint (its ribs, rails and hinges stay dark)
     const root = new THREE.Group();
+    const frame=spec.tipper?tipperFrame(root,spec):root;
+    if(!spec.tipper){
     const b = new CB();
     const c = truckChassis(b, Y);
     FD.truck(b, 7);
@@ -65,16 +70,17 @@ export class DumpTruck extends TruckBase {
     marker(root, 'exhaustAt', ...c.ex);
     lampMarker(root, 0, c.l0); lampMarker(root, 1, c.l1); tailMarkers(root, c.tail);
     truckWheels(root);
+    }
     // the tipper body
     const bed = new THREE.Group(); bed.name = 'bed';
-    bed.position.set(...DUMP.PIV);
+    bed.position.set(...spec.PIV);
     const d = new CB();
-    const BL = 2.6, BW = 1.95, BH2 = 0.62;
+    const BL=spec.tub?.length??2.6, BW=spec.tub?.width??1.95, BH2=spec.tub?.height??.62;
     d.add(box(BW, 0.08, BL), BC, 0, 0.04, BL / 2);
     for (const sx of [-1, 1]) {
       d.add(box(0.06, BH2, BL), BC, sx * (BW / 2 - 0.03), BH2 / 2 + 0.04, BL / 2);
       d.add(box(0.1, 0.08, BL + 0.05), DK, sx * (BW / 2 - 0.03), BH2 + 0.06, BL / 2);
-      for (const z of [0.35, 0.95, 1.55, 2.15]) d.add(box(0.05, BH2, 0.08), DK, sx * (BW / 2 + 0.02), BH2 / 2 + 0.04, z);
+      for (const z of (spec.tipper?Array.from({length:10},(_,i)=>.29+i*(BL-.58)/9):[.35,.95,1.55,2.15])) d.add(box(0.05, BH2, 0.08), DK, sx * (BW / 2 + 0.02), BH2 / 2 + 0.04, z);
       d.add(box(0.12, 0.1, BL), DK, sx * 0.42, -0.04, BL / 2);
     }
     d.add(box(BW, 1.04, 0.08), BC, 0, 0.52, BL);                                    // front wall
@@ -96,7 +102,7 @@ export class DumpTruck extends TruckBase {
     load.name = 'loadMesh'; load.visible = false; load.castShadow = true;
     load.position.set(0, 0.08, BL / 2);
     bed.add(load);
-    root.add(bed);
+    frame.add(bed);
     return root;
   }
 
@@ -160,7 +166,8 @@ export class DumpTruck extends TruckBase {
     const q0 = this.root.position, far = z && Math.hypot(z.x - q0.x, z.z - q0.z) > 8;
     if (!z || (j && j.tries > (far ? 12 : 4))) {
       const [fx, fz] = this.fwd(), q = this.root.position;
-      const [x, zz] = this.clampXZ(q.x - fx * 3.2, q.z - fz * 3.2, 0.5);
+      const tail=this.trailer?.point(this.trailer.tail+.81);
+      const [x,zz]=this.clampXZ(tail?.x??q.x-fx*3.2,tail?.z??q.z-fz*3.2,.5);
       z = { x, z: zz, cells: null };
     }
     const p = new THREE.Vector3(z.x, this.ground(z.x, z.z), z.z); p.order = true; p.area = true; p.haul = true;
@@ -295,21 +302,22 @@ export class DumpTruck extends TruckBase {
     // row 78: the load is a heap of the sand that went in (loadheap.js), laid where each grain landed, so no two loads
     // look alike; it stands in for the model's old mound (same name, so hulls and paint still pass it by)
     const old = this.part('loadMesh');
-    this.heap = new LoadHeap({ w: 1.84, l: 2.48, nx: 16, nz: 20, cap: this.capacity, fullH: 0.42, wallH: 0.56, hold: BED_HOLD, lip: 'z0' });
+    this.heap = new LoadHeap({ w:(this.spec.tub?.width??1.95)-.11, l:(this.spec.tub?.length??2.6)-.12, nx:16,nz:this.spec.tipper?48:20,cap:this.capacity,fullH:this.spec.tipper?.53:.42,wallH:(this.spec.tub?.height??.62)-.06, hold: BED_HOLD, lip: 'z0' });
     this.loadMesh = this.heap.mesh; this.loadMesh.name = 'loadMesh';
     this.loadMesh.position.set(0, 0.08, 0.06);
     old.parent.add(this.loadMesh); old.removeFromParent();
-    this.bedRam = new Ram(this.model, 0.1, 0.5, CH);
+    this.bedRam = this.deck?new Ram(this.deck,.128,.61,CH,[-.42,.42]):new Ram(this.model,.1,.5,CH);
     this._a = new THREE.Vector3(0, 0.5, 0.5); this._b = new THREE.Vector3();
+    if(this.deck)this._a.set(0,-.13,-.35);
     this.spd0 = 0; this.ax = 0; this.az = 0;
     this.slide = {}; this.gateS = {}; this.gateA = 0;   // row 102 (slide.js)
     this.applyBed();
   }
   applyBed() {
-    const th = -this.tilt, P = DUMP.PIV;
+    const th = -this.tilt, P = this.spec.PIV;
     this.bed.rotation.x = th;
     this.gate.rotation.x = this.gateA || 0;   // row 102: the tailgate hangs from its top hinge and swings (gateStep)
-    const y0 = -0.02, z0 = 2.3;
+    const y0 = -0.02, z0 = this.spec.tipper?this.spec.tub.length-.57:2.3;
     this._b.set(0, P[1] + y0 * Math.cos(th) - z0 * Math.sin(th), P[2] + y0 * Math.sin(th) + z0 * Math.cos(th));
     this.bedRam.set(this._a, this._b);
   }
@@ -340,10 +348,10 @@ export class DumpTruck extends TruckBase {
   plan(o) {
     return [
       ...(o.pullOut ? [this.pullOut(2.4)] : []),
-      ...this.approachRear(o, 2.75),
-      { k: 'anim', dur: this.spec.RAISE_T, fn(k, dt) { if (!this.plantMap) plant(this, true); this.tilt = tipEase(k, this.spec.TIP_RAMP) * DUMP.TIP; this.pour(dt); this.work = 0.8; return 0.85; } },
+      ...this.approachRear(o,this.spec.tipReach??2.75),
+      { k: 'anim', dur: this.spec.RAISE_T, fn(k, dt) { if (!this.plantMap) plant(this, true); this.tilt = tipEase(k, this.spec.TIP_RAMP) * this.spec.TIP; this.pour(dt); this.work = 0.8; return 0.85; } },
       { k: 'anim', dur: 8, fn(k, dt, s) { this.pour(dt); if (s.t > 1.2 && this.load <= 0) s.t = s.dur; this.work = 0.6; return 0.7; } },
-      { k: 'anim', dur: this.spec.LOWER_T, fn(k, dt) { this.tilt = (1 - tipEase(k, this.spec.TIP_RAMP)) * DUMP.TIP; this.pour(dt, k > 0.4 ? 4 : 1.5); this.work = 0.6; if (k >= 1) plant(this, false); return 0.6; } },
+      { k: 'anim', dur: this.spec.LOWER_T, fn(k, dt) { this.tilt = (1 - tipEase(k, this.spec.TIP_RAMP)) * this.spec.TIP; this.pour(dt, k > 0.4 ? 4 : 1.5); this.work = 0.6; if (k >= 1) plant(this, false); return 0.6; } },
       this.straight(1.8),
     ];
   }
@@ -361,16 +369,17 @@ export class DumpTruck extends TruckBase {
       want = slideStep(this.slide, dt, Math.max(0, this.tilt - this.pitch), this.loadMat | 0, this.loadMoist || 0, this.load, this.capacity, this.spec.slide || SLIDE);
       if (!(want > 0)) return;
     }
-    const G = this.particles.grains, h = this.heading, fx = Math.sin(h), fz = Math.cos(h);
+    const G = this.particles.grains, h = this.towAngle??this.heading, fx = Math.sin(h), fz = Math.cos(h);
     // from the heap's tailgate end: where the sand still lies across it, as high as it stands (so each dump runs out its
     // own way and lays its own heap on the ground)
     const got = this.heap.pick(_hp);
     const lx = got ? clamp(_hp.x, -0.8, 0.8) : (Math.random() - 0.5) * 1.5, ly = 1.02 + (got ? Math.min(0.4, _hp.h) : Math.random() * 0.3 * Math.min(1, this.load / (this.capacity * 0.4)));
-    const T = this.local(lx, -2.12), sp = (0.7 + 0.9 * clamp(this.tilt, 0, 1)) * (1 + 0.4 * (this.slide.rush || 0));   // (a slab rushes out faster)
-    const out = G.pourLoad(this, want, T.x, this.root.position.y + ly, T.z, -fx * sp, -0.3, -fz * sp, 0.22, null);
+    const T = this.deck?this.bed.localToWorld(new THREE.Vector3(lx,ly-.95,-.07)):this.local(lx,-2.12), sp = (0.7 + 0.9 * clamp(this.tilt, 0, 1)) * (1 + 0.4 * (this.slide.rush || 0));   // (a slab rushes out faster)
+    const outlet=this.deck?T.y:this.root.position.y+ly;
+    const out = G.pourLoad(this, want, T.x, outlet, T.z, -fx * sp, -0.3, -fz * sp, 0.22, null);
     if (!out) return;
-    const P = this.local(0, -2.7 - this.tilt * 0.3);
-    _w.set(T.x, this.root.position.y + ly, T.z);
+    const P = this.deck?this.trailer.point(this.trailer.tail+.8):this.local(0,-2.7-this.tilt*.3);
+    _w.set(T.x,outlet,T.z);
     if (Math.random() < 0.5) this.particles.fines(_w, 1, this.loadMoist, this.loadMat);
     if (this.loadMat !== 2 && this.loadMoist < 0.5 && Math.random() < dt * 6) { _w.set(P.x, this.ground(P.x, P.z) + 0.1, P.z); this.particles.dust(_w, 1); }
   }
@@ -379,7 +388,7 @@ export class DumpTruck extends TruckBase {
   catchGrain(x, y, z, frame) {
     if (this.tilt > 0.05 || this.parked) return false;
     const v = partLocal(this, this.bed, x, y, z, frame);
-    if (v.x < -0.92 || v.x > 0.92 || v.z < 0.06 || v.z > 2.54 || v.y > 1.2) return false;
+    if (Math.abs(v.x)>this.heap.w/2 || v.z < .06 || v.z>this.heap.l+.06 || v.y > 1.2) return false;
     const top = this.heap.surfaceAt(v.x, v.z - 0.06);
     if (v.y >= 0.1 + Math.max(0, top)) return false;
     this.heap.hit(v.x, v.z - 0.06);   // (its sand lies where it landed)
@@ -394,7 +403,7 @@ export class DumpTruck extends TruckBase {
     if (this.tilt > 0.05 || this.parked) return false;
     this.bed.updateWorldMatrix(true, false);
     const v = (this._ob || (this._ob = new THREE.Vector3())).set(x, this.bedWorld().y, z).applyMatrix4((this._obM || (this._obM = new THREE.Matrix4())).copy(this.bed.matrixWorld).invert());
-    return v.x > -0.92 + inset && v.x < 0.92 - inset && v.z > 0.06 + inset && v.z < 2.54 - inset;
+    return Math.abs(v.x)<this.heap.w/2-inset && v.z>.06+inset && v.z<this.heap.l+.06-inset;
   }
   takeGrain(vol, moist, mat) {
     const a = this.receive(vol, moist, mat >= 0 ? mat : this.loadMat);
@@ -419,10 +428,73 @@ export class DumpTruck extends TruckBase {
   animateMore(dt) { this.gateA = gateStep(this.gateS, Math.min(dt, 0.05), this.tilt, this.slide.rush || 0, (this.spec.slide || SLIDE).gate, -this.pitch); this.applyBed(); this.sloshLoad(Math.min(dt, 0.05)); }
 }
 
-// ------------------------------------------------------------------ four of them, each a different bed
-// (Eddie: "give me four dump trucks total. each a different color bed"). The same truck in every way (orders, teamwork,
-// loads, the foreman's crews: they are all kind 'dumptruck'), only the bed's paint, the tool bar picture and the
-// tooltip differ. Red is the original DumpTruck; the cab stays the usual yellow on all four.
+// Keep the dumptruck job API. The contact planner uses the same articulated
+// chain as a transporter, with a much shorter tandem or tridem under the tub.
+function endDump(name,color,short){
+  const length=short?7.6:8.65,tail=length+.85,bogie=tail-(short?1.61:1.99);
+  const height=.84,width=2.44;
+  const spec={...DUMP,tipper:true,short,bedColor:color,look:'dumptruck-'+name,tray:'dumptruck-'+name,
+    label:(short?'Blue':'Green')+' End Dump',speed:short?2.68:2.49,turnR:short?5.48:6.2,
+    radius:short?2.7:3.35,halfSize:{x:1.25,y:2.7,z:short?2.35:2.81},
+    boxOffset:{x:0,y:0,z:short?0:.46},discs:[[short?1.3:2.21,1.1],[.42,1.1],[PIN,1.15]],
+    bed:[0,HEIGHT+.15+height,PIN-tail+length*.5],PIV:[0,.15,-tail],TIP:.82,
+    tipReach:tail-PIN+.81,RAISE_T:short?5.1:5.8,LOWER_T:4.4,capacity:short?485:555,
+    voice:{kind:'big',pitch:short?.68:.61,gain:.54},
+    heft:{...HEFT.dumptruck,mass:short?1.89:2.14,spread:1.43,load:short?2.43:2.78,heavy:true,
+      shift:{p:.018,y:.07,at:-1,back:.45}},
+    tub:{length,width,height,tail,bogie}};
+  return class EndDump extends Articulated(DumpTruck){
+    static SPEC=spec;
+    constructor(o){
+      super(o);
+      const host=this;
+      this.trailer={tail,bogie,
+        get weight(){return host.load/host.capacity*spec.heft.load;},
+        get locked(){return host.tilt>.01;},
+        point(d,x=0,y=0){return host.deck.localToWorld(new THREE.Vector3(x,y,-d));}};
+      this.align();
+    }
+    workMore(){return {...spec.tub,kingpin:PIN,tipReach:spec.tipReach,raise:spec.RAISE_T,lower:spec.LOWER_T,parkGap:1.3};}
+    bedWorld(){return this.bed.localToWorld(this._bed.set(0,height+.04,length*.5));}
+    update(dt,time){
+      const busy=super.update(dt,time);
+      this.align();return busy;
+    }
+    hitPoints(){
+      const pts=super.hitPoints().slice();
+      for(let d=1;d<tail;d+=1.6)pts.push(this.trailer.point(d));
+      return pts;
+    }
+    rigMore(){
+      this.deck=this.part('fifthWheel');
+      this.axles=Array.from({length:short?2:3},(_,i)=>this.part('bogie'+i));
+      this.towAngle=this.heading;
+      super.rigMore();
+    }
+  };
+}
+
+function tipperFrame(root,s){
+  tractor(root,s,s.short?0xe7e8e4:0x243745);
+  const deck=new THREE.Group();deck.name='fifthWheel';root.add(deck);
+  deck.position.set(0,HEIGHT,PIN);
+  const {tail,bogie}=s.tub,b=new CB(),count=s.short?2:3;
+  for(const side of [-1,1]){
+    b.add(box(.21,.26,tail+.26),DK,side*.73,-.061,-tail/2+.16);
+    b.add(box(.22,.18,.26),ST,side*.76,.11,-tail);
+    for(let j=0;j<9;j++)b.add(box(.07,.08,.34),j%2?Y:ST,side*1.19,.06,-tail+.39+j*(tail-.85)/8);
+    b.add(box(.32,.38,.045),DK,side*.99,-.48,-tail+.17);
+  }
+  for(let z=.4;z<tail;z+=1.3)b.add(box(2.22,.14,.11),DK,0,.02,-z);
+  b.add(box(2.4,.19,.19),DK,0,-.12,-tail);
+  b.build(deck);
+  tailMarkers(deck,{x:1,y:-.12,z:-tail-.11,rx:.85,rw:.12});
+  for(let i=0;i<count;i++){
+    const a=axle(deck,'bogie'+i,[.95,-.95],.42,.51,-bogie+(i-(count-1)*.5)*1.04,ST,{dual:true});
+    delete a.userData.contact;a.position.y-=HEIGHT;
+  }
+  return deck;
+}
 function painted(name, color) {
   const Name = name[0].toUpperCase() + name.slice(1);
   const spec = { ...DUMP, label: Name + ' Dump Truck', bedColor: color, look: 'dumptruck-' + name, tray: 'dumptruck-' + name };
@@ -431,8 +503,8 @@ function painted(name, color) {
   return C;
 }
 export const YellowDumpTruck = painted('yellow', 0xf7c823);
-export const BlueDumpTruck = painted('blue', BL);
-export const GreenDumpTruck = painted('green', 0x3f9c4e);
+export const BlueDumpTruck = endDump('blue',BL,true);
+export const GreenDumpTruck = endDump('green',0x3f9c4e,false);
 export const DUMP_TRUCKS = [YellowDumpTruck, DumpTruck, BlueDumpTruck, GreenDumpTruck];
 
 // ------------------------------------------------------------------ recipe

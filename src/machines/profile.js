@@ -67,7 +67,8 @@ function driveSpec(m) {
 export function profileOf(m) {
   if (!m) return null;
   const kind = kindOf(m);
-  if (cache.has(kind)) return cache.get(kind);
+  const key=m.spec?.tipper?m.spec.look:kind;
+  if (cache.has(key)) return cache.get(key);
   const S = m.spec || {}, D = driveSpec(m);
   const H0 = m.heft || new Heft(HEFT[kind] || {}), hl = (m.heftSpec && m.heftSpec.load) ?? (HEFT[kind] && HEFT[kind].load) ?? D.load ?? 0;
   const hs = { mass: H0.mass0, spread: H0.spread, track: H0.track, tread: H0.tread, load: hl };
@@ -86,7 +87,7 @@ export function profileOf(m) {
     },
     drive: {
       speed: D.speed,                                       // top speed on flat dry going (m/s)
-      reverse: D.speed * (DRIVE.revK[steer] ?? 1),          // backing
+      reverse: D.speed * (m.trailer?.55:1) * (DRIVE.revK[steer] ?? 1),          // backing
       turnR: D.turnR,                                       // wheels: tightest turning circle's radius (m)
       turnRate: D.turnRate,                                 // tracks, skid steers: turning on the spot (rad/s)
       pivot: D.pivot,                                       // where along it the rear axle turns about (m)
@@ -95,6 +96,7 @@ export function profileOf(m) {
       tol: D.tol ?? DRIVE.tol[steer] ?? 0.12,               // how near the goal counts as there
       aim: D.aim ?? DRIVE.aim,                              // turning on the spot: until within this of the way (rad)
       turnGrip: D.turnGrip,                                 // whether soft going slows its turn on the spot
+      articulated:!!m.trailer, bogie:m.trailer?.bogie, tail:m.trailer?.tail,
       spinsInPlace: steer !== 'wheel',
     },
     heft: { mass: hs.mass, spread: hs.spread, track: !!hs.track, tread: hs.tread, load: hs.load, heavy },
@@ -107,7 +109,7 @@ export function profileOf(m) {
     },
     action: D.action || null,
   };
-  cache.set(kind, p);
+  cache.set(key, p);
   return p;
 }
 

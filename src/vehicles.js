@@ -171,6 +171,10 @@ export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTe
     const S = C.SPEC;
     let spot = null;
     if(S.kind==='mobilecrane')spot={x:-44.8,z:-9,heading:0};
+    if(S.tipper){
+      const side=S.short?1:-1;
+      spot={x:side*22,z:side*44,heading:side*Math.PI/2};
+    }
     if(S.action==='transport'){
       const side=S.short?1:-1;
       spot={x:side*18,z:side*51.6,heading:side*Math.PI/2};

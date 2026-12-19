@@ -331,7 +331,8 @@ export class Flora {
       if (wet > 0.0) continue;
       if (geo && geo.rockAt(x, z)) continue;   // row 60: the bare rock round the spring and the river's boulders (geology.js)
       const slope = st.slopeAt(x, z);
-      if (slope > 0.9) continue;
+      if(Wd.wild && Wd.benches.some(q=>(x-q.x)**2*.72+(z-q.z)**2<32*32))continue;
+      if (slope > (Wd.wild?1.18:.9)) continue;
 
       const g = st.kindAt(x, z);
       const soilWet = st.moisture(x,z);
@@ -389,6 +390,10 @@ export class Flora {
       rate.reeds += shore*.19*reedClim;
       rate.pebbles += .06*(1-stand)*(w[B.CANYON]+w[B.MOUNTAIN]+w[B.DESERT]);
       rate.boulder *= .48+1.3*stand;
+      if(Wd.wild && SP>2){
+        rate.boulder+=.21*smooth((slope-.21)/.47)*(w[B.MOUNTAIN]+w[B.CANYON]);
+        rate.pebbles+=.10*smooth((slope-.15)/.48);
+      }
 
       // Season shifts (continuous pine <-> snowpine via snowProb, tropical evergreen shift, frost fade)
       if (SEASON === 'winter') {

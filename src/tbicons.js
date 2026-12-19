@@ -371,7 +371,9 @@ export const TRAY = {
 // the four dump trucks' buttons, one per bed colour (yellow, red, blue, green), each also tinted with its colour so two
 // little ones can tell "the blue truck" from "the green truck" at a glance. Keys: the truck's spec.tray (dumptruck.js).
 for (const [name, bed, bedDk] of [['yellow', '#f9cf2e', '#d49a0a'], ['red', '#e0553b', '#a8361f'], ['blue', '#3d8fd6', '#255f96'], ['green', '#4caf55', '#2c7a35']]) {
-  TRAY['dumptruck-' + name] = dumpIcon(bed, bedDk);
+  TRAY['dumptruck-' + name] = name==='blue'||name==='green'
+    ?wrap(`<path fill="${bed}" d="M2 15h37l-3 22H5Z"/><path d="M9 19v14m7-14v14m7-14v14m7-14v14" stroke="${bedDk}"/><path fill="#e9e4d9" d="M4 38h37V19h13l7 12v12H4Z"/><path d="M45 23h7l4 8H45Z" fill="#90d8f4"/>${wheel(9,44,5)}${wheel(20,44,5)}${wheel(36,44,5)}${wheel(54,44,6)}`)
+    :dumpIcon(bed, bedDk);
 }
 // button colours for a machine picture that has its own (face, shadow edge); toolbar.js uses them while not picked
 export const TRAY_TINT = {

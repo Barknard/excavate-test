@@ -128,7 +128,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // ------------------------------------------------------------------ footprints
 function body(m) {
   if (m._body) return m._body;
-  let b = BODY[m.kind];
+  let b = m.spec?.tipper ? null : BODY[m.kind];
   if (!b) b = m.discs ? m.discs.map(([z, r, x]) => [z, r, x || 0]) : [[0, m.radius ?? 1.9, 0]];
   m._body = b.map((d) => d.slice());
   m._nb0 = b.length;   // the fitted circles; the box corners follow
@@ -167,13 +167,13 @@ export function feet(m) {
   for (const d of B) out.push(d);
   m.nBody = B.length;
   let R = m._bodyR;
-  if(m.transport){
+  if(m.trailer){
     const a=m.towAngle-m.heading;
     for(let i=0;i<9;i++){
-      const d=1.36+i*1.8;
+      const d=1.36+i*(m.trailer.tail-2.44)/8;
       out.push([m.spec.pivot-d*Math.cos(a),1.49,-d*Math.sin(a)]);
     }
-    m.nBody=out.length;R=m._bodyR=19.2;
+    m.nBody=out.length;R=m._bodyR=m.trailer.tail+2.36;
   }
   // a bucket that hangs low sweeps the ground in front
   const T = m._tool || (m._tool = [[0, 0, 0], [0, 0, 0]]);
@@ -337,13 +337,13 @@ function placeS(m, x, z, h, out, tools = true) {
   let k = 0;
   // Do not swing the tail as if welded to the cab in collision probes.
   // Predict the hitch relative to the previous axle, just as the driver does.
-  const rig=m.transport && m.tow && use>=9;
+  const rig=m.trailer && m.tow && use>=9;
   const hx=rig?x+s*m.spec.pivot:0,hz=rig?z+c*m.spec.pivot:0;
   const angle=rig?Math.atan2(hx-m.tow.x,hz-m.tow.z):0;
   const sn=rig?Math.sin(angle):0,cs=rig?Math.cos(angle):0;
   for (let i = 0; i < use * 6; i += 6) {
     if(rig && i>=(m.nBody-9)*6 && i<m.nBody*6){
-      const back=1.36+(i/6-m.nBody+9)*1.8;
+      const back=1.36+(i/6-m.nBody+9)*(m.trailer.tail-2.44)/8;
       out[k++]=hx-sn*back;out[k++]=hz-cs*back;out[k++]=L[i+2];
       out[k++]=0;out[k++]=0;out[k++]=sn;out[k++]=cs;continue;
     }

@@ -109,7 +109,7 @@ export function* routeSearch(m, goal, opts = {}) {
   let nMach = 0;
   for (const o of m.fleet || []) if (o !== m && o.root) nMach += feet(o).length * 3;
   const discs = feet(m).map((d) => d.slice());
-  const rig=m.transport;
+  const rig=m.trailer;
   // The trailer lags the tractor. Project its axle group onto the
   // kingpin circle at each search node, then test its own swept footprint.
   const project=(n,x,z,h)=>{
@@ -121,7 +121,7 @@ export function* routeSearch(m, goal, opts = {}) {
     if(Math.max(Math.abs(bx-2.2*Math.sin(angle)),Math.abs(bz-2.2*Math.cos(angle)))>lim+.42)return null;
     const c=Math.cos(bend),s=Math.sin(bend);
     for(let i=0;i<9;i++){
-      const d=1.36+1.8*i,disc=discs[discs.length-9+i];
+      const d=1.36+(rig.tail-2.44)*i/8,disc=discs[discs.length-9+i];
       disc[0]=pivot-d*c;disc[2]=d*s;
     }
     return {bx,bz,bend};
@@ -189,9 +189,14 @@ export function* routeSearch(m, goal, opts = {}) {
   const reach = rear ? rear.reach : 0;
   // backing into a spot means really backing in: the last reverse run is a couple of metres, unless it starts right there
   const minRun = rear ? Math.min(2.0, Math.max(0, Math.hypot(p.x - Math.sin(m.heading) * rear.reach - rear.x, p.z - Math.cos(m.heading) * rear.reach - rear.z) - 0.6)) : 0;
-  const atGoal = (x, z, h, dir, run = 99) => {
+  const atGoal = (x, z, h, dir, run = 99,bend=0) => {
     if (rear) {
       if (dir > 0 || run < minRun - 1e-6) return false;
+      if(rig){
+        if(Math.abs(bend)>.29)return false;
+        const px=x+pivot*Math.sin(h),pz=z+pivot*Math.cos(h);
+        return Math.hypot(px-(reach+pivot)*Math.sin(h-bend)-gx,pz-(reach+pivot)*Math.cos(h-bend)-gz)<tol;
+      }
       return Math.hypot(x - Math.sin(h) * reach - gx, z - Math.cos(h) * reach - gz) < tol;
     }
     if (Math.hypot(x - gx, z - gz) >= tol) return false;
@@ -330,7 +335,7 @@ export function* routeSearch(m, goal, opts = {}) {
     }
     const dir = d > 0 ? 1 : -1;
     const run = n.dir === dir ? n.run + Math.abs(d) : Math.abs(d);
-    if (!atGoal(x, z, h, dir, run)) return null;
+    if (!atGoal(x, z, h, dir, run,trailer.bend)) return null;
     return { x, z, h, g: n.g + Math.abs(d), dir, k, d, up: n, pen: pp, run };
   };
 
@@ -349,7 +354,7 @@ export function* routeSearch(m, goal, opts = {}) {
       yield null;
       until=opts.sliceMs?clock()+opts.sliceMs:Infinity;
     }
-    if (n !== start && atGoal(n.x, n.z, n.h, n.dir, n.run)) { found = n; break; }
+    if (n !== start && atGoal(n.x, n.z, n.h, n.dir, n.run,n.bend)) { found = n; break; }
     const hh = heur(n.x, n.z, n.h);
     if (hh < bestH) { bestH = hh; best = n; }
     if(rig && n===start && !rear && face===undefined){

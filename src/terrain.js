@@ -592,7 +592,10 @@ float sandHash(vec2 p) {
         void main(){
           float f=arrived>0.0?smoothstep(0.,.48,uTime-arrived):1.;
           vP=position;
-          vP.y=mix(sourceWater.y>0.?sourceWater.x:position.y,position.y,f);
+          // The regional and detailed solvers already agree on the
+          // free surface. Never animate a slab of water on tile arrival.
+          if(length(sourceWater.zw)+length(flow)<.001) f=1.;
+          vP.y=position.y;
           vD=mix(sourceWater.y,depth,f);
           vF=mix(sourceWater.zw,flow,f);
           vSed=wsed; vSed.a*=f;
@@ -656,7 +659,7 @@ float sandHash(vec2 p) {
             trails+=strength*smoothstep(.24,1.,sin(phase));
           }
           slope += (low.rg-.5)*.91;
-          float waveAmp = mix(.32+.11*min(2.,length(uWeather.xy)), .84, moving);
+          float waveAmp = mix(.27+.10*min(2.,length(uWeather.xy)), .63, moving);
           vec3 face = normalize(cross(dFdx(vP),dFdy(vP)));
           vec3 N = normalize(vec3(-slope.x*waveAmp,1.,-slope.y*waveAmp)
                          + vec3(face.x,0.,face.z)*(.06+.44*moving));

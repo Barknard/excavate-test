@@ -43,7 +43,13 @@ export class Atlas extends Machine{
     b.add(box(1.17,.23,.1),BK,0,1.31,6.5);
     b.add(rbox(2.68,.7,2.5,.05),paint,0,1.88,2.43);
     for(let side of [-1,1])for(let j=0;j<11;j++)b.add(box(.045,.4,.074),DK,side*1.35,1.91,1.49+j*.17,.16);
-    marker(root,'lightBar',0,2.88,5.8);marker(root,'exhaustAt',1.26,2.35,1.46);
+    // Fixed on the carrier, so the perimeter stays marked as the house slews.
+    for(const side of [-1,1]){
+      marker(root,side<0?'corner0':'corner1',side*1.29,2.84,6.21);
+      b.add(cyl(.13,.32),DK,side*1.39,1.65,-6.01);
+      marker(root,side<0?'corner2':'corner3',side*1.39,1.81,-6.01);
+    }
+    marker(root,'exhaustAt',1.26,2.35,1.46);
     b.add(cyl(1.4,.48,32),BK,0,1.7,pivot);
     b.build(root);
     feet.forEach(([side,z],i)=>{

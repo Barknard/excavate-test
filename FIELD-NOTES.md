@@ -1,8 +1,26 @@
 # Build 19 · Bramble and the expanded Preserve
 
+## Build 19.7 playtest
+
+Each level offers **Learn with Bill?** after loading. The green check begins an eight-word practice session. X chooses free play or ends a lesson at any time. The speaker repeats the prompt. Use it if your browser needs a tap to start sound. The words are BUCKET, SAND, SHOVEL, DIG, WATER, POUR, TRUCK and MOVE. Follow the animated work glove on the actual tool tray and in the yard. The hill and water you make stay in the level. Completed actions wait for the spoken spelling to finish. The ten Bill voice clips were generated in ElevenLabs with the creator's saved voice and play locally.
+
+The Sandbox opens on a flat work yard. The Preserve adds the highlands, springs and biome controls. Both show the mode, build and seed on the welcome card.
+
+Pick **Springs** and choose a headwater or a bench. Water starts dry. Each source begins at up to four times its sustained feed. It tapers over 13.5 simulation seconds when the current links eight downstream cells or the priming clock hits 14 seconds. A blocked head caps at 2.6 m. Sources do not restart on camera moves. A poured puddle joining a stream transfers its volume to the regional solver. Wheels can take water back out and displace it. Small cuts can change local depth without changing the whole 4 m regional route.
+
+The blue tandem and green tridem end dumps each have their own dimensions, rear targets, turn limits and capacities. The red and yellow trucks keep their rigid beds. The eight-axle mobile crane has four carrier-mounted amber warning lights.
+
+### Sound check
+
+Compare the same route empty and full. Listen during takeoff, a sustained climb, coasting, and a second pull. Engine speed controls pitch. Strain blends the exhaust under load. The pickup, compact diesels, industrial diesels, heavy V8s and highway diesels share five loaded recordings with individual filtering and response times. These are artistic engine assignments for fictional machines. The tower crane stays electric. Bramble places feet in pairs of tripod groups.
+
+All twenty ground profiles have their own rolling and cutting settings. Some share the same source audio. The dominant material removed by a cut, bite size and moisture control its sound. Water changes the tyre sound with immersion. Stream speed, water depth and height lost over 1.5 m control the change from brook to cascade.
+
+Twelve new original sound effects generated with ElevenLabs in December 2026 are stored in sounds/ as f-torque, f-lug, f-v8, f-plant, f-compact, f-gas, f-tread, f-pave, f-loam, f-sod, f-stone and f-falls MP3 files. They are trimmed, filtered, loudness matched and cached locally. Short overlapping excerpts change offset and length independently. No external audio API is used during play. Earlier synthesized engine pulses and noise continue underneath. No recording is a certified match for a particular manufacturer's engine.
+
 ## Start at the depot
 
-[Open the depot](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&depot=1). The house button returns to the central yard. Tap twice to call the fleet home. Picking a tray or map icon leaves the camera in place. Giving an order can still start follow mode.
+[Open the depot](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&depot=1). The house button returns to the central yard. Tap twice to call the fleet home. Picking a tray or map icon leaves the camera in place. Move orders also leave the camera in place. The explicit camera and location controls still work.
 
 In the Preserve, approach the numbered aggregate bins from the open side. The bins hold sand, soil, gravel and rock in that order. Dig into the toes of the heaps, or tip another load against the back. The dividers and floor are part of the height field. Overfilling can spill material over the edge. The wall model uses a fixed concrete face and rock support underneath. It does not model structural failure. [Open-front aggregate bays](https://tuffshel.co.uk/tuffshel-blok/) informed the layout.
 

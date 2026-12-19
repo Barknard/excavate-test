@@ -462,6 +462,12 @@ export class Sand {
   // bilinear sand height at world x,z (clamped to the box)
   heightAt(x, z) { return this.sample(this.h, x, z); }
   surfaceAt(x, z) { return this.sample(this.h, x, z) + this.sample(this.w, x, z); }
+  waterDepth(k){
+    const local=this.w[k];
+    if(!this.streamArea)return local;
+    return this.shore[k]===255?Math.max(local,this.stream[k]):local+this.stream[k];
+  }
+
   sample(arr, x, z) {
     const n = this.n;
     if (this.far !== null && !this.inside(x, z)) return this.far.sample(arr, x, z);   // the preserve's ground outside the box
@@ -473,9 +479,8 @@ export class Sand {
     const k = j * n + i;
     const i1 = Math.min(i + 1, n - 1) - i, j1 = (Math.min(j + 1, n - 1) - j) * n;
     if(this.streamArea && arr===this.w){
-      const v=this.stream;
-      return (Math.max(arr[k],v[k])*(1-a)+Math.max(arr[k+i1],v[k+i1])*a)*(1-b)
-        +(Math.max(arr[k+j1],v[k+j1])*(1-a)+Math.max(arr[k+j1+i1],v[k+j1+i1])*a)*b;
+      return (this.waterDepth(k)*(1-a)+this.waterDepth(k+i1)*a)*(1-b)
+        +(this.waterDepth(k+j1)*(1-a)+this.waterDepth(k+j1+i1)*a)*b;
     }
     return (arr[k] * (1 - a) + arr[k + i1] * a) * (1 - b) + (arr[k + j1] * (1 - a) + arr[k + j1 + i1] * a) * b;
   }
@@ -505,8 +510,7 @@ export class Sand {
       hc=this.stoneSeat(c); hd=this.stoneSeat(d);
     }
     if(water && this.streamArea){
-      const v=this.stream;
-      ha+=Math.max(w[a],v[a]);hb+=Math.max(w[b],v[b]);hc+=Math.max(w[c],v[c]);hd+=Math.max(w[d],v[d]);
+      ha+=this.waterDepth(a);hb+=this.waterDepth(b);hc+=this.waterDepth(c);hd+=this.waterDepth(d);
     }else if (water) { if (w[a] > 0.004) ha += w[a]; if (w[b] > 0.004) hb += w[b]; if (w[c] > 0.004) hc += w[c]; if (w[d] > 0.004) hd += w[d]; }
     return fx + fz <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fz : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
   }
@@ -1089,6 +1093,7 @@ export class Sand {
       let best = 0;
       for (let q = 1; q < gs.length; q++) if (gs[q] > gs[best]) best = q;
       outMoist.mat = best;
+      if(got>.001 && this.onBite)this.onBite(x,z,GROUND[best].name,got,outMoist.v);
       if(opts?.parts)for(let k=0;k<gs.length;k++)opts.parts[k]+=gs[k];
     }
     this.wakeCells(i0, j0, i1, j1);
@@ -1761,6 +1766,14 @@ export class Sand {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       if (Math.hypot(i - ci, j - cj) > rc) continue;
       const k = j * n + i, t = w[k] * frac;
+      if(this.streamArea && this.stream[k]>.004 && this.shore[k]!==255){
+        const river=this.far?.store?.runoff;
+        if(river){
+          const q=-river.exchange(this,i,j,-this.stream[k]*frac);
+          this.stream[k]=Math.max(0,this.stream[k]-q);
+          vol+=q;this.seaIn+=q;this.waterTotal+=q;
+        }
+      }
       if (t <= 1e-6) continue;
       w[k] -= t; vol += t;
       this.blockW[((j / B) | 0) * nb + ((i / B) | 0)] -= t;

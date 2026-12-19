@@ -265,7 +265,7 @@
 <script>
   // Resource counts cover only bootstrapping. The regional generator reports its own completed rows.
   (function () {
-    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.199.'+(/preserve=1/.test(location.search)?'valley':'yard');
+    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.200.'+(/preserve=1/.test(location.search)?'valley':'yard');
     var previous=0, started=performance.now(),estimate=0;
     try { previous=+localStorage.getItem(key)||0; }catch(e){}
     function set(p,stage) {
@@ -564,27 +564,40 @@
   })();
 </script>
 <script>
-  // A network navigation can still boot the previous worker's cached modules.
-  // When that worker is replaced, offer a restart without interrupting a job.
-  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-    // An old cached main module may register the same worker URL again.
-    // Check the release URL after it starts so the browser checks this build now.
-    window.addEventListener('load',function(){
-      const badge=document.getElementById('build-badge');
-      if (badge && !badge.textContent.startsWith('b19.6 ') && navigator.onLine) {
-        navigator.serviceWorker.register('./sw.js?release=199',{updateViaCache:'none'}).catch(()=>{});
-      }
-    },{once:true});
-    navigator.serviceWorker.addEventListener('controllerchange', function () {
+  // A network HTML page can still be controlled by the previous cache.
+  // Switch workers before the first module request. Never restart a live job.
+  window.bootRelease = (async()=>{
+    if(!('serviceWorker' in navigator))return;
+    const sw=navigator.serviceWorker,previous=sw.controller;
+    if(!previous)return;
+    const current=new URL('./sw.js?release=200',location.href).href;
+    if(previous.scriptURL!==current && navigator.onLine){
+      window.__loadStep?.(.03,'Updating the test build');
+      await new Promise(done=>{
+        const finish=()=>{clearTimeout(deadline);sw.removeEventListener('controllerchange',onChange);done();};
+        const deadline=setTimeout(finish,15000);
+        function onChange(){if(sw.controller?.scriptURL===current)finish();}
+        sw.addEventListener('controllerchange',onChange);
+        sw.register(current,{updateViaCache:'none'}).then(onChange,finish);
+      });
+    }
+    function offer(){
+      if(document.getElementById('update-game'))return;
       const b=document.createElement('button');
-      b.id='update-game';
-      b.textContent='Reload for update';
+      b.id='update-game';b.textContent='New build available - restart';
       b.style.cssText='position:fixed;z-index:70;top:76px;right:16px;padding:10px 15px;background:#ffc446;color:#2a2118;border:2px solid #2a2118;border-radius:14px;font:700 14px system-ui;cursor:pointer';
-      b.onclick=()=>location.reload();
-      document.body.appendChild(b);
-    },{once:true});
-  }
+      b.onclick=()=>location.reload();document.body.appendChild(b);
+    }
+    sw.addEventListener('controllerchange',offer,{once:true});
+    window.checkRelease=()=>{
+      if(navigator.onLine&&!document.getElementById('build-badge')?.textContent.startsWith('b19.7 '))offer();
+    };
+  })();
 </script>
-<script type="module" src="./src/main.js"></script>
+<script type="module">
+  await window.bootRelease;
+  await import('./src/main.js');
+  window.checkRelease?.();
+</script>
 </body>
 </html>

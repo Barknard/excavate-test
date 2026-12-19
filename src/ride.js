@@ -236,7 +236,7 @@ export function jolt(ride, dy, dp, dr) {
 export function wade(sand, particles, x, z, h, hl, hw, dist, machine) {
   const d = Math.abs(dist);
   if (d < 1e-4) return false;
-  if (!sand.waterOn && !sand.waterTotal) {
+  if (!sand.waterOn && !sand.waterTotal && !sand.streamArea) {
     machine?.audio?.travelContact?.(machine, d, 0);
     return false;
   }

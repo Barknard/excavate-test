@@ -938,7 +938,7 @@ export class World {
     if (pile) h += this._pile.h;
     // An independent family of folded ridges and eroded benches. Keep
     // the depot, coast and wetlands, with gentle foothills between them.
-    let exposure=0, uplift=0;
+    let exposure=0, uplift=0,bench;
     if(this.wild && yDist>this.yard && ld>1){
       const fringe=smooth((yDist-this.yard)/63)*smooth((ld-1)/.44)*(1-.96*w[B.SWAMP]);
       const warp=fbm(wx/108,wz/127,s+8081)-.5;
@@ -947,14 +947,26 @@ export class World {
       const crag=1-Math.abs(2*vnoise(u/37,v/58,s+8085)-1);
       const undulation=fbm(u/173,v/181,s+8090);
       const massif=w[B.MOUNTAIN],desert=w[B.DESERT],mesa=w[B.CANYON];
-      const high=massif*(18+51*ridge**2+12*crag**3);
-      const benches=mesa*(7+11*smooth((undulation-.28)*15)+16*smooth((undulation-.48)*24)+12*smooth((undulation-.61)*15));
+      const spur=1-Math.abs(vnoise(u/68,v/135,s+8105)*2-1);
+      const high=massif*(22+74*ridge**2+9*crag**3+22*spur*spur);
+      const benches=mesa*(8+8*spur*spur+15*smooth((undulation-.28)*15)+16*smooth((undulation-.48)*24)+12*smooth((undulation-.61)*15));
       const wind=desert*(2+6*(.5+.5*Math.cos(.15*wx+.063*wz+warp*5))**2);
       const folds=(.4+w[B.MEADOW]*.68+w[B.FOREST]*1.66+w[B.JUNGLE]*1.97)*
         (1.5+11*undulation*undulation+6.2*ridge*ridge+1.5*crag**3);
       uplift=fringe*(high+benches+wind+folds);
       // Ease cuts on the established approach roads at machine scale.
-      h+=uplift;
+      h+=uplift*(1-.15*tr);
+      // Irregular scarps outside the drivable terrace. Preserve the lake
+      // waterline, wetland hollows and the entire original depot.
+      for(const site of this.benches||[]){
+        const dx=wx-site.x,dz=wz-site.z;
+        if(Math.abs(dx)>143||Math.abs(dz)>128)continue;
+        const radius=Math.hypot(dx*.85,dz)+6*warp+4*(crag-.5);
+        const mask=1-smooth((radius-29)/82);
+        if(mask<=0)continue;
+        h=lerp(h,site.level+.01*dx+.006*dz+.18*(undulation-.5),mask*smooth((ld-1)/.3));
+        if(radius<34+4*crag)bench=site;
+      }
       exposure=fringe*(.55*crag+.8*massif+.75*mesa+.3*ridge)*(1-tr);
     }
     h = Math.max(1.2, h);
@@ -1169,7 +1181,7 @@ export class World {
       // the slope. The same bands reappear on separated cliff faces.
       const band=h+.029*wx-.017*wz+2.2*Math.sin(wx*.039+wz*.018);
       const phase=band/8-Math.floor(band/8);
-      const rust=phase<.29 || (w[B.CANYON]>.45 && phase<.85);
+      const rust=(phase<.18 && w[B.MOUNTAIN]<.55) || (w[B.CANYON]>.45 && phase<.85);
       const stone=rust?G.RED:G.ROCK;
       const cap=phase<.18||phase>.84;
       const cover=Math.max(.06,1.8+1.5*relief+(cap?-.78:.6)-.73*exposure);
@@ -1181,6 +1193,23 @@ export class World {
       }else if(tr<.6 && (slope>.32||exposure>.92)){
         g=phase<.28?KIND.cobbles:phase<.6?KIND.crushedstone:G.GRAVEL;u=stone;pack=116;
       }else if(g!==G.GRASS && g!==G.SNOW)u=stone;
+      // Looser lenses collect in low ground, with a different material
+      // below the first cut. Retain naturally wet areas and road surfaces.
+      const lens=vnoise(wx/28,wz/19,s+8107);
+      if(slope<.23 && tr<.25 && h<23 && !bench){
+        if(w[B.SWAMP]>.34)g=lens<.34?G.MUD:lens<.68?KIND.peat:G.GREYCLAY;
+        else if(w[B.DESERT]>.42)g=lens<.57?G.SAND:KIND.coarsesand;
+        else if(w[B.BEACH]>.42)g=lens<.58?G.SAND:lens<.77?KIND.coarsesand:KIND.cobbles;
+        else if(lens>.69)g=wet>.28?KIND.silt:G.CLAY;
+        else if(lens<.25)g=wet>.25?G.GREYCLAY:G.SOIL;
+      }
+      if(bench){
+        g=bench.top;u=bench.sub;pack=86;
+        if(lens>.71)g=bench.sub;
+        out.rock=Math.max(.3,h-2.8-1.9*lens);
+        wet=bench.name==='swamp'?.61:bench.name==='desert'?.05:wet;
+      }
+      wet=clamp(wet,0,GROUND[g].mMax||1);
     }
     out.g = g; out.u = u; out.wet = wet; out.shore = shore; out.pack = pack;
     return out;
@@ -1198,6 +1227,23 @@ export class RegionalWorld {
     w.units=scale;
     const area=b=>b.x==null ? {...b} : {...b,x:b.x*scale,z:b.z*scale,r:b.r*scale};
     this.biomes=w.biomes.map(area);
+    // Wide, gently graded working terraces at the shoulders of the hills.
+    // Each has a second excavatable layer below its surface.
+    this.benches=w.benches=[];
+    if(wild)for(const [name,title,offset,level,top,sub] of [
+      ['mountain','Glacial bench',-122,65,G.GRAVEL,KIND.cobbles],
+      ['forest','Woodland clearing',81,21,G.SOIL,G.CLAY],
+      ['canyon','Red clay shelf',-108,34,G.CLAY,G.RED],
+      ['desert','Dune field',83,13,KIND.coarsesand,G.SAND],
+      ['jungle','Alluvial flats',-83,9,KIND.silt,G.GREYCLAY],
+      ['swamp','Peat bog',64,3.35,KIND.peat,G.MUD]
+    ]){
+      const b=this.biomes.find(q=>q.name===name);
+      if(!b)continue;
+      const x=clamp(b.x+offset,map.x0+105,map.x1-105),z=clamp(b.z-offset*.49,map.z0+102,map.z1-102);
+      if(Math.hypot(x,z)<155)continue;
+      this.benches.push({name,title,x,z,level,top,sub});
+    }
     this.areas=w.areas.map(area);
     this.peaks=w.peaks.map(area);
     const l=w.lake;

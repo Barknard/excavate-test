@@ -13,6 +13,7 @@ export class Watershed {
     this.seen=new Uint8Array(n);
     this.nodes=new Int32Array(n);
     this.dirty=new Set();
+    this.course=new Int32Array(n);
     this.sources=[];
     // Choose spring heads on separate high shoulders, using only local
     // relief. No test for reachability of a lake or a map edge.
@@ -41,9 +42,13 @@ export class Watershed {
   reset(){
     for(const k of ['depth','load','waterDelta','loadDelta','bedDelta','lastCut','edit','wear','seen'])this[k].fill(0);
     this.ticks=this.count=this.added=this.out=this.exported=this.removed=this.settled=this.clock=0;
-    this.dirty.clear();
+    this.dirty.clear();this.course.fill(0);
     this.grid.current.axes.fill(0);
-    for(const p of this.sources)this.activate(p.k);
+    this.joined=this.drawn=0;
+    for(const p of this.sources){
+      p.reach=0;p.surge=1;p.emitted=0;p.flow=0;
+      this.activate(p.k);
+    }
   }
 
   activate(k){
@@ -59,15 +64,30 @@ export class Watershed {
   step(){
     const g=this.grid,W=this.width,D=this.depth,S=this.load,axes=g.current.axes;
     for(const p of this.sources){
-      if(D[p.k]>2.6)continue;
-      D[p.k]+=p.rate;this.added+=p.rate;
+      // Prime a dry catchment. Follow the previous tick's real discharge,
+      // never a pre-planned line. Once established a dam cannot re-arm it.
+      if(p.surge>0){
+        let k=p.k,n=0;
+        while(n<12 && this.course[k] && D[k]>.018){
+          k+=this.course[k];n++;
+        }
+        p.reach=Math.max(p.reach,n);
+        // A closed bowl must not remain in flood mode forever.
+        if(p.reach>=8 || this.ticks>=140)p.surge=Math.max(0,p.surge-1/135);
+      }
+      const a=p.surge;
+      p.flow=Math.min(Math.max(0,2.6-D[p.k]),p.rate*(1+3*a*a*(3-2*a)));
+      D[p.k]+=p.flow;p.emitted+=p.flow;this.added+=p.flow;
     }
     const total=this.count;
     // Simultaneous fluxes. Cap outflow by inventory and head difference
     // so a steep descent cannot empty a node or overshoot a level pool.
     for(let i=0;i<total;i++){
       const k=this.nodes[i],d=D[k],x=k%W,z=k/W|0;
-      if(d<.00001)continue;
+      if(d<.00001){
+        this.course[k]=axes[2*k]=axes[2*k+1]=0;
+        continue;
+      }
       if(x===0||z===0||x===this.LX||z===this.LZ||g.H[k]<g.WS[k]-.12){
         this.out+=d;this.exported+=S[k];
         this.waterDelta[k]-=d;this.loadDelta[k]-=S[k];continue;
@@ -102,9 +122,15 @@ export class Watershed {
           this.waterDelta[alt]+=q*split;this.loadDelta[alt]+=suspended*split;
         }
       }
-      const speed=.36*q/d;
-      axes[2*k]=(to%W-x)*speed;
-      axes[2*k+1]=((to/W|0)-z)*speed;
+      // Direction comes from the two actual fluxes. Limit the surface
+      // tracer by head loss rather than using the accelerated clock.
+      const speed=Math.min(5.4,Math.sqrt(19.62*best))*Math.min(1,2.45*q/d);
+      const dx=(to%W-x)*(1-split)+(alt%W-x)*split;
+      const dz=((to/W|0)-z)*(1-split)+((alt/W|0)-z)*split;
+      const scale=speed/Math.max(.01,Math.sqrt(dx*dx+dz*dz));
+      axes[2*k]+=(dx*scale-axes[2*k])*.46;
+      axes[2*k+1]+=(dz*scale-axes[2*k+1])*.46;
+      this.course[k]=speed>.31?to-k:0;
     }
     for(let i=0;i<this.count;i++){
       const k=this.nodes[i],old=D[k],bed=this.bedDelta[k];
@@ -125,6 +151,50 @@ export class Watershed {
     this.ticks++;
   }
 
+  // Exchange depth in m between cell areas. Regional depth is the sole
+  // owner of stream water. s.stream is a projection, never another stock.
+  exchange(s,i,j,depth){
+    const x=(s.ox-s.size/2-this.MAP_X0+(i+.5)*s.dx)/this.CS;
+    const z=(s.oz-s.size/2-this.MAP_Z0+(j+.5)*s.dx)/this.CS;
+    const k=(z|0)*this.width+(x|0),u=x%1,v=z%1,D=this.depth;
+    // Prefer the nearest wet contributor, including narrow diagonal runs.
+    let to=k,best=(1-u)*(1-v)*D[k];
+    if(u*(1-v)*D[k+1]>best){to=k+1;best=u*(1-v)*D[to];}
+    if((1-u)*v*D[k+this.width]>best){to=k+this.width;best=(1-u)*v*D[to];}
+    if(u*v*D[k+this.width+1]>best)to=k+this.width+1;
+    if(!(D[to]>0))return 0;
+    const scale=(s.dx/this.CS)**2;
+    const q=Math.max(-D[to],depth*scale);
+    D[to]+=q;
+    if(q>0){this.joined+=q;this.added+=q;}
+    else this.drawn-=q;
+    return q/scale;
+  }
+
+  join(s){
+    if(!s.streamArea || !(s.waterTotal>0))return;
+    const B=s.n/s.nb;
+    let sum=0;
+    for(let b=0;b<s.blockW.length;b++){
+      if(!(s.blockW[b]>0))continue;
+      const x=b%s.nb*B,z=(b/s.nb|0)*B;
+      let take=0;
+      for(let j=z;j<z+B;j++)for(let i=x,k=j*s.n+x;i<x+B;i++,k++){
+        if(!(s.w[k]>0 && s.stream[k]>.004) || s.shore[k]===255)continue;
+        const q=this.exchange(s,i,j,s.w[k]);
+        if(!q)continue;
+        s.w[k]=0;take+=q;
+        if(s.sed[k]>0){s.settleAll(k);s.dirty[b]=1;}
+      }
+      if(take){
+        s.blockW[b]=Math.max(0,s.blockW[b]-take);
+        s.wdirty[b]=1;sum+=take;
+      }
+    }
+    s.waterTotal=Math.max(0,s.waterTotal-sum);
+    s.seaOut+=sum;
+  }
+
   advance(dt,s){
     this.clock+=dt;
     if(this.clock+1e-9<.1)return;
@@ -142,6 +212,7 @@ export class Watershed {
           this.edit[k]=Math.abs(diff)>.055?diff:0;
         }
     }
+    if(s)this.join(s);
     this.step();
     if(s)this.sync(s,true);
   }
@@ -168,6 +239,14 @@ export class Watershed {
       const wet=peak>.004;
       if(wet)area++;
       const cut=erode && (E[a]||E[b]||E[c]||E[d]);
+      const links=this.links??=new Float32Array(20);
+      let cnt=0;
+      for(let n=0;n<4;n++){
+        const origin=n===0?a:n===1?b:n===2?c:d,link=this.course[origin];
+        if(!link || D[origin]<.005)continue;
+        const dz=Math.round(link/W),dx=link-dz*W;
+        links[cnt++]=n%2;links[cnt++]=n>>1;links[cnt++]=dx;links[cnt++]=dz;links[cnt++]=dx&&dz?.5:1;
+      }
       for(let row=0;row<side;row++){
         const v=(row+.5)/side;
         for(let col=0,k=(j+row)*N+i;col<side;col++,k++){
@@ -182,11 +261,28 @@ export class Watershed {
           }
           const depth=p*D[a]+q*D[b]+r*D[c]+t*D[d];
           const bed=p*H[a]+q*H[b]+r*H[c]+t*H[d];
-          const value=depth>.004?Math.max(0,depth+Math.max(-depth*.58,Math.min(depth*.45,bed-s.h[k]))-Math.max(0,s.h[k]-bed-.32)):0;
+          // Confine a fast shallow run to its actual flow links. In a
+          // slow deep pool, a level surface controls the shoreline.
+          let value=0;
+          if(depth>.004){
+            const rise=s.h[k]-bed;
+            let core=0;
+            for(let n=0;n<cnt;n+=5){
+              const x=u-links[n],z=v-links[n+1],dx=links[n+2],dz=links[n+3];
+              const along=Math.max(0,Math.min(1,(x*dx+z*dz)*links[n+4]));
+              const ox=x-along*dx,oz=z-along*dz;
+              core=Math.max(core,1-(ox*ox+oz*oz)*13);
+            }
+            const margin=Math.min(.09,.58*depth);
+            const pool=Math.max(0,depth-Math.max(-.22,Math.min(.25,rise))-margin);
+            const run=depth*(.06+1.64*core)+.033*core-Math.max(0,rise-.27);
+            const fast=cnt?Math.max(0,Math.min(1,1.26-depth*2.1)):0;
+            value=Math.max(0,pool*(1-fast)+run*fast);
+          }
           if(value<=.004&&!s.stream[k])continue;
           s.stream[k]=value;
-          s.streamX[k]=p*axes[2*a]+q*axes[2*b]+r*axes[2*c]+t*axes[2*d];
-          s.streamZ[k]=p*axes[2*a+1]+q*axes[2*b+1]+r*axes[2*c+1]+t*axes[2*d+1];
+          s.streamX[k]=value>.004?p*axes[2*a]+q*axes[2*b]+r*axes[2*c]+t*axes[2*d]:0;
+          s.streamZ[k]=value>.004?p*axes[2*a+1]+q*axes[2*b+1]+r*axes[2*c+1]+t*axes[2*d+1]:0;
           s.wdirty[block]=1;
         }
       }

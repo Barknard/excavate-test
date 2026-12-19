@@ -1,6 +1,6 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'199-watershed';
+const CACHE = PREFIX+'200-headwaters';
 const FILES = ['./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
@@ -35,6 +35,12 @@ const FILES = ['./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js'
   './src/toon.js', './src/paint.js', './src/region.js', './src/team.js', './src/vehicles.js', './src/feller.js', './src/waterfx.js', './src/crew.js', './src/radio.js', './src/ambience.js', './src/weather.js', './src/foreman.js', './src/build.js', './src/buildplan.js', './src/buildjob.js', './src/sitecards.js',
   './src/materials.js', './src/version.js', './src/machines/kit.js', './src/machines/machine.js', './src/machines/actions.js', './src/machines/bulldozer.js', './src/machines/grader.js', './src/machines/loaderbase.js', './src/machines/wheelloader.js', './src/machines/skidsteer.js', './src/machines/backhoe.js', './src/machines/truckbase.js', './src/machines/dumptruck.js', './src/machines/mixer.js', './src/machines/watertruck.js', './src/machines/flatbed.js', './src/machines/roller.js', './src/machines/roadcrew.js', './src/machines/logtruck.js', './src/machines/rockbreaker.js', './src/machines/snowplow.js', './src/machines/pickup.js', './src/machines/driller.js', './src/scenes/kit.js', './src/scenes/index.js', './src/scenes/lake.js', './src/scenes/road.js', './src/scenes/hill.js', './src/scenes/nature.js', './src/scenes/castle.js', './src/scenes/quarry.js',
   './src/depotplan.js', './src/depot.js', './src/machines/bramble.js', './src/machines/strata.js', './src/fieldaudio.js', './src/cargolook.js', './src/granular.js', './src/isoflow.js', './src/softload.js', './src/paste.js',
+  './sounds/f-falls.mp3', './sounds/f-pave.mp3', './sounds/f-stone.mp3', './sounds/f-sod.mp3', './sounds/f-loam.mp3',
+  './src/lesson.js', './sounds/bill-hello.mp3', './sounds/bill-bucket.mp3', './sounds/bill-sand.mp3',
+  './sounds/bill-shovel.mp3', './sounds/bill-dig.mp3', './sounds/bill-water.mp3', './sounds/bill-pour.mp3',
+  './sounds/bill-truck.mp3', './sounds/bill-move.mp3', './sounds/bill-done.mp3',
+  './src/motorsound.js', './sounds/f-tread.mp3', './sounds/f-torque.mp3', './sounds/f-lug.mp3',
+  './sounds/f-gas.mp3', './sounds/f-compact.mp3', './sounds/f-plant.mp3', './sounds/f-v8.mp3',
   './sounds/f-valve.mp3', './sounds/f-cut.mp3', './sounds/f-river.mp3',
   './sounds/f-load.mp3', './sounds/f-splash.mp3', './sounds/f-mud.mp3',
   './sounds/m-backhoe.mp3',
