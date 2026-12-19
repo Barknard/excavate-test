@@ -7,7 +7,7 @@ registerHooks({resolve(name,ctx,next){
   return name==='three'?{url:new URL('../vendor/three.min.js',import.meta.url).href,shortCircuit:true}:next(name,ctx);
 }});
 const {FleetMind}=await import('../src/fleetmind.js');
-const {followHitch,BOGIE,Transport,RUN,HEIGHT}=await import('../src/transport.js');
+const {followHitch,BOGIE,TAIL,Transport,RUN,HEIGHT}=await import('../src/transport.js');
 const {Group}=await import('three');
 
 test('all surface recipes have bounded moisture response and consistent legacy endpoints',()=>{
@@ -63,10 +63,30 @@ test('a wet, obstructed or moving loading site rejects extension and an empty ra
   host.v=0;sand.w.fill(.8);assert.ok(!t.extend());
   sand.w.fill(0);fleet.push({root:{position:{x:0,z:-20}}});assert.ok(!t.extend());
   fleet.pop();assert.ok(t.extend());
-  for(let i=0;i<92;i++)t.step(1/60);
+  host.tailLeaf=new Group();host.deck.add(host.tail);host.tail.add(host.tailLeaf);
+  const len=Math.hypot(RUN,HEIGHT)/2,tip=new Group();
+  host.tailLeaf.position.set(0,-.135,-len);
+  tip.position.set(0,.135,-len);host.tailLeaf.add(tip);
+  const v=tip.position.clone();
+  for(let i=0;i<225;i++){
+    t.step(1/60);tip.getWorldPosition(v);
+    assert.ok(v.y>=2,'toe cleared ground');
+    assert.equal(host.tail.scale.z,1);
+    assert.equal(host.tailLeaf.scale.z,1);
+  }
+  assert.ok(Math.abs(v.y-2.018)<.002);
+  assert.ok(Math.abs(v.z+TAIL+t.run)<.001);
+  const rider={root:new Group(),spec:{foot:{l:.45}}};host.towAngle=0;
+  for(const dir of [1,-1]){
+    for(let j=0;j<=40;j++){
+      const f=dir>0?j/40:1-j/40;
+      t.pose(rider,TAIL+f*t.run);
+      assert.ok(Math.abs(rider.root.position.y-(2+HEIGHT-t.drop*f+.018))<.065);
+    }
+  }
   assert.equal(t.ramp,1);assert.ok(t.locked);
   t.stow();assert.ok(t.locked);
-  for(let i=0;i<92;i++)t.step(1/60);
+  for(let i=0;i<225;i++)t.step(1/60);
   assert.equal(t.ramp,0);assert.ok(!t.locked);assert.equal(fleet.mind.lanes.size,0);
 });
 

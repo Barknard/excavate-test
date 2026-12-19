@@ -77,13 +77,30 @@ function platform(root,paint){
     delete a.userData.contact;a.position.y-=HEIGHT;
   }
   const ramp=new T.Group();ramp.name='ramp';deck.add(ramp);
-  const rails=new CB();
-  rails.add(box(2.68,.115,RUN),DK,0,-.063,-RUN/2);
-  for(const side of [-1,1]){
-    rails.add(box(.12,.15,RUN),AMB,side*1.338,-.068,-RUN/2);
-    for(let i=0;i<22;i++)rails.add(box(1.07,.046,.12),i%5?ST:AMB,side*.72,.003,-.13-i*(RUN-.23)/21);
+  const leaf=new T.Group();leaf.name='rampLeaf';ramp.add(leaf);
+  const length=Math.hypot(RUN,HEIGHT)/2;
+  ramp.position.set(0,0,-TAIL);ramp.rotation.x=Math.PI/2;
+  leaf.position.set(0,-.135,-length);leaf.rotation.x=-Math.PI;
+  for(const outer of [false,true]){
+    const rails=new CB(), y=outer?.135:0;
+    // The knuckle is below the running surface so the two backs nest.
+    rails.add(rod(.081,2.85,12),BK,0,0,0,0,Math.PI/2,0);
+    for(const side of [-1,1]){
+      const x=side*.71,len=outer?length-.44:length;
+      rails.add(box(1.27,.094,len-.04),DK,x,y-.061,-len/2);
+      for(const dx of [-.565,.565])rails.add(box(.108,.124,len-.04),paint,x+dx,y-.072,-len/2);
+      for(let j=0;j<10;j++)rails.add(box(1.19,.037,.081),j%4?ST:AMB,x,y-.009,-.12-j*(len-.24)/9);
+      rails.add(rod(.096,.1,12),ST,side*1.39,0,0,0,Math.PI/2,0);
+      if(outer){
+        const toe=box(1.26,.111,.44),a=toe.attributes.position;
+        for(let i=0;i<a.count;i++)if(a.getZ(i)<0)a.setY(i,.047+.14*a.getY(i));
+        toe.computeVertexNormals();
+        rails.add(toe,AMB,x,y-.057,-length+.22);
+      }
+    }
+    rails.build(outer?leaf:ramp);
   }
-  rails.build(ramp);
+
 }
 const point=new T.Vector3(),rot=new T.Euler();
 export class Cabover extends TruckBase{
@@ -96,7 +113,7 @@ export class Cabover extends TruckBase{
   rigMore(){
     this.deck=this.part('fifthWheel');this.tail=this.part('ramp');
     this.axles=[0,1,2].map(i=>this.part('bogie'+i));
-    this.towAngle=this.heading;this.tail.visible=false;
+    this.towAngle=this.heading;this.tailLeaf=this.part('rampLeaf');
   }
   workMore(){return {positions:3,deck:DECK,ramp:RUN,kingpin:PIN,bogie:BOGIE};}
   collides(x,z,h){

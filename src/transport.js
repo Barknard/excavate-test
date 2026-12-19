@@ -2,6 +2,7 @@ import {Vector3} from 'three';
 import {clamp,wrapAngle} from './machines/kit.js';
 
 export const PIN=-1.12, HEIGHT=1.17, DECK=16.2, TAIL=16.84, BOGIE=14.64, RUN=5.3;
+const LENGTH=Math.hypot(RUN,HEIGHT);
 const STAGE=TAIL+RUN+3.25, PLACES=3;
 export function followHitch(previous,p,h){
   let travel=0;
@@ -65,6 +66,16 @@ export class Transport {
         this.message='Find level ground with room behind';return false;
       }
       lane.push(p);
+    }
+    const {run,drop}=this.contact();
+    for(const side of [-1.18,0,1.18]){
+      for(let j=1;j<=10;j++){
+        const p=this.point(TAIL+run*j/10,side,-drop*j/10);
+        const gap=p.y-this.host.sand.heightAt(p.x,p.z);
+        if(!this.safe(p)||gap<-.04||(j===10&&gap>.11)){
+          this.message='Move to a flat loading apron';return false;
+        }
+      }
     }
     if(!this.mind.claim(this.host,lane)){this.message='Another vehicle has this lane';return false;}
     this.open=true;this.message='';this.host.wake();return true;
@@ -184,12 +195,23 @@ export class Transport {
     }
     m.root.updateMatrixWorld(true);
   }
+  // Intersect the rigid ramp arc with the actual ground. The deck
+  // transform includes bogie pitch, so solve in trailer coordinates.
+  contact(){
+    let lo=0,hi=2.45;
+    for(let i=0;i<12;i++){
+      const drop=(hi+lo)/2,run=Math.sqrt(LENGTH*LENGTH-drop*drop);
+      const p=this.point(TAIL+run,0,-drop);
+      if(p.y>this.host.sand.heightAt(p.x,p.z)+.018)lo=drop;else hi=drop;
+    }
+    return {drop:lo,run:Math.sqrt(LENGTH*LENGTH-lo*lo)};
+  }
   pose(m,d,x=0,yaw=0){
     const deck=this.host.deck,s=this.host.sand;
     const sample=(at)=>{
-      const t=clamp((at-TAIL)/RUN,0,1);
+      const t=clamp((at-TAIL)/this.run,0,1);
       const p=deck.localToWorld(temp.set(x,-this.drop*t,-at));
-      if(at>TAIL+RUN)p.y=s.heightAt(p.x,p.z);
+      if(at>TAIL+this.run)p.y=s.heightAt(p.x,p.z);
       return p.y;
     };
     const wheel=m.spec?.foot?.l||1.25;
@@ -203,22 +225,27 @@ export class Transport {
   step(dt){
     this.clock=(this.clock||0)+dt;
     if(!this.locked){
-      this.host.tail.visible=false;
+      this.host.tail.visible=true;
       if(this.host.drive)this.message='';
       if(!this.riders.length)return;
     }
     const h=this.host;
     const prev=this.ramp;
-    this.ramp=clamp(prev+(this.open?1:-1)*dt*.72,0,1);
+    this.ramp=clamp(prev+(this.open?1:-1)*dt/3.6,0,1);
     if(!this.ramp && prev)this.mind.lanes.delete(h);
     if(this.ramp!==prev)h.voice?.setWork(.64);
-    const tip=this.point(TAIL+RUN);
-    this.drop=clamp(tip.y-h.sand.heightAt(tip.x,tip.z),.15,2.15);
-    const t=ease(this.ramp);
-    h.tail.visible=t>0;
-    h.tail.position.set(0,-.16*(1-t),-TAIL+.07);
-    h.tail.rotation.x=-Math.atan2(this.drop*t,RUN);
-    h.tail.scale.z=Math.max(.001,t*Math.hypot(RUN,this.drop*t)/RUN);
+    if(this.ramp!==prev || !this.run || (this.open && this.ramp===1)){
+      const {drop,run}=this.contact();
+      this.drop=drop;this.run=run;
+      const t=this.ramp,angle=-Math.atan2(drop,run);
+      // First swing the folded pair clear. Unfold from below the
+      // knuckle, then lower the straight traction rails to the apron.
+      h.tail.visible=true;
+      h.tail.position.set(0,0,-TAIL);
+      h.tail.rotation.x=Math.PI/2-.78*ease(Math.min(1,t/.68))
+        +(angle-Math.PI/2+.78)*ease(clamp((t-.5)/.5,0,1));
+      if(h.tailLeaf)h.tailLeaf.rotation.x=-Math.PI*(1-ease(Math.min(1,t/.84)));
+    }
     for(let i=0;i<this.riders.length;i++)this.pose(this.riders[i],this.slot(this.riders[i],i));
     if(this.ramp!==1)return;
     if(!this.task)this.start();

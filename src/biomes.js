@@ -311,7 +311,8 @@ class Heap {
 
 export class World {
   // m: { x0, x1, z0, z1 } the map, base: the yard's ground level, yard: the yard's half size
-  constructor(seed, m, base, yard) {
+  constructor(seed, m, base, yard, wild=false) {
+    this.wild=wild;
     this.seed = seed; this.map = m; this.base = base; this.yard = yard;
     this.water = L;
     this._n = [0, 0];
@@ -332,7 +333,8 @@ export class World {
       return L_;
     });
     this.tracks = lines;
-    this.river = this.makeRiver();
+    // The highland preset has no channel geometry or routing graph.
+    this.river = wild ? {...line([],0),spring:{x:1e8,z:1e8,r:0,depth:0,ws:L}} : this.makeRiver();
     this.tracks = undefined;
     this._clX = NaN; this._clZ = NaN;   // invalidate climate cache once river riparian field exists
     for (const L_ of lines) {
@@ -934,6 +936,27 @@ export class World {
     if(bay)h=base;
     const pile = bay ? this.pileAt(wx,wz,this._pile).p : null;
     if (pile) h += this._pile.h;
+    // An independent family of folded ridges and eroded benches. Keep
+    // the depot, coast and wetlands, with gentle foothills between them.
+    let exposure=0, uplift=0;
+    if(this.wild && yDist>this.yard && ld>1){
+      const fringe=smooth((yDist-this.yard)/63)*smooth((ld-1)/.44)*(1-.96*w[B.SWAMP]);
+      const warp=fbm(wx/108,wz/127,s+8081)-.5;
+      const u=wx+warp*68, v=wz+38*(vnoise(wx/87,wz/82,s+8082)-.5);
+      const ridge=1-Math.abs(2*fbm(u/147,v/94,s+8083)-1);
+      const crag=1-Math.abs(2*vnoise(u/37,v/58,s+8085)-1);
+      const undulation=fbm(u/173,v/181,s+8090);
+      const massif=w[B.MOUNTAIN],desert=w[B.DESERT],mesa=w[B.CANYON];
+      const high=massif*(18+51*ridge**2+12*crag**3);
+      const benches=mesa*(7+11*smooth((undulation-.28)*15)+16*smooth((undulation-.48)*24)+12*smooth((undulation-.61)*15));
+      const wind=desert*(2+6*(.5+.5*Math.cos(.15*wx+.063*wz+warp*5))**2);
+      const folds=(.4+w[B.MEADOW]*.68+w[B.FOREST]*1.66+w[B.JUNGLE]*1.97)*
+        (1.5+11*undulation*undulation+6.2*ridge*ridge+1.5*crag**3);
+      uplift=fringe*(high+benches+wind+folds);
+      // Ease cuts on the established approach roads at machine scale.
+      h+=uplift;
+      exposure=fringe*(.55*crag+.8*massif+.75*mesa+.3*ridge)*(1-tr);
+    }
     h = Math.max(1.2, h);
     out.h = h;
     if (heightOnly) return out;
@@ -1141,6 +1164,24 @@ export class World {
     const wr = Math.max(w[B.MOUNTAIN], w[B.CANYON]);
     out.rock = depth === 0 ? h : Math.max(0, h - lerp(8, depth, smooth(wr * 1.8)));
     if (shore === 254 && g === G.GRAVEL) out.rock = Math.max(out.rock, h - BED_ARMOUR);   // the river's cobble bed (BED_ARMOUR)
+    if(this.wild && uplift>.1 && !out.water && !bay){
+      // Bedding follows geological elevation, dipping obliquely across
+      // the slope. The same bands reappear on separated cliff faces.
+      const band=h+.029*wx-.017*wz+2.2*Math.sin(wx*.039+wz*.018);
+      const phase=band/8-Math.floor(band/8);
+      const rust=phase<.29 || (w[B.CANYON]>.45 && phase<.85);
+      const stone=rust?G.RED:G.ROCK;
+      const cap=phase<.18||phase>.84;
+      const cover=Math.max(.06,1.8+1.5*relief+(cap?-.78:.6)-.73*exposure);
+      out.rock=Math.max(.2,h-cover);
+      if(tr<.6 && (slope>.62 || exposure>.73 && slope>(cap?.18:.38))){
+        g=u=stone;out.rock=h;pack=249;
+      }else if(tr<.45 && h>75 && w[B.MOUNTAIN]>.28 && slope<.39){
+        g=G.SNOW;u=stone;out.rock=h-.32;pack=110;
+      }else if(tr<.6 && (slope>.32||exposure>.92)){
+        g=phase<.28?KIND.cobbles:phase<.6?KIND.crushedstone:G.GRAVEL;u=stone;pack=116;
+      }else if(g!==G.GRASS && g!==G.SNOW)u=stone;
+    }
     out.g = g; out.u = u; out.wet = wet; out.shore = shore; out.pack = pack;
     return out;
   }
@@ -1150,9 +1191,10 @@ export class World {
 // Both terrain resolutions query a single regional layout. Distances reported to
 // machines are in world units. Heights, working widths and stockpiles stay local.
 export class RegionalWorld {
-  constructor(seed,map,base,yard,scale) {
+  constructor(seed,map,base,yard,scale,wild=false) {
+    this.wild=wild;
     Object.assign(this,{seed,map,base,yard,scale});
-    const w=this.source=new World(seed,{x0:map.x0/scale,x1:map.x1/scale,z0:map.z0/scale,z1:map.z1/scale},base,yard);
+    const w=this.source=new World(seed,{x0:map.x0/scale,x1:map.x1/scale,z0:map.z0/scale,z1:map.z1/scale},base,yard,wild);
     w.units=scale;
     const area=b=>b.x==null ? {...b} : {...b,x:b.x*scale,z:b.z*scale,r:b.r*scale};
     this.biomes=w.biomes.map(area);
@@ -1184,7 +1226,7 @@ export class RegionalWorld {
       return {...path,end:path.pts.at(-1),to:t.to};
     });
     const r=w.river;
-    this.river={...expand(r,48,2,['ws','dep','hw','bx','bz']),lake:r.lake,flow:r.flow,spring:area(r.spring)};
+    this.river=wild ? {pts:[],flow:0,spring:null} : {...expand(r,48,2,['ws','dep','hw','bx','bz']),lake:r.lake,flow:r.flow,spring:area(r.spring)};
   }
   weights(x,z,out){return this.source.weights(x/this.scale,z/this.scale,out);}
   climate(x,z,out){return this.source.climate(x/this.scale,z/this.scale,out);}
@@ -1193,11 +1235,12 @@ export class RegionalWorld {
   trackDist(x,z){return this.source.trackDist(x/this.scale,z/this.scale);}
   snowProb(x,z,slope,dist){return this.source.snowProb(x/this.scale,z/this.scale,slope,dist);}
   riverAt(x,z){
+    if(this.runoff)return this.runoff.nearest(x,z,this._rv);
     const o=Object.assign(this._rv,this.source.riverAt(x/this.scale,z/this.scale));
     o.d*=this.scale; o.hw*=this.scale;
     return o;
   }
-  riverDist(x,z){return this.source.riverDist(x/this.scale,z/this.scale)*this.scale;}
+  riverDist(x,z){if(this.runoff)return this.riverAt(x,z).d;return this.source.riverDist(x/this.scale,z/this.scale)*this.scale;}
   yardDist(x,z){return this.source.yardDist(x,z);}
   yardMask(x,z){return this.source.yardMask(x,z);}
   pileAt(x,z,out){return this.source.pileAt(x,z,out);}

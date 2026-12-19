@@ -164,9 +164,12 @@
 </script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.min.js" } }</script>
 <style>
-#bins{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 13px);left:calc(env(safe-area-inset-left,0px) + 339px);background:#ffc442;color:#302618;border:3px solid #302618;border-radius:16px;box-shadow:0 3px #302618;font:800 17px system-ui;min-height:48px;padding:0 10px;cursor:pointer}
+#springs,#bins{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 13px);left:calc(env(safe-area-inset-left,0px) + 339px);background:#ffc442;color:#302618;border:3px solid #302618;border-radius:16px;box-shadow:0 3px #302618;font:800 17px system-ui;min-height:48px;padding:0 10px;cursor:pointer}
 #stockyard div{grid-template-columns:repeat(4,1fr)}
 #stockyard button{gap:4px}
+#springs{left:calc(env(safe-area-inset-left,0px) + 415px);background:#93e2dd}
+#springs option{font-size:16px}
+@media(max-width:950px),(max-height:540px){#springs{left:calc(env(safe-area-inset-left,0px) + 92px);top:calc(env(safe-area-inset-top,0px) + 84px)}}
 @media(max-width:750px),(max-height:540px){#bins{left:calc(env(safe-area-inset-left,0px) + 12px);top:calc(env(safe-area-inset-top,0px) + 84px)}#stockyard button{font-size:12px}#stockyard{padding:10px}}
 :is(.materials,.bin-list){box-sizing:border-box;width:min(680px,94vw);max-height:80dvh;background:#fff5dd;color:#302618;border:3px solid #302618;border-radius:24px;box-shadow:0 8px 0 #302618;padding:16px;font-family:system-ui}
 :is(.materials,.bin-list)::backdrop{background:#251d1666}
@@ -262,7 +265,7 @@
 <script>
   // Resource counts cover only bootstrapping. The regional generator reports its own completed rows.
   (function () {
-    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.198.'+(/preserve=1/.test(location.search)?'valley':'yard');
+    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.199.'+(/preserve=1/.test(location.search)?'valley':'yard');
     var previous=0, started=performance.now(),estimate=0;
     try { previous=+localStorage.getItem(key)||0; }catch(e){}
     function set(p,stage) {
@@ -568,8 +571,8 @@
     // Check the release URL after it starts so the browser checks this build now.
     window.addEventListener('load',function(){
       const badge=document.getElementById('build-badge');
-      if (badge && !badge.textContent.startsWith('b19.5 ') && navigator.onLine) {
-        navigator.serviceWorker.register('./sw.js?release=198',{updateViaCache:'none'}).catch(()=>{});
+      if (badge && !badge.textContent.startsWith('b19.6 ') && navigator.onLine) {
+        navigator.serviceWorker.register('./sw.js?release=199',{updateViaCache:'none'}).catch(()=>{});
       }
     },{once:true});
     navigator.serviceWorker.addEventListener('controllerchange', function () {

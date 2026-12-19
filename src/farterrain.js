@@ -192,7 +192,15 @@ return class MeshGrid {
         const qq = q + dq, rr = r + dr;
         if (qq >= 0 && rr >= 0 && qq < LX && rr < LZ && Wm[rr * LX + qq]) { wet = true; break; }
       }
-      const ws = WS ? WS[r * W + q] : WATER;
+      const k=r*W+q,depth=S.runoff?.depth[k]||0;
+      let ws=WS?WS[k]:WATER;
+      if(S.runoff){
+        if(depth>.004){ws=H[k]+depth;wet=true;}
+        else if(!wet)ws=H[k]-.04;
+        const flow=this.wflow.array,v=(base+b*P+a)*2;
+        flow[v]=S.current.axes[2*k]*WATER_PACE;
+        flow[v+1]=S.current.axes[2*k+1]*WATER_PACE;
+      }
       d[base + b * P + a] = wet ? ws - H[r * W + q] : -0.2;
       wp[(base + b * P + a) * 3 + 1] = ws;
       if (wet) any = true;
@@ -206,7 +214,8 @@ return class MeshGrid {
       }
       if (qs.length) list = Uint32Array.from(qs);
     }
-    if (list || this.wquads[c]) this.indexDirty = true;
+    const prev=this.wquads[c];
+    if((list || prev) && (!prev || !list || list.length!==prev.length || list.some((v,i)=>v!==prev[i])))this.indexDirty=true;
     this.wquads[c] = list;
   }
 
@@ -215,6 +224,24 @@ return class MeshGrid {
   update(view, ppu) {
     const S = this.store;
     let changed = false;
+    // Rebuild the visible part of the wet frontier. Keep off-screen
+    // changes queued until the player approaches. No global GPU uploads.
+    if(S.runoff?.dirty.size){
+      let count=0;
+      for(const c of S.runoff.dirty){
+        const x=MAP_X0+(c%NCX+.5)*CHUNK,z=MAP_Z0+((c/NCX|0)+.5)*CHUNK;
+        if(Math.abs(x-view.x)>view.r+70||Math.abs(z-view.z)>view.r+70)continue;
+        S.runoff.dirty.delete(c);
+        this.buildChunk(c);
+        for(const [a,k] of [[this.wpos,3],[this.wdep,1],[this.wflow,2],[this.pos,3],[this.nrm,3],[this.gmat3,4]]){
+          const size=(a===this.pos||a===this.nrm||a===this.gmat3?CV:CG)*k;
+          a.addUpdateRange(c*size,size);
+          a.needsUpdate=true;
+        }
+        changed=true;
+        if(++count>=14)break;
+      }
+    }
     // chunks whose coarse ground changed (their neighbours too: the corners on a shared edge belong to both),
     // one a frame (nine chunk builds, about 2 ms) so a slide that stores several chunks never lands in one frame
     let lo = -1, hi = -1, budget = 1;
@@ -238,6 +265,7 @@ return class MeshGrid {
       for (const [a, k] of [[this.pos, 3], [this.nrm, 3], [this.col, 3], [this.gmat, 4], [this.gmat2, 4], [this.gmat3, 4], [this.gmat4, 4]]) {
         queueRange(a, lo * CV * k, (hi - lo + 1) * CV * k);
       }
+      if(S.runoff)queueRange(this.wflow,lo*CG*2,(hi-lo+1)*CG*2);
       queueRange(this.wdep, lo * CG, (hi - lo + 1) * CG);
       queueRange(this.wpos, lo * CG * 3, (hi - lo + 1) * CG * 3);
       changed = true;

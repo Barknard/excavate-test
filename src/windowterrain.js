@@ -276,7 +276,7 @@ export class WindowTerrain {
   // row and column on the window's far edges. water: only the water layer.
   writeCell(i, j, waterOnly = false) {
     const s = this.sand, n = s.n, k = j * n + i, h = s.h, w = s.w;
-    const hk = h[k], wk = w[k];
+    const hk = h[k], stream = s.streamArea && s.stream[k]>w[k], wk = stream?s.stream[k]:w[k];
     // the water surface here (dry spots beside water carry its surface on under the sand: terrain.js shoreVertex)
     let wy = wk > 0.004 ? hk + wk : hk - 0.03, wdv = wk, wetv = wk > 0.004;
     if (wk <= 0.004) {
@@ -287,7 +287,7 @@ export class WindowTerrain {
       if (j < n - 1 && w[k + n] > 0.004) sf = Math.max(sf, h[k + n] + w[k + n]);
       if (sf >= 0 && sf <= hk) { wy = sf; wdv = sf - hk; wetv = true; }
     }
-    const fx = s.vx ? s.vx[k] * WATER_PACE : 0, fz = s.vz ? s.vz[k] * WATER_PACE : 0;
+    const fx=(stream?s.streamX[k]:s.vx[k])*WATER_PACE, fz=(stream?s.streamZ[k]:s.vz[k])*WATER_PACE;
     const sk = s.sed && s.sed[k] ? s.sed[k] : 0, sq = sk > 0 && s.sedMat ? (s.fine[k] > sk*0.5 ? s.fineMat[k] : s.sedMat[k]) : 0;
     const q3 = sq * 3 < G_SED.length ? sq * 3 : 0;
     const sr = sk > 0 ? G_SED[q3] : 180, sg = sk > 0 ? G_SED[q3 + 1] : 120, sb = sk > 0 ? G_SED[q3 + 2] : 80;
@@ -354,7 +354,7 @@ export class WindowTerrain {
         // the sand moved: the whole block is written again, so its water need not be looked at (update)
         if (!(mv & 1) && (Math.abs(h[k] - pos[v * 3 + 1]) > 0.004 || Math.abs(m[k] - col[v * 3]) > 0.04)) return 3;
         if (mv & 2) continue;
-        const wk = w[k], wv = wdep[v];
+        const wk = s.streamArea?Math.max(w[k],s.stream[k]):w[k], wv = wdep[v];
         const sa = sed && sed[k] ? Math.min(255, Math.round(sed[k] * 255 / 0.032)) : 0;
         if (((wk > 0.004 || wv > 0.004) && Math.abs(wk - wv) > 0.005) ||
           (vx && (Math.abs(vx[k] * WATER_PACE - wfl[v * 2]) > 0.06 || Math.abs(vz[k] * WATER_PACE - wfl[v * 2 + 1]) > 0.06)) ||
@@ -534,7 +534,7 @@ export class WindowTerrain {
     }
     this.holdBuild = false;
     // send the GPU only the rows that changed, per chunk mesh
-    const wet = s.waterOn || s.waterTotal > 0;
+    const wet = s.waterOn || s.waterTotal > 0 || !!s.streamArea;
     for (const sl of this.slots) {
       if (!sl.built) { sl.r0 = sl.w0 = V; sl.r1 = sl.w1 = -1; sl.water.visible = false; sl.rows.fill(0); sl.wrows.fill(0); continue; }   // its build sends it all
       // water rows skipped while the whole window was dry are sent in full when water comes back

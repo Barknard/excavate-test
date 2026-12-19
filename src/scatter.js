@@ -377,11 +377,11 @@ export class SurfaceScatter {
             const x=wx+dx*((noise(key+5)+.754877*t+.16*noise(anchor+53))%1);
             const z=wz+dx*((noise(key+19)+.56984*t+.16*noise(anchor+87))%1);
             const size=gradeRadius(g,noise(id+31)),depth=size*p.thick;
-            const exposed=Math.min(1,(quota-t-offset)/Math.max(.04,.23*quota))*Math.min(1,(110-pk)/55);
+            const exposed=Math.min(1,(110-pk)/55);
             const seat=s.drawnAt(x,z,false,stoneKind(g));
             const hard=stoneKind(g);
-            // Match GrainLayer's rest height. Sink samples at the edge of
-            // the detail region without stretching their physical diameters.
+            // Camera distance controls sample count only. Each retained stone
+            // sits at the same height until the bed or compaction changes.
             const lift=hard?.036+.51*noise(id+49):-.11+.45*noise(id+71);
             const y=seat+depth*(exposed*(1.09+lift)-(p.cover<.3?1.49:1.09));
             if(hard && exposed>0){

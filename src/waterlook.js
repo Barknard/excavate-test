@@ -114,7 +114,12 @@ export const optics = `
   c = mix(c, sky*uTint, mirror);
   vec3 H = normalize(L+V);
   float spec = max(dot(N,H),0.);
-  float glint = (pow(spec,245.)*1.28 + pow(spec,32.)*.16)*sun;
+  // A distant pixel covers many ripples. Bound their shared highlight,
+  // particularly on shallow banks and nearly still sloping triangles.
+  float footprint = length(fwidth(vP.xz));
+  float resolve = 1.-smoothstep(.018,.14,footprint);
+  float glint = (pow(spec,185.)*(.07+.53*resolve) + pow(spec,32.)*.065)*sun
+                * smoothstep(.016,.16,d)*(.46+.54*low.b);
   c += vec3(1.,.94,.78)*glint*uTint;
 
   // Local Froude number and shear pick out riffles and turbulent edges.
@@ -126,7 +131,7 @@ export const optics = `
   float bubbles = mix(w0.a,w1.a,k1)+.37*w2.a;
   float crest = hWave+.18*bubbles+.1*max(0.,slope.x+slope.y);
   float white = aeration*smoothstep(.66-.085*aeration,.82-.072*aeration,crest);
-  white *= .84*(1.-.44*turb);
+  white *= (.22+.6*resolve)*(1.-.44*turb)*smoothstep(.02,.11,d);
   c = mix(c,vec3(.86,.94,.95)*uTint,white);
   c += uTint*vec3(.37,.46,.45)*trails;
   a = max(a,max(white,max(glint,mirror)));

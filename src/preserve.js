@@ -444,6 +444,7 @@ export class Preserve {
   // and drains away wherever its course runs out over the edge (into the lake it just runs in: the lake holds its
   // own level). A dam across it holds the water back, and it pools behind the dam.
   riverEnds() {
+    if(this.store.runoff){this.sand.setRiver(null);return;}
     const s = this.sand, R = this.store.world.river, P = R.pts, e = s.size / 2 - 0.75, sp = R.spring;
     const inWin = (p) => Math.abs(p[0] - s.ox) <= e && Math.abs(p[1] - s.oz) <= e;
     // the spring rises in its head pool on the rock shelf and spills over the lip into its pool (row 60, geology.js),
@@ -609,7 +610,7 @@ export class Preserve {
     // each kind in the heart of its own area, wherever this seed put it (a few units off the area's middle, as on the
     // usual map), and the ducks halfway down the river
     const at = (name, dx, dz) => { const b = Wd.biomes.find((q) => q.name === name); return { x: b.x + dx, z: b.z + dz }; };
-    const RP = Wd.river.pts, mid = RP[Math.floor(RP.length / 2)];
+    const RP = Wd.river.pts, mid = RP[Math.floor(RP.length / 2)] || [L.x,L.z];
     const areas = [
       { kind: 'meadow', x: -13, z: -22, r: 6 }, { kind: 'meadow', x: 13, z: 30, r: 6 },
       { kind: 'forest', ...at('forest', -4, 2), r: 60 }, { kind: 'jungle', ...at('jungle', 0, -4), r: 55 },

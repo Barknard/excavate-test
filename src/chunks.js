@@ -10,6 +10,8 @@
 // The yard sits round the world's middle (0, 0), which is a chunk corner, so a 64 x 64 sim window centred on the
 // yard lines up with whole chunks. North is -z, east is +x.
 
+import {Watershed} from './watershed.js';
+import {BLOCK} from './sim.js';
 import { RegionalWorld, seedYard, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
 import { RainDamp } from './damp.js';
 import { Geology } from './geology.js';
@@ -61,11 +63,11 @@ function crAt(A, W, q, rr, wx, wz, col) {
 }
 
 return class Grid {
-  constructor(seed = 7,core=null,defer=false) {
+  constructor(seed = 7,core=null,defer=false,wild=false) {
     this.core=core;
     this.seed = seed;
     this.seaLevel = WATER;
-    this.world = core?.world || new RegionalWorld(seed, { x0: domain.MAP_X0, x1: domain.MAP_X1, z0: domain.MAP_Z0, z1: domain.MAP_Z1 }, BASE, YARD, 10);
+    this.world = core?.world || new RegionalWorld(seed, { x0: domain.MAP_X0, x1: domain.MAP_X1, z0: domain.MAP_Z0, z1: domain.MAP_Z1 }, BASE, YARD, 10,wild);
     // coarse lattice: heights and the rock's top at the corners of the coarse cells ((LX+1) x (LZ+1)); per cell: the
     // kind on top (K) and under it (U), wetness (M), how packed (P), the least wetness it keeps (S, 255: open water)
     // and whether it is under water (Wm)
@@ -138,7 +140,7 @@ return class Grid {
     for (let r = 0; r <= LZ; r++) for (let q = 0; q <= LX; q++) {
       if(!q && !(r%8)) yield .38 + .18*r/LZ;
       const k = r * W + q, x = MAP_X0 + q * CS, z = MAP_Z0 + r * CS, wb = Wd.weights(x, z);
-      if (wb[B.MOUNTAIN] < 0.002 && wb[B.CANYON] < 0.002) { R[k] = Math.max(0, H[k] - 8); continue; }   // no rock near the top here
+      if (!Wd.wild && wb[B.MOUNTAIN] < 0.002 && wb[B.CANYON] < 0.002) { R[k] = Math.max(0, H[k] - 8); continue; }   // no rock near the top here
       const gx = (H[r * W + Math.min(LX, q + 1)] - H[r * W + Math.max(0, q - 1)]) / (2 * CS);
       const gz = (H[Math.min(LZ, r + 1) * W + q] - H[Math.max(0, r - 1) * W + q]) / (2 * CS);
       Wd.sample(x, z, o, Math.hypot(gx, gz));
@@ -270,6 +272,7 @@ return class Grid {
     if(n===FINE){
       A.ambient=!saved && !this.modified[ci];
       A.momentum=saved?.momentum;
+      A.settling=saved?.settling;
     }
     if (saved) {
       this.touchFine(ci, saved);
@@ -377,6 +380,16 @@ return class Grid {
     let s = this.fine.get(ci);
     if (!s) s = { h: new Float32Array(N), m: new Float32Array(N), mat: new Uint8Array(N), under: new Uint8Array(N), pack: new Uint8Array(N), top: null, w: null, rock: null, shore: null };
     this.touchFine(ci, s);
+    // A visit is not an edit. Save the precise blocks still in motion,
+    // including the all-asleep case, for local and remote handoffs.
+    if(A.awake){
+      const side=FINE/BLOCK,start=Math.floor(o/n/BLOCK)*A.nb+Math.floor(o%n/BLOCK);
+      s.settling??=new Uint8Array(side*side);
+      for(let row=0;row<side;row++){
+        const at=start+row*A.nb;
+        s.settling.set(A.awake.subarray(at,at+side),row*side);
+      }
+    }
     let layered = false, wet = false, rocky = false, shored = false, dust = false;
     for (let j = 0; j < FINE; j++) {
       const d = j * FINE, a = o + j * n;
@@ -476,9 +489,9 @@ function channelGrid(store,{CS,LX,LZ,MAP_X0,MAP_Z0}){
 }
 const Basin = lattice(basin);
 export class ChunkStore extends lattice(domain) {
-  static async prepare(seed,report){
+  static async prepare(seed,report,wild=false){
     // Build one catchment, yielding between batches so the intro can paint.
-    const store=new ChunkStore(seed,true);
+    const store=new ChunkStore(seed,true,wild);
     for(const grid of [store.core,store]){
       const local=grid===store.core,t0=Date.now();
       let due=performance.now()+28;
@@ -491,23 +504,24 @@ export class ChunkStore extends lattice(domain) {
     store.link();
     return store;
   }
-  constructor(seed=7,defer=false) {
-    super(seed,new Basin(seed,null,defer),defer);
+  constructor(seed=7,defer=false,wild=false) {
+    super(seed,new Basin(seed,null,defer,wild),defer);
     if(!defer)this.link();
   }
   link(){
     this.geo=this.core.geo;
+    if(this.world.wild)this.world.runoff=this.runoff=new Watershed(this,domain);
     this.core.damp=this.damp;
     // Retain worked bin tiles even after a long trip exhausts the cache.
     this.core.isChunkActive=(x,z)=>(z>=2 && z<=7 && (x===2||x===9)) || this.isChunkActive?.(x+BX,z+BZ);
   }
-  reset(){super.reset();this.core.reset();}
+  reset(){super.reset();this.core.reset();this.runoff?.reset();}
   regionAt(x,z){return Basin.inMap(x,z)?this.core:this;}
   moisture(x,z){const g=this.regionAt(x,z);return g.M[g.cellOf(x,z)]/255;}
   heightAt(x,z){return Basin.inMap(x,z)?this.core.heightAt(x,z):super.heightAt(x,z);}
   surfaceAt(x,z){return Basin.inMap(x,z)?this.core.surfaceAt(x,z):super.surfaceAt(x,z);}
   kindAt(x,z){return Basin.inMap(x,z)?this.core.kindAt(x,z):super.kindAt(x,z);}
-  waterAt(x,z){return Basin.inMap(x,z)?this.core.waterAt(x,z):super.waterAt(x,z);}
+  waterAt(x,z){return Basin.inMap(x,z)?this.core.waterAt(x,z):Math.max(super.waterAt(x,z),this.runoff?.sample(this.runoff.depth,x,z)||0);}
   slopeAt(x,z){return Basin.inMap(x,z)?this.core.slopeAt(x,z):super.slopeAt(x,z);}
   fillInto(x,z,A,n,o){
     return central(x,z)?this.core.fillInto(x-BX,z-BZ,A,n,o):super.fillInto(x,z,A,n,o);

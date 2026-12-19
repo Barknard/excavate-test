@@ -120,7 +120,8 @@ await phase(.19,'Preparing water flow');
 }
 const regionSeed=PRESERVE?preserveSeed():0;
 const prepared=PRESERVE?await ChunkStore.prepare(regionSeed,p=>
-  phase(.2+p*.51,p<.4?'Mapping the valley':p<.73?'Tracing river currents':'Setting shorelines and soil')):null;
+  phase(.2+p*.51,p<.4?'Mapping the valley':p<.73?'Mapping rock layers':'Setting shorelines and soil'),
+  !/[?&]classic=1(&|$)/.test(location.search)):null;
 await phase(.72,'Shaping the yard');
 const preserve = PRESERVE ? new Preserve({ sand,seed:regionSeed,prepared }) : null;
 const piles=preserve?.store.world.piles || [];
@@ -146,7 +147,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.52);color:#fff8ec;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.5 · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.6 · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -499,7 +500,14 @@ function layoutCamera() {
 function placeCamera() {
   const t = cam.view === 'whole' ? (preserve ? preserve.middle : new THREE.Vector3(0, BED + 0.5, 0)) : cam.target;
   const D = cam.perspective ? camera.top / Math.tan(lens.fov*Math.PI/360) : 80;
-  const aim = cam.perspective ? t.clone() : t;
+  const highland=preserve?.store.runoff && cam.view!=='whole';
+  const aim = cam.perspective || highland ? t.clone() : t;
+  if(highland && !cam.perspective){
+    const h=preserve.store.heightAt(t.x,t.z);
+    aim.y=Math.max(BED+.5,h+.5);
+    scene.fog.near=92+cam.span*.85;
+    scene.fog.far=scene.fog.near+78;
+  }
   if (cam.perspective) {
     aim.y = sand.heightAt(t.x,t.z) + 1.1;
     scene.fog.near = D+8;
@@ -823,6 +831,25 @@ binFinder(piles,(k,p)=>{
   }
   wakeRender();
 });
+if(preserve?.store.runoff){
+  const springs=document.createElement('select');
+  springs.id='springs';springs.setAttribute('aria-label','Visit a spring');
+  const sources=preserve.store.runoff.sources;
+  springs.add(new Option('Springs',''));
+  for(const [i,p] of sources.entries()){
+    springs.add(new Option(p.name[0].toUpperCase()+p.name.slice(1)+' / '+Math.round(p.h)+' m',String(i)));
+  }
+  springs.add(new Option('Lake overlook','lake'));
+  springs.style.width='118px';
+  springs.onchange=()=>{
+    const lake=springs.value==='lake';
+    const p=lake?preserve.store.world.lake:sources[springs.value];if(!p)return;
+    cam.follow=null;cam.vel.set(0,0,0);cam.view='close';cam.span=lake?158:29;cam.perspective=false;
+    cam.target.set(p.x,lake?BED+.5:p.h+.5,p.z);springs.value='';
+    layoutCamera();wakeRender();
+  };
+  document.body.append(springs);
+}
 const transportUI=transportPanel(fleet,wakeRender,m=>{
   cam.view='close';cam.span=32;cam.perspective=false;
   cam.follow={depot:true,root:{get position(){return m.transport.point(9).addScaledVector(down,8).addScaledVector(right,3);}}};
@@ -849,7 +876,11 @@ let glLost = false, frameErrs = 0;
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glLost = true; });
 canvas.addEventListener('webglcontextrestored', () => { glLost = false; last = performance.now(); location.reload(); });
 const world = new World({ seed: activeSeed });
-world.use('ground', step => sand.step(step))
+world.use('ground', step => {
+  const busy=sand.step(step);
+  preserve?.store.runoff?.advance(step,sand);
+  return busy;
+})
   .use('worksites', step => preserve?.win.sites.step(step), 2)
   .use('road',(dt,t)=>road.tick(dt,t))
   .use('fleet', (step, clock) => {
@@ -992,7 +1023,7 @@ function frameBody(now) {
   // draws at 30 Hz and keep dry or hidden scenes on the idle path.
   waterClock += dt;
   const visibleWater=cam.view!=='whole' && !document.hidden &&
-    (sand.waterTotal>0 || (preserve && preserve.store.waterAt(cam.target.x,cam.target.z)>.002));
+    (sand.waterTotal>0 || sand.streamArea || (preserve && preserve.store.waterAt(cam.target.x,cam.target.z)>.002));
   if (quiet > 30 && (!visibleWater || now-lastAmbientDraw<32)) { playlog.tick(dt, false); return; }
   audio.listenAt(cam.target.x, cam.target.z, cam.span);   // sounds pan and fade with what is in view (lane A)
   drawScene();
@@ -1073,7 +1104,7 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=198',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=199',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 

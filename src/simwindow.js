@@ -98,6 +98,7 @@ export class SimWindow {
     s.seaLevel = this.store.seaLevel ?? -1;
     s.resetWaterState();
     this.calmSea();
+    this.store.runoff?.sync(s);
     s.moistBand.fill(0); s.moistTotal = 0;
     s.awake.fill(1); s.dirty.fill(1);
     this.touched.fill(0);
@@ -293,7 +294,9 @@ export class SimWindow {
       for(let bj=sz*BS;bj<(sz+1)*BS;bj++){
         const offset=bj*nb+sx*BS, calm=st.ambient&&!st.live;
         rest.fill(calm?1:0,offset,offset+BS);
-        s.awake.fill(calm?0:1,offset,offset+BS);
+        const start=(bj-sz*BS)*BS;
+        if(st.settling)s.awake.set(st.settling.subarray(start,start+BS),offset);
+        else s.awake.fill(st.live?1:0,offset,offset+BS);
       }
       st.momentum=null;
       wet = wet || st.wet;
@@ -311,6 +314,7 @@ export class SimWindow {
 
     // the new chunks' water (and the seam's) is counted and woken; the water that stayed carries on as it was
     s.waterAfterShift(lo, hi, lo2, hi2,rest);
+    this.store.runoff?.sync(s);
     if (this.onShift) this.onShift(ax, d, outgoing, J.incoming);
   }
 

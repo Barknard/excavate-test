@@ -472,6 +472,11 @@ export class Sand {
     const a = fi - i, b = fj - j;
     const k = j * n + i;
     const i1 = Math.min(i + 1, n - 1) - i, j1 = (Math.min(j + 1, n - 1) - j) * n;
+    if(this.streamArea && arr===this.w){
+      const v=this.stream;
+      return (Math.max(arr[k],v[k])*(1-a)+Math.max(arr[k+i1],v[k+i1])*a)*(1-b)
+        +(Math.max(arr[k+j1],v[k+j1])*(1-a)+Math.max(arr[k+j1+i1],v[k+j1+i1])*a)*b;
+    }
     return (arr[k] * (1 - a) + arr[k + i1] * a) * (1 - b) + (arr[k + j1] * (1 - a) + arr[k + j1 + i1] * a) * b;
   }
 
@@ -499,7 +504,10 @@ export class Sand {
       ha=this.stoneSeat(a); hb=this.stoneSeat(b);
       hc=this.stoneSeat(c); hd=this.stoneSeat(d);
     }
-    if (water) { if (w[a] > 0.004) ha += w[a]; if (w[b] > 0.004) hb += w[b]; if (w[c] > 0.004) hc += w[c]; if (w[d] > 0.004) hd += w[d]; }
+    if(water && this.streamArea){
+      const v=this.stream;
+      ha+=Math.max(w[a],v[a]);hb+=Math.max(w[b],v[b]);hc+=Math.max(w[c],v[c]);hd+=Math.max(w[d],v[d]);
+    }else if (water) { if (w[a] > 0.004) ha += w[a]; if (w[b] > 0.004) hb += w[b]; if (w[c] > 0.004) hc += w[c]; if (w[d] > 0.004) hd += w[d]; }
     return fx + fz <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fz : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
   }
 

@@ -1,6 +1,6 @@
 // Additional fine ground for active jobs beyond the main Preserve window.
 // A chunk always belongs to exactly one solver. The camera isn't an input.
-import { Sand } from './sim.js';
+import { Sand, BLOCK } from './sim.js';
 import { CHUNK, FINE, MAP_X0, MAP_Z0, NCX, NCZ } from './chunks.js';
 
 const cxOf = x => Math.floor((x - MAP_X0) / CHUNK);
@@ -83,6 +83,12 @@ export class Worksites {
     for (let j=0; j<size; j++) for (let i=0; i<size; i++) {
       const base = (j*s.n+i)*FINE;
       store.fillInto(cx+i,cz+j,s,s.n,base);
+      const side=FINE/BLOCK;
+      for(let r=0;r<side;r++){
+        const start=(j*side+r)*s.nb+i*side;
+        if(s.settling)s.awake.set(s.settling.subarray(r*side,(r+1)*side),start);
+        else s.awake.fill(0,start,start+side);
+      }
       site.chunks.push({cx:cx+i,cz:cz+j,base});
       this.owners.set(id(cx+i,cz+j),site);
     }

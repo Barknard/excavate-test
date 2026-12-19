@@ -614,6 +614,9 @@ float sandHash(vec2 p) {
           float k0 = 1.0 - abs(1.0 - 2.0 * t0), k1 = 1.0 - k0, kn = inversesqrt(k0 * k0 + k1 * k1);
           vec2 carry = vF * (1.28/max(1.,sp*1.8));
           vec2 baseUv = vP.xz * 0.38 + uTime * vec2(0.012,-0.008) - uWeather.xy * .021 * sin(uTime*.55);
+          // Break the short tiling period without another texture read.
+          vec4 low = texture2D(uWaterTex,vP.xz*vec2(.027,.041)+uTime*vec2(.009,-.018));
+          baseUv += (low.rg-.5)*.24 + low.b*vec2(.32,-.24);
           vec2 a0 = baseUv - carry * t0;
           vec2 a1 = baseUv - carry * t1 + vec2(0.37, 0.71);
           vec4 w0 = texture2D(uWaterTex, a0);
@@ -621,7 +624,7 @@ float sandHash(vec2 p) {
           vec2 bUv = vec2(vP.x * 0.866 - vP.z * 0.5, vP.x * 0.5 + vP.z * 0.866) * 0.73 + vec2(-uTime * 0.022, uTime * 0.019);
           vec4 w2 = texture2D(uWaterTex, bUv);
           // Wind and underlying channel undulations persist across flow resets.
-          vec4 low = texture2D(uWaterTex,vP.xz*vec2(.047,.091)+uTime*vec2(.009,-.018));
+
 
           vec2 slope = ((w0.rg - 0.5) * k0 + (w1.rg - 0.5) * k1) * kn * 0.72 + (w2.rg - 0.5) * 0.28;
           // Expanding rain rings perturb the same normal as the current and lamp reflections.
@@ -656,7 +659,7 @@ float sandHash(vec2 p) {
           float waveAmp = mix(.32+.11*min(2.,length(uWeather.xy)), .84, moving);
           vec3 face = normalize(cross(dFdx(vP),dFdy(vP)));
           vec3 N = normalize(vec3(-slope.x*waveAmp,1.,-slope.y*waveAmp)
-                         + vec3(face.x,0.,face.z)*.64);
+                         + vec3(face.x,0.,face.z)*(.06+.44*moving));
           float hWave = clamp(0.5 + (((w0.b - 0.5) * k0 + (w1.b - 0.5) * k1) * kn * 0.75 + (w2.b - 0.5) * 0.25), 0.0, 1.0);
 
           ${optics}
