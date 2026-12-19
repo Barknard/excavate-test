@@ -514,6 +514,7 @@ export class Mpm {
         if (!got && to === this.drv && this.age[p] > 0.08 && this.inTool(px, py, pz)) { got = true; const H = to.hheap || to.heap; if (H && H.hitWorld) H.hitWorld(px, py, pz); }
         if (got) {
           const took = to.takeGrain ? to.takeGrain(this.vol[p], this.moist[p], this.mat[p]) : 0;
+          (to.hheap||to.heap)?.accepted?.(took,this.moist[p],this.mat[p]);
           to.incoming = Math.max(0, (to.incoming || 0) - this.vol[p]);
           this.vol[p] -= took; this.rc[p] = -1;
           if (this.vol[p] <= 1e-6) { this.remove(p); continue; }

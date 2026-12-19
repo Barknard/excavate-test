@@ -1,7 +1,8 @@
 // GPU-instanced 3D surface scatter (crushed gravel pebbles, cleaved rock scree, and earth/clay clods).
 // Deterministic world-space hash lattice prevents popping across Nature Preserve chunk slides,
-// with incremental block-throttled updates (< 0.4 ms/frame) and plain MeshPhongMaterial to blend seamlessly.
+// with incremental block-throttled updates (< 0.4 ms/frame) and shared material profiles.
 import * as THREE from 'three';
+import { Fragments, grains, mineral } from './granular.js';
 import { BLOCK, GROUND } from './sim.js';
 
 const MAX_GRASS = 3200;
@@ -27,33 +28,10 @@ const MAX_CLOD = 1000;
 const STRIDE = 4; // ~4 sim cells per world lattice step
 
 const MAT_PALETTE = GROUND.map((g) => g.col.map((h) => new THREE.Color(h)));
-const GRAVEL_TONES = [
-  new THREE.Color(0.80, 0.87, 0.98), // cool slate
-  new THREE.Color(1.13, 1.07, 0.94), // warm limestone
-  new THREE.Color(0.72, 0.72, 0.76), // dark basalt
-  new THREE.Color(1.18, 1.15, 1.10), // pale quartz
-];
-
 function hash2(ix, iz, seed) {
   let h = (Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function makeFacetedGeo(seed, sx, sy, sz, flatBottom = true) {
-  const geo = new THREE.IcosahedronGeometry(1, 0);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    // Hash by quantized vertex position so shared vertices move together cleanly
-    const qx = Math.round(x * 100), qy = Math.round(y * 100), qz = Math.round(z * 100);
-    const j = 0.72 + 0.56 * hash2(qx * 31 + qy * 17, qz * 29 + qy * 13, seed);
-    let py = y * sy * j;
-    if (flatBottom && py < 0) py *= 0.42;
-    pos.setXYZ(i, x * sx * j, py, z * sz * j);
-  }
-  geo.computeVertexNormals();
-  return geo;
 }
 
 function groundTint(matIdx, mo, out) {
@@ -72,17 +50,11 @@ export class SurfaceScatter {
     this.group = new THREE.Group();
     this.group.name = 'surface-scatter';
 
-    const gravelGeo = makeFacetedGeo(101, 1.05, 0.58, 0.88, true);
-    const rockGeo = makeFacetedGeo(211, 1.15, 0.62, 0.92, true);
-    const clodGeo = makeFacetedGeo(307, 1.00, 0.68, 0.96, true);
-
-    const gravelMat = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x55524c, shininess: 28, flatShading: true });
-    const rockMat = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x3b3936, shininess: 18, flatShading: true });
-    const clodMat = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x201d1a, shininess: 8, flatShading: true });
-
-    this.gravelMesh = new THREE.InstancedMesh(gravelGeo, gravelMat, MAX_GRAVEL);
-    this.rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, MAX_ROCK);
-    this.clodMesh = new THREE.InstancedMesh(clodGeo, clodMat, MAX_CLOD);
+    // Same fracture, stone tint and grain grading after a load hits the
+    // ground. Use the low polygon variant on the larger terrain lattice.
+    this.gravelMesh = new Fragments(MAX_GRAVEL,0).mesh;
+    this.rockMesh = new Fragments(MAX_ROCK,0).mesh;
+    this.clodMesh = new Fragments(MAX_CLOD,0).mesh;
 
     this.grassMesh=new THREE.InstancedMesh(tuft(),new THREE.MeshLambertMaterial({
       vertexColors:true,side:THREE.DoubleSide
@@ -274,30 +246,9 @@ export class SurfaceScatter {
       const rYaw = hash2(gx, gz, 71) * 6.2831853;
       const rCol = hash2(gx, gz, 83);
 
-      let sx, sy, sz;
-      if (kind === 1) {
-        // Gravel cobbles/pebbles
-        const base = 0.030 + rSize * 0.042;
-        sx = base * (0.85 + 0.35 * rAsp);
-        sy = base * (0.65 + 0.35 * hash2(gx, gz, 61));
-        sz = base * (1.15 - 0.30 * rAsp);
-      } else if (kind === 2) {
-        // Cleaved angular scree/rock fragments
-        const base = 0.048 + rSize * 0.075;
-        sx = base * (0.80 + 0.50 * rAsp);
-        sy = base * (0.55 + 0.40 * hash2(gx, gz, 61));
-        sz = base * (1.20 - 0.40 * rAsp);
-      } else {
-        // Organic earth / clay clods
-        const base = 0.034 + rSize * 0.048;
-        sx = base * (0.85 + 0.30 * rAsp);
-        sy = base * (0.60 + 0.35 * hash2(gx, gz, 61));
-        sz = base * (1.10 - 0.25 * rAsp);
-      }
-
-      const broken = Math.max(0,1-s.pack[k]/145);
-      const scale = (.74+1.55*rSize*rSize)*(.78+broken*.88);
-      sx *= scale; sz *= scale; sy *= scale*(.78+.44*broken);
+      const matIdx=this._gmat[slot], grade=grains[matIdx];
+      const size=grade[0]*(.71+.77*rSize)*(.79+.42*Math.max(0,1-s.pack[k]/160));
+      let sx=size*(.84+.38*rAsp), sy=size*grade[4], sz=size*(1.13-.42*rAsp);
       if (kind===4) {
         sx=sz=.2+rAsp*.23;
         sy=(.078+.19*rSize)*(.58+s.rough[k]/235)*Math.min(1,(190-s.pack[k])/54);
@@ -310,14 +261,12 @@ export class SurfaceScatter {
       m4.compose(pos, quat, scl);
       mesh.setMatrixAt(outIdx, m4);
 
-      const matIdx = this._gmat[slot];
-      groundTint(matIdx, this._gmo[slot], col);
-      if (kind === 1) {
-        const tone = GRAVEL_TONES[Math.min(3, (rCol * 4) | 0)];
-        col.multiply(tone);
-      } else {
-        const shade = 0.84 + 0.30 * rCol;
-        col.multiplyScalar(shade);
+      if(kind===4){
+        groundTint(matIdx,this._gmo[slot],col);
+        col.multiplyScalar(.84+.30*rCol);
+      }else{
+        mineral(col,matIdx,this._gmo[slot],Math.floor(rCol*999983));
+        mesh.geometry.attributes.nature.setXYZ(outIdx,rCol,grade[1],1);
       }
       mesh.setColorAt(outIdx, col);
       outIdx++;
@@ -326,6 +275,7 @@ export class SurfaceScatter {
     mesh.count = outIdx;
     mesh.visible = outIdx > 0;
     if (outIdx > 0) {
+      if(kind!==4)mesh.geometry.attributes.nature.needsUpdate=true;
       mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0,outIdx*16);
       mesh.instanceColor.clearUpdateRanges(); mesh.instanceColor.addUpdateRange(0,outIdx*3);
       mesh.instanceMatrix.needsUpdate = true;

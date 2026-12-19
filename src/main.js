@@ -795,6 +795,15 @@ function frameBody(now) {
   const dtSim = Math.min(dt, world.dt * world.maxSteps);
   time += dtSim;
   let busy = world.advance(dtSim, preserve ? 8 : Infinity);
+  for(const m of fleet){
+    const h=m.hheap||m.heap||m.hopper||(m.chips?.setDetail ? m.chips : null);
+    if(!h?.setDetail)continue;
+    const p=m.root.position;
+    const near=cam.view!=='whole' && (cam.perspective||cam.span<(tier()===0?20:35)) &&
+      Math.hypot(p.x-cam.target.x,p.z-cam.target.z)<Math.max(12,cam.span*1.4);
+    h.setDetail(near,dtSim);
+  }
+  particles.grains.close=cam.view!=='whole' && (cam.perspective||cam.span<(tier()===0?21:37));
   busy = particles.update(dt) || busy;
   if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
 

@@ -26,9 +26,12 @@ export const cargoTypes = GROUND.map(g => [
   ...(surface[g.name] || [1,0,0,0])
 ]);
 
-export function cargoMaterial() {
+export function cargoMaterial(heap=null) {
   const m = new THREE.MeshPhongMaterial({vertexColors:true, specular:0x8a8278, shininess:28});
+  m.userData.shade={value:null};
   m.onBeforeCompile = shader => {
+    shader.uniforms.uContact=m.userData.shade;
+    shader.uniforms.uBedSize={value:heap ? new THREE.Vector2(heap.w,heap.l) : new THREE.Vector2()};
     Object.assign(shader.uniforms, earthMaps(), {
       uGravelTex:{value:getGravelTex()}, uRockTex:{value:getRockTex()}, uSoilTex:{value:getSoilTex()}
     });
@@ -39,7 +42,8 @@ export function cargoMaterial() {
         vBed = position.xz;
       `);
     shader.fragmentShader = links + `
-      uniform sampler2D uGravelTex, uRockTex, uSoilTex;
+      uniform sampler2D uGravelTex, uRockTex, uSoilTex, uContact;
+      uniform vec2 uBedSize;
       uniform float uScanLevel, uScansReady;
       uniform sampler2D uSandPhoto, uClodPhoto, uSandNormal, uClodNormal;
     ` + shader.fragmentShader.replace('#include <color_fragment>', `
@@ -65,6 +69,10 @@ export function cargoMaterial() {
       vec3 masonry=rk.g<.27 ? vec3(1.28,.69,.52) : rk.g<.58 ? vec3(.62,.69,.76) : vec3(1.36,1.31,1.19);
       diffuseColor.rgb*=mix(vec3(1.),masonry,nearBed*debris);
       float fine=sl.g-.5;
+      // Tiny grains and the aggregate in paste stay below a centimetre.
+      vec4 chipsFine=texture2D(uGravelTex,vBed*3.65);
+      float sandOrPaste=clamp(1.-vFamily.x-vFamily.y-vFamily.z-vCargo.x,0.,1.);
+      diffuseColor.rgb*=1.+sandOrPaste*nearBed*(.54*(fleck.g-.5)+.23*(chipsFine.r-.78))*(1.-smoothstep(.86,1.,vSurface.w));
       diffuseColor.rgb *= 1. + nearBed*(vFamily.x*(tint-1.) + vFamily.y*(rock-1.) +
         vFamily.z*(.12*fine-.06) + vCargo.x*(.32*sl.r-.26) + .1*fine*vCargo.z);
       vec2 relief=(gv.ba-.5)*(1.3*vFamily.x+.36*vFamily.z)+(rk.ba-.5)*1.55*vFamily.y+
@@ -77,6 +85,7 @@ export function cargoMaterial() {
         vSurface.z*(1.18*(fibre.r-.67)+.81*(fibre.g-.48)));
       relief += (fleck.ba-.5)*(.24+.43*vCargo.y)*(1.-paste);
       relief += (gv.ba-.5)*chips*.68;
+      relief += (chipsFine.ba-.5)*.38*sandOrPaste*(1.-paste);
       // Rounded pebbles have softened shoulders and shadow between pieces.
       vec2 pebble = vBed*freq*14.;
       vec2 baseCell=floor(pebble), cell=fract(pebble), offset=vec2(0.);
@@ -94,6 +103,13 @@ export function cargoMaterial() {
         float amount=nearBed*vSurface.y;
         diffuseColor.rgb*=mix(1.,(.77+stoneID*.54)*(.46+.68*shoulder),amount);
         relief=mix(relief,offset*1.53+.17*(gv.ba-.5),amount);
+      }
+      if (uBedSize.x>0.) {
+        vec2 at=vBed/uBedSize+vec2(.5,0.);
+        float ao=texture2D(uContact,at).r;
+        float loose=clamp(vFamily.x+vFamily.y,0.,1.);
+        diffuseColor.rgb *= mix(.93, .63,loose)*mix(.11,1.,ao);
+        relief *= 1.-.53*loose;
       }
       vec2 grit = vec2(0.);
       if (detail > .01) {

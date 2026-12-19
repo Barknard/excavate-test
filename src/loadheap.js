@@ -4,8 +4,8 @@
 // heightfield of sand in the container's own frame: each catch or scoop lays its sand where it landed (a peak there),
 // the heap slumps to its kind's angle of repose (wet sand stands steeper and stays lumpy), every column keeps the
 // colour of what lies on top (mixed kinds, damp patches), a swing or a bump slops it toward one side and over the lip,
-// and a dump takes it from the lip end first so the rest slides down after it. One mesh, one draw call; nothing is made
-// per frame (all arrays are pooled here), and the mesh is only rebuilt when the sand moved.
+// and a dump takes it from the lip end first so the rest slides down after it. The continuous bulk carries
+// all volume. Nearby loads add a collision layer and a wetted contact line.
 //
 // The machine keeps its own load (the sand's true amount, as before); the heap follows it:
 //   const heap = new LoadHeap({ w, l, nx, nz, cap, fullH, wallH, lip, floor })   in the container's frame:
@@ -27,6 +27,9 @@
 //   heap.draw()                               rebuilds the mesh if the sand moved (call after sync and slosh)
 
 import * as THREE from 'three';
+import { GrainLayer } from './granular.js';
+import { SoftLoad, softKind } from './softload.js';
+import { Paste } from './paste.js';
 import { cargoMaterial, cargoTypes } from './cargolook.js';
 import { GROUND } from './materials.js';
 
@@ -36,7 +39,7 @@ const _c = new THREE.Color(), _wet = new THREE.Color(), _hv = new THREE.Vector3(
 // swing loses under 5%, a hard stop dumps, a truck's ordinary haul loses a little once)
 const SLOSH_HOLD = 0.05, SLOSH_K = 1.5, SLOSH_HARD = 0.3;   // (0.3 g: about the hardest an ordinary start, stop or turn
 // pushes a truck; tools/world/loadheap.mjs and the truck-assist run, where it leans 0.2 g at most 9 frames in 10)
-let MTL = null, SEEDS = 0;
+let SEEDS = 0;
 const DI = [1, -1, 0, 0, 1, 1, -1, -1], DJ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 export class LoadHeap {
@@ -54,6 +57,10 @@ export class LoadHeap {
     this.per = this.cap / (this.fullH * N);
     this.h = new Float32Array(N); this.fl = new Float32Array(N);
     this.look = new Float32Array(N*4);
+    this.kind=new Uint8Array(N);
+    this.impacts=new Float64Array(64*5);this.hitCount=0;
+    this.flowX=new Float32Array(N); this.flowZ=new Float32Array(N);
+    this.detail=true; this.motion=0; this.frameDt=1/60;
     this.texture = new Float32Array(N * 3);
     this.families = new Float32Array(N * 3);
     this.col = new Float32Array(N * 3); this.wet = new Float32Array(N); this.lump = new Float32Array(N); this.tn = new Float32Array(N).fill(0.75); this.ch = new Float32Array(N);
@@ -95,8 +102,7 @@ export class LoadHeap {
       idx[m++]=edge[n]; idx[m++]=topCount+n; idx[m++]=topCount+k;
     }
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    if (!MTL) MTL = cargoMaterial();
-    this.mesh = new THREE.Mesh(g, MTL);
+    this.mesh = new THREE.Mesh(g, cargoMaterial(this));
     this.mesh.name = 'loadHeap'; this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.visible = false;
     this.mesh.frustumCulled = false;
     this.cv = new Float32Array(V);   // corner heights (top of the sand, or under the floor where there is none)
@@ -107,6 +113,13 @@ export class LoadHeap {
   rnd() { let s = this.rng; s ^= s << 13; s ^= s >>> 17; s ^= s << 5; this.rng = s; return ((s >>> 0) % 100000) / 100000; }
 
   hit(x, z) { this.hx = x; this.hz = z; this.hasHit = true; }
+  // Capture the accepted amount only. Impacts on opposite sides or with
+  // different recipes in one frame must not collapse onto the last hit.
+  accepted(amount,wet,kind){
+    if(!this.hasHit || !(amount>0) || this.hitCount>=64 || !(kind>=0))return;
+    const p=this.impacts, i=5*this.hitCount++;
+    p[i]=amount;p[i+1]=wet;p[i+2]=kind;p[i+3]=this.hx;p[i+4]=this.hz;
+  }
   // the same from a world point (the particle sand, mpm.js, catching a grain on the steel): where it landed, heap frame
   hitWorld(X, Y, Z) {
     const v = this.mesh.worldToLocal(_hv.set(X, Y, Z));
@@ -131,6 +144,18 @@ export class LoadHeap {
     const liquid = g.name==='asphalt emulsion', paste = type[9];
     const tA = liquid ? .001 : Math.tan(ang * Math.PI / 180) * (.77-.26*paste) * this.pv * (1 - 0.12 * (g.roll || 0));
     // how far past that it holds before it gives (its cohesion: a dry sand bite keeps a soft hump, damp soil a lump)
+    this.layer ??= new GrainLayer(this);
+    if(softKind(mat)){
+      this.soft=true;
+      this.skin??=new SoftLoad(this);
+      if(paste>.3)this.skin.hit(x,z,vol/this.cap);
+    }
+    this.layer.rebuild=true;
+    this.motion=.82;
+    if(paste>.1){
+      this.paste ??= new Paste(this);
+      this.paste.hit(this,x,z,vol,paste);
+    }
     const cA = .018 * Math.min(this.dx,this.dz) * (1-paste) * (g.coh || 2) * (0.5 + Math.min(1, moist) * 1.5) * this.cf;   // (this.cf: each pour packs its own way)
     // Distribute bulk prefills over their footprint. A whole bite arriving
     // in a single frame should never build a needle several metres high.
@@ -153,6 +178,9 @@ export class LoadHeap {
       T[q] = 0;
       const a = dh * wv / sw, h0 = this.h[q], k = a / (h0 + a + 1e-6);
       this.h[q] = h0 + a;
+      if(h0<.002 || a>.0015 || k>.25)this.kind[q]=mat===8 ? 1 : mat;
+      const spread=Math.min(.53,a*6.2)*(1-.73*paste);
+      this.flowX[q]+=spread*(i-ci)/rc; this.flowZ[q]+=spread*(j-cj)/rc;
       // the top takes the colour of what fell on it
       const c3 = q * 3;
       for(let j=0;j<4;j++) this.look[4*q+j]+=(type[6+j]-this.look[4*q+j])*k;
@@ -173,6 +201,9 @@ export class LoadHeap {
     const nx = this.nx, nz = this.nz;
     let left = Math.min(vol, this.total);
     this.total -= left;
+    this.motion=.72;
+    if(this.paste)this.paste.life=Math.max(.9,this.paste.life);
+    if(this.layer)this.layer.rebuild=true;
     for (let r = 0; r < nz && left > 1e-9; r++) {
       const j = this.lip === 'z0' ? r : nz - 1 - r;
       let row = 0;
@@ -182,7 +213,9 @@ export class LoadHeap {
       for (let i = 0; i < nx; i++) { const q = j * nx + i; this.h[q] -= this.h[q] * f; if (this.h[q] < 1e-5) { this.h[q] = 0; this.lump[q] = 0; } }
       left -= row * f * this.per;
     }
-    if (this.total < 1e-6) { this.total = 0; this.h.fill(0); this.lump.fill(0); }
+    if (this.total < 1e-6) { this.total = 0; this.h.fill(0); this.lump.fill(0);
+      this.flowX.fill(0);this.flowZ.fill(0);this.layer?.clear();this.paste?.clear();this.motion=0;
+      this.soft=false;this.skin?.update(this); }
     this.dirty = true;
   }
 
@@ -235,7 +268,13 @@ export class LoadHeap {
       z = Math.max(this.l * 0.05, Math.min(this.l * 0.95, z + (this.rnd() - 0.5) * this.dz * 2));
       if (this.l < 1.5 || (this.nc > 1 && !this.hasHit)) {   // (in a bucket, even one heap lands off to its own side; in a bed, sand lies where its grain landed)
         const c = ((this.fr++ / 4) | 0) % this.nc; x = Math.max(-this.w * 0.3, Math.min(this.w * 0.3, x + this.co[c * 2])); z = Math.max(this.l * 0.15, Math.min(this.l * 0.85, z + this.co[c * 2 + 1])); }   // (kept off the walls: a heap moved to a wall would go over it at the first swing)
-      this.add(d, x, z, moist, mat | 0);
+      let pending=d;
+      for(let i=0;i<5*this.hitCount && pending>1e-9;i+=5){
+        const p=this.impacts,v=Math.min(pending,p[i]);
+        this.add(v,p[i+3],p[i+4],p[i+1],p[i+2]);
+        pending-=v;
+      }
+      if(pending>1e-9)this.add(pending, x, z, moist, mat | 0);
       // Large transfers (including a prefilled hopper) must settle before
       // their first visible frame. Ordinary grains still use just two passes.
       if (d > this.cap*.12) {
@@ -243,6 +282,7 @@ export class LoadHeap {
       }
       this.hasHit = false;
     } else { this.idle++; if (d < -1e-4) this.take(-d); }
+    this.hitCount=0;
     if (this.total <= 0) { this.mesh.visible = false; return; }
     const lz = this.lip === 'z0' ? -1 : 1;
     this.relax((tilt > 0.02 ? -lz * Math.tan(Math.min(tilt, 1.2)) : 0) + this.gZ, this.leanX + this.gX, this.leanZ);
@@ -262,6 +302,7 @@ export class LoadHeap {
     const gz = sz0 + lz, gx = lx;
     // still, and leaning no more than when it last settled: nothing to do
     if (!this.dirty && !this.settling && Math.abs(gz - this.gz0) < 0.01 && Math.abs(gx - this.gx0) < 0.01) return;
+    if(Math.abs(gx-this.gx0)+Math.abs(gz-this.gz0)>.025)this.motion=.72;
     this.gx0 = gx; this.gz0 = gz;
     let moved = 0;
     const KD = this.kd, KT = this.kt, T = this.top, L = this.lump, C = this.col, W = this.wet, TN = this.tn, CH = this.ch;
@@ -271,15 +312,25 @@ export class LoadHeap {
       for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
         const q = j * nx + i; if (H[q] <= 0) continue;
         const t = TN[q], c = CH[q];
+        // A finite yield stress holds paste on the wall. Past yield it
+        // shears more easily. Thin binder levels much faster than wet clay.
+        const paste=this.look[4*q+3], edge=!i||!j||i===nx-1||j===nz-1;
+        const hold=paste>.1 && paste<.97 ? paste*(edge ? .029:.008) : 0;
         // to each of the 8 round it (the diagonals too, so a heap comes out round, not a pyramid): what stands over
         // the slope it can hold there runs down
         for (let k = 0; k < 8; k++) {
           const ii = i + DI[k], jj = j + DJ[k];
           if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
           const p = jj * nx + ii;
-          const drop = T[q] - T[p] - KT[k] - t * KD[k] - c;
+          const drop = T[q] - T[p] - KT[k] - t * KD[k] - c - hold;
           if (drop <= 1e-4) continue;
-          const m = Math.min(H[q], drop * (k < 4 ? 0.18 : 0.09));
+          const mobility=hold ? .26+.74*drop/(drop+.063) : 1;
+          const m = Math.min(H[q], drop * (k < 4 ? 0.18 : 0.09)*mobility);
+          const impulse=Math.min(.16,m*1.12);
+          this.flowX[q]+=DI[k]*impulse;this.flowZ[q]+=DJ[k]*impulse;
+          this.flowX[p]+=DI[k]*impulse;this.flowZ[p]+=DJ[k]*impulse;
+          if(H[p]<.0001 || m>H[p])this.kind[p]=this.kind[q];
+          if(H[p]<.001 && this.layer)this.layer.rebuild=true;
           H[q] -= m; H[p] += m; T[q] -= m; T[p] += m; moved += m;
           const kq = m / (H[p] + 1e-6), q3 = q * 3, p3 = p * 3;
           C[p3] += (C[q3] - C[p3]) * kq; C[p3 + 1] += (C[q3 + 1] - C[p3 + 1]) * kq; C[p3 + 2] += (C[q3 + 2] - C[p3 + 2]) * kq;
@@ -349,6 +400,7 @@ export class LoadHeap {
     if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return -1e9;
     const q = j * this.nx + i;
     if (!this.mesh.visible || !this.h[q]) return this.fl[q]+this.h[q];
+    if(this.skin?.mesh.visible)return this.skin.at(x,z,this);
     // Catch at the same two triangles the player sees.
     const a=j*(this.nx+1)+i,b=a+1,c=a+this.nx+1,d=c+1,v=this.cv;
     const u=(x+this.w/2)/this.dx-i,t=z/this.dz-j;
@@ -368,8 +420,40 @@ export class LoadHeap {
     return false;
   }
 
+  // Camera culling only controls visual detail. Bulk transport runs for
+  // distant work and never depends on the number of visible instances.
+  setDetail(on,dt){
+    this.frameDt=Math.max(1/240,Math.min(.05,dt));
+    if(this.detail===on)return;
+    this.detail=on;
+    if(!on && this.skin)this.skin.update(this);
+    if(this.layer && !on){
+      this.layer.shadow.image.data.fill(255);
+      this.layer.shadow.needsUpdate=true;
+    }
+    if(this.layer){
+      this.layer.batch.mesh.visible=on;
+      if(on)this.layer.rebuild=true;
+    }
+    if(on && this.total>0){this.dirty=true;this.motion=.55;this.draw();}
+  }
+  tickLayer(){
+    if(!this.layer)return;
+    this.layer.batch.mesh.visible=this.detail;
+    if(this.detail && this.total>0)this.layer.update(this.frameDt);
+    else this.layer.rebuild=true;
+    this.flowX.fill(0);this.flowZ.fill(0);
+    this.motion=Math.max(0,this.motion-this.frameDt);
+  }
   draw() {
-    if (!this.dirty) return;
+    if(this.paste?.life && this.total>0){
+      this.paste.step(this,this.frameDt);
+      this.dirty=true;
+    }
+    if (!this.dirty) {
+      if(this.motion>0)this.tickLayer();
+      return;
+    }
     this.dirty = false;
     const nx = this.nx, nz = this.nz, H = this.h, F = this.fl, L = this.lump, cv = this.cv;
     const g = this.mesh.geometry, pos = g.attributes.position.array, nor = g.attributes.normal.array, col = g.attributes.color.array;
@@ -399,7 +483,8 @@ export class LoadHeap {
         const a = v*4;
         cargo[a]=soil/c; cargo[a+1]=grit/c; cargo[a+2]=detail/c; cargo[a+3]=wet/c;
         // Stable sub-cell relief. Only affect the display, never the load balance.
-        const scale = Math.min(.048, s/k*.24) * (.94*grit+.48*soil)/c * (1-paste/c);
+        const scale = Math.min(.023, s/k*.18) * (.68*grit+.48*soil)/c * (1-paste/c);
+        if(paste>0 && this.paste)cv[v]+=this.paste.z[v]*paste/c;
         cv[v]=Math.max(floor+.001,cv[v]+scale*Math.sin(47.36*v+this.lph+Math.cos(1.83*v)*3.1));
         // Taper exposed edges to the lip. Retain the physical columns for
         // actual receiving, slosh and discharge through the opening.
@@ -411,7 +496,7 @@ export class LoadHeap {
       pos[v * 3] = -this.w / 2 + i * this.dx; pos[v * 3 + 1] = cv[v]; pos[v * 3 + 2] = j * this.dz;
       // Contact darkening at the shell and the toe of the heap.
       const gap=Math.min(i*this.dx,(nx-i)*this.dx,j*this.dz,(nz-j)*this.dz);
-      const light=(1-.39*Math.exp(-gap/.084))*(1-.31*Math.exp(-Math.max(0,cv[v]-floor)/.045));
+      const light=(1-.52*Math.exp(-gap/.084))*(1-.31*Math.exp(-Math.max(0,cv[v]-floor)/.045));
       if (c) { col[v*3]=r*light/c; col[v*3+1]=gg*light/c; col[v*3+2]=b*light/c; }
       else { col[v*3]=col[v*3+1]=col[v*3+2]=.032; }
     }
@@ -434,6 +519,9 @@ export class LoadHeap {
     g.attributes.cargo.needsUpdate = true;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.color.needsUpdate = true;
     this.mesh.visible = any;
+    if(this.skin && any)this.skin.update(this);
+    if(this.paste && any)this.paste.film(this,this.frameDt);
+    if(any)this.tickLayer();
   }
 }
 
