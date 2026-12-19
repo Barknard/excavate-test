@@ -1,3 +1,4 @@
+import {narration,instruction,invitationChoice} from './lessonvoice.js';
 // Bill's practice session. Every advance comes from an accepted game action.
 // Letter onsets in seconds were marked against the included Bill voice takes.
 export const lesson = [
@@ -73,9 +74,46 @@ const css=`
 @keyframes bill-action{0%,22%{transform:translateX(0)}70%,83%{transform:translateX(var(--dx))}95%,100%{transform:translateX(0)}}
 @media(max-height:510px){#bill-ask .bill-face{width:65px}#bill-ask p{margin-bottom:9px}.bill-card{padding:5px 8px;gap:2px;border-radius:16px}.bill-card b{height:23px;font-size:19px}.bill-card small{margin:0 0 3px;font-size:11px}.bill-card aside{font-size:14px}}
 @media(prefers-reduced-motion:reduce){#bill-point *,#bill-point .tip:before,#bill-point svg{animation:none!important}.bill-card b{transition:none}}
+#bill-ask .spelling,.bill-card .spelling{min-width:52px;min-height:44px;border:2px solid #3a3024;font:800 14px/1.1 system-ui;box-shadow:0 2px #30251d;background:#eee2ca}
+#bill-ask .spelling{padding:4px 14px;margin-bottom:16px;border-radius:22px}
+#bill-ask .spelling[aria-checked=true],.bill-card .spelling[aria-checked=true]{background:#a5e7de}
+#bill-ask p{margin-bottom:9px}
+#bill-ask .choices{gap:20px}
+#bill-ask .choices button{position:relative;transition:box-shadow .14s}
+#bill-ask .choices button span{display:grid;place-items:center;gap:3px;transition:transform .16s ease-out;pointer-events:none}
+#bill-ask .choices button.cue{box-shadow:0 0 0 5px #ffcd36,0 0 0 8px #593f20,0 7px 0 5px #30251d}
+#bill-ask .choices button.cue span{transform:scale(1.13)}
+#bill-ask .choices button.cue svg{stroke-width:5px}
+.bill-card{grid-template-columns:45px minmax(0,1fr) 59px 45px}
+.bill-card .spelling{font-size:12px;padding:3px;white-space:pre-line;line-height:1.3}
+.bill-card.plain .letters,.bill-card[data-step=done] .spelling{display:none}
+.bill-card[data-step=done]{grid-template-columns:45px minmax(0,1fr) 45px}
+.bill-card.plain small{margin:0;font-size:15px}
+.bill-card .letters b{flex-shrink:1;min-width:0}
+@media(max-width:390px){
+ .bill-card{gap:3px;padding-inline:5px}
+ .bill-card .letters{gap:2px}
+ .bill-card .letters b{font-size:16px}
+ #bill-ask{padding-inline:13px}
+}
+@media(max-height:420px){
+ #bill-ask{padding:10px 18px 17px;width:min(500px,94vw)}
+ #bill-ask .bill-face{display:none}
+ #bill-ask h2{margin:4px 0;font-size:23px}
+ #bill-ask .again{right:9px;top:8px;flex-direction:column;gap:0;font-size:11px!important}
+ #bill-ask p{margin:5px 36px 7px;font-size:14px}
+ #bill-ask .spelling{margin-bottom:13px}
+ #bill-ask .choices button{min-height:62px;padding:2px}
+ #bill-ask .choices svg{width:29px;height:29px}
+}
+@media(prefers-reduced-motion:reduce){
+ #bill-ask .choices button,#bill-ask .choices button span{transition:none}
+ #bill-ask .choices button.cue span{transform:none}
+}
 `;
 
 
+const spelling='<button type="button" class="spelling" role="switch" aria-label="Spelling"></button>';
 const button=(cls,label,svg)=>'<button type="button" class="'+cls+'" aria-label="'+label+'">'+svg+'</button>';
 
 export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layoutCamera,setGround,select}){
@@ -85,20 +123,54 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
   panel.id='bill-ask';
   panel.setAttribute('aria-labelledby','bill-heading');
   panel.innerHTML=bill+button('again','Hear Bill',hear)+
-    '<h2 id="bill-heading">Learn with Bill?</h2><p>Hi, I’m Bill! Want to learn how to play?</p><div class="choices">'+
-    button('yes','Yes, start the tutorial',yes+'Teach me')+button('no','No, play on my own',no+'Just play')+'</div>';
+    '<h2 id="bill-heading">Learn with Bill?</h2><p>Hi, I’m Bill! Want to learn how to play?</p>'+spelling+'<div class="choices">'+
+    button('yes','Yes, start the tutorial','<span>'+yes+'Teach me</span>')+button('no','No, play on my own','<span>'+no+'Just play</span>')+'</div>';
   card.className='bill-card';
   card.setAttribute('role','region');card.setAttribute('aria-label','Bill’s tutorial');
   card.innerHTML=button('again','Hear it again',hear)+'<div><small></small><div class="letters"></div></div>'+
-    button('quit','End tutorial',no)+'<aside aria-live="polite"></aside>';
+    spelling+button('quit','End tutorial',no)+'<aside aria-live="polite"></aside>';
   hand.id='bill-point';hand.setAttribute('aria-hidden','true');hand.innerHTML='<div class="tip">'+glove+'</div>';
   const letters=card.querySelector('.letters'),caption=card.querySelector('aside'),counter=card.querySelector('small');
   const life=new AbortController(),listen=(o,key,f)=>o.addEventListener(key,f,{signal:life.signal,capture:true});
   let index=-1,key='hello',token=0,request=0,line=null,started=0,target=null,point=null;
   let saved,hit=false,said=false,finished=false,truckStart=null,stepTime=0,prevLetter=-1;
   const audioFiles=new Map();
+  const pref='excavate.bill.spelling';
+  let spell=true, cueFrame=0, cue='', letterTimes=null, voiceStart=null;
+  try{ spell=localStorage.getItem(pref)!=='off'; }catch{}
+  const mouse=()=>window.excavatePointer ? window.excavatePointer==='mouse' : !matchMedia('(pointer: coarse)').matches;
+  const yesButton=panel.querySelector('.yes'),noButton=panel.querySelector('.no');
+  function showCue(choice){
+    if(choice===cue)return;
+    cue=choice;
+    yesButton.classList.toggle('cue',cue==='yes');
+    noButton.classList.toggle('cue',cue==='no');
+  }
+  function cueChoices(){
+    if(!line || key!=='hello' || finished)return;
+    showCue(invitationChoice(audio.ctx.currentTime-voiceStart));
+    cueFrame=requestAnimationFrame(cueChoices);
+  }
+  function displayPreference(){
+    card.classList.toggle('plain',!spell && key!=='done');
+    for(const el of [panel,card]){
+      const b=el.querySelector('.spelling');
+      b.setAttribute('aria-checked',String(spell));
+      b.textContent=(el===panel?'Spelling  ':'Spelling\n')+(spell?'On':'Off');
+    }
+  }
+  for(const el of [panel,card]){
+    el.querySelector('.spelling').onclick=()=>{
+      spell=!spell;
+      try{ localStorage.setItem(pref,spell?'on':'off'); }catch{}
+      displayPreference();
+      if(index>=0 && !hit) replay();
+    };
+  }
+  displayPreference();
+
   function stop(){
-    token++;
+    token++;cancelAnimationFrame(cueFrame);showCue('');voiceStart=null;
     if(line){
       line.onended=null;line.stop();line.disconnect();line=null;
       audio.setVolume(audio.volume);
@@ -106,17 +178,19 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
   }
   function speak(){
     stop();
-    const id=token;
+    const id=token,click=mouse(),take=narration(key,click,spell);
+    if(lesson[index] && !hit)caption.textContent=instruction(lesson[index][1],click);
     for(const b of letters.children)b.classList.remove('now');
     said=false;started=performance.now();prevLetter=-1;
+    letterTimes=spell ? take.letters||lesson[index]?.[2] : null;
     const ctx=audio.ctx;
     if(!audio.ready||!ctx||audio.muted||audio.volume<=.01||ctx.state!=='running'){
       said=true;return;
     }
-    if(!audioFiles.has(key))audioFiles.set(key,fetch('./sounds/bill-'+key+'.mp3')
+    if(!audioFiles.has(take.file))audioFiles.set(take.file,fetch(take.file)
       .then(r=>{if(!r.ok)throw Error('voice');return r.arrayBuffer();})
       .then(b=>ctx.decodeAudioData(b)));
-    audioFiles.get(key).then(buffer=>{
+    audioFiles.get(take.file).then(buffer=>{
       if(token!==id || finished)return;
       const src=ctx.createBufferSource(),gain=ctx.createGain();
       line=src;src.buffer=buffer;gain.gain.value=.95*audio.volume;
@@ -125,9 +199,12 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
       src.onended=()=>{
         if(token!==id)return;
         line=null;src.disconnect();gain.disconnect();audio.setVolume(audio.volume);said=true;
+        showCue('');
       };
-      started=performance.now();src.start();
-    }).catch(()=>{if(token===id){audioFiles.delete(key);said=true;}});
+      started=performance.now();voiceStart=ctx.currentTime;
+      src.start(voiceStart,take.offset,take.duration ?? buffer.duration-take.offset);
+      if(key==='hello')cueChoices();
+    }).catch(()=>{if(token===id){audioFiles.delete(take.file);said=true;}});
   }
   function replay(){
     audio.unlock();
@@ -141,7 +218,7 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
     input.lesson=null;
     if(saved){
       setGround(saved.ground,false);input.setBrush(saved.brush);
-      if(index<6)restoreCamera();
+      if(index<6 || saved.framed)restoreCamera();
       toolbar.show(input.sel,input.brushR);toolbar.setTucked(saved.tucked);
     }
     input.hooks.wake();
@@ -154,6 +231,7 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
     index++;hit=false;said=false;target=null;truckStart=null;
     stepTime=performance.now();
     key=lesson[index]?.[0]||'done';card.dataset.step=key;
+    displayPreference();
     const done=key==='done';
     card.classList.toggle('good',done);
     counter.textContent=done?'Bill’s crew  ★':'Bill’s crew  •  '+(index+1)+' / '+lesson.length;
@@ -167,11 +245,22 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
     }else{
       if(key==='truck'){
         restoreCamera();
+        // At depot zoom the fingertip hit areas overlap the entire lane.
+        // Frame this practice exercise before asking for a tap on the pickup.
+        if(compact()){
+          saved.framed=true;
+          cam.view='close';cam.perspective=false;cam.span=50;
+          cam.target.copy(truck.root.position);
+          cam.target.x+=Math.sin(truck.heading)*9;
+          cam.target.z+=Math.cos(truck.heading)*9;
+          layoutCamera();
+        }
         toolbar.group('All');jobRing.jobOf.set(truck,'move');
       }
       if(key==='move')point=null;
       if(key==='bucket')setGround(0,false);
       target=key==='truck'?toolbar.machineButtons.get(truck):toolbar.buttons.get(key);
+      if(target)toolbar.mobile?.view(key==='truck'?'fleet':'tools');
       if(target)target.scrollIntoView({block:'nearest',inline:'nearest'});
       hand.className=target?'up':key==='dig'?'drag':key==='pour'?'hold':'';
       hand.hidden=false;
@@ -187,10 +276,12 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
   }
   // A fingertip can select a vehicle up to 40 CSS pixels away. Search
   // along the departure lane using the same hit tests as the game.
+  const compact=()=>toolbar.mobile?.compact.matches;
+  const dockTop=()=> (compact()?toolbar.mobile.dock:toolbar.el).getBoundingClientRect().top;
   function routeHint(){
     const sx=Math.sin(truck.heading),sz=Math.cos(truck.heading);
     const y0=card.getBoundingClientRect().bottom+26;
-    const y1=toolbar.el.getBoundingClientRect().top-127;
+    const y1=dockTop()-(compact()?35:127);
     for(const d of [15,18,21,24,27,30])for(const side of [0,5,-5,10,-10]){
       const p=truck.root.position.clone();
       p.x+=sx*d+sz*side;p.z+=sz*d-sx*side;
@@ -203,6 +294,7 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
     }
     return null;
   }
+  listen(window,'resize',()=>{ if(key==='move'&&!hit)point=null; });
   function mark(){
     let x=innerWidth*.5,y=innerHeight*.46;
     if(target){
@@ -215,7 +307,7 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
         x=(1+p.x)*innerWidth*.5;y=(1-p.y)*innerHeight*.5;
       }
       const top=card.getBoundingClientRect().bottom+28;
-      const bottom=toolbar.el.getBoundingClientRect().top-(key==='move'?132:35);
+      const bottom=dockTop()-(key==='move'&&!compact()?132:35);
       y=Math.max(top,Math.min(Math.max(top,bottom),y));
       if(key==='dig')x-=Math.min(65,innerWidth*.12);
     }
@@ -225,9 +317,9 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
   }
   function update(now){
     if(finished)return;
-    const timings=lesson[index]?.[2];
-    if(timings){
-      const t=(now-started)/1000;
+    if(lesson[index]){
+      const timings=letterTimes||[];
+      const t=voiceStart===null ? (said?(now-started)/1000:-1) : audio.ctx.currentTime-voiceStart;
       let active=-1;
       for(let i=0;i<timings.length;i++)if(t>=timings[i] && t<timings[i]+.46)active=i;
       if(active!==prevLetter){
@@ -266,7 +358,6 @@ export function invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layo
       }
       e.preventDefault();e.stopImmediatePropagation();
     };
-    listen(window,'resize',()=>{if(key==='move')point=null;});
     listen(document,'pointerdown',guard);listen(document,'click',guard);
     document.addEventListener('wheel',e=>{if(e.target===canvas){e.preventDefault();e.stopImmediatePropagation();}},{passive:false,capture:true,signal:life.signal});
     audio.unlock();step();

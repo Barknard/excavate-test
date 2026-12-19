@@ -59,13 +59,14 @@ export class StopSign {
     x.className = 'desel-x'; x.type = 'button'; x.hidden = true;
     x.setAttribute('aria-label', 'Put this machine down');
     x.innerHTML = X_SVG;
-    x.addEventListener('pointerdown', (e) => {
+    // Changing strips on pointerdown sends the release click to a tool underneath.
+    x.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
       if (!this.machine || !this.onDone) return;
       x.classList.add('pressed'); setTimeout(() => x.classList.remove('pressed'), 160);
       this.onDone(this.machine);
     });
-    for (const t of ['pointerup', 'click', 'contextmenu']) x.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
+    for (const t of ['pointerdown', 'pointerup', 'contextmenu']) x.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
     if (onDone) document.body.appendChild(x);
     this.xb = null;
   }

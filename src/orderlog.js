@@ -92,7 +92,7 @@ class OrderLog {
   }
   show(ms) {
     this.open = true; this.until = now() + ms;
-    if (this.dom()) { this.draw(); this.box.classList.add('on'); this.bubble.classList.remove('on'); }
+    if (this.dom()) { this.box.classList.toggle('history', ms===PEEK_MS); this.draw(); this.box.classList.add('on'); this.bubble.classList.remove('on'); }
     this.schedule();
   }
   hide() {

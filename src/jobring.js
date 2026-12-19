@@ -577,7 +577,7 @@ class TaskWizard {
     if (cls) b.className = cls;
     if (colors) { b.style.setProperty('--c', colors[0]); b.style.setProperty('--d', colors[1]); }
     b.innerHTML = `<img alt="" src="${svgUrl(svg)}">`;
-    b.addEventListener('pointerdown', (e) => {
+    b.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
       const A = this.ring.audio;
       if (A && A.ready && A.tock) A.tock();
@@ -681,8 +681,16 @@ export class JobRing {
       b.setAttribute('aria-label', TIP[j]); b.title = TIP[j];
       b.style.setProperty('--c', COLORS[j][0]); b.style.setProperty('--d', COLORS[j][1]);
       b.innerHTML = `<img alt="" src="data:image/svg+xml,${encodeURIComponent(PICS[j])}">` + (LABEL[j] ? `<span>${LABEL[j]}</span>` : '');
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.pick(j, b); });
-      for (const t of ['pointerup', 'click', 'contextmenu']) b.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
+      // A touch may be a swipe through the command strip. Wait for a click.
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (!this.tray?.mobile?.compact.matches) { e.preventDefault(); this.pick(j, b); }
+      });
+      b.addEventListener('click', e => {
+        e.preventDefault(); e.stopPropagation();
+        if (this.tray?.mobile?.compact.matches || !e.detail) this.pick(j,b);
+      });
+      for (const t of ['pointerup', 'contextmenu']) b.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
       this.btnWrap.appendChild(b);
       this.buttons[j] = b;
     }
@@ -813,6 +821,7 @@ export class JobRing {
   }
   syncBottom() {
     const T = this.tray;
+    if (T?.mobile?.compact.matches) return;
     const el = (T && T.el) || (typeof document.getElementById === 'function' ? document.getElementById('tools') : null);
     const tucked = T ? !!T.tucked : !!(el && el.classList && el.classList.contains('tucked'));
     const hidden = !!(el && el.classList && el.classList.contains('hide'));
@@ -855,8 +864,12 @@ export class JobRing {
       }
     }
     this.wiz.update(m, on);
-    if (!on) { if (!this.el.hidden) this.el.hidden = true; return; }
+    if (!on) { this.shownFor = null; if (!this.el.hidden) this.el.hidden = true; return; }
     if (this.el.hidden) { this.el.hidden = false; this.rects.t = -1; }
+    if (this.tray?.mobile?.compact.matches && this.shownFor !== m) {
+      this.shownFor = m;
+      this.buttons[this.job(m)]?.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
     const now = performance.now();
     if (now - this.rects.t > 300) {
       this.rects.t = now;

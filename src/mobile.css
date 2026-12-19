@@ -1,0 +1,159 @@
+/* The same buttons are shared with the full desktop layout. */
+#playDock, #shortcuts, #siteMenu { display:contents }
+#dockTabs, #showMenu, #panMap, #hauler #showDeck { display:none }
+body.compact {
+  --left:calc(6px + env(safe-area-inset-left,0px));
+  --right:calc(6px + env(safe-area-inset-right,0px));
+  --top:calc(6px + env(safe-area-inset-top,0px));
+  --bottom:calc(8px + env(safe-area-inset-bottom,0px));
+  --space:calc(100vw - var(--left) - var(--right));
+  --ink:#2a2118;
+}
+.compact #playDock {
+  position:fixed;z-index:6;bottom:var(--bottom);left:var(--left);right:var(--right);margin:auto;
+  width:fit-content;max-width:min(960px,var(--space));box-sizing:border-box;
+  background:#342e27f5;box-shadow:0 3px var(--ink),0 5px 14px #21180550;border-radius:16px;
+  display:flex;align-items:center;gap:5px;padding:4px;touch-action:manipulation;
+}
+.compact #playDock:has(#toolsHandle.hide) { display:none }
+.compact #playDock:has(#tools.tucked) { right:auto }
+.compact #playDock:has(#tools.tucked) > :not(#toolsHandle) { display:none }
+.compact #toolsHandle {
+  position:static;flex:none;width:44px;height:44px;border:0;box-shadow:none;background:#51493e;border-radius:12px;
+}
+.compact #toolsHandle.tucked { background:#ffcb3d }
+.compact #toolsHandle img { width:32px;height:32px }
+.compact #dockTabs { display:flex;gap:4px;flex:none }
+.compact #dockTabs button {
+  border:0;background:#574c40;color:#fff4dd;cursor:pointer;
+  display:grid;place-items:center;padding:1px 3px 3px;min-width:46px;height:44px;
+  border-radius:11px;font:800 11px/1 system-ui;
+}
+.compact #dockTabs button[aria-pressed=true] { background:#ffc742;color:var(--ink) }
+.compact #dockTabs svg { width:33px;height:28px }
+.compact #tools {
+  display:flex;position:static;min-width:0;border:0;background:none;box-shadow:none;
+  padding:0 0 0 2px;height:46px;align-items:center;overflow:hidden;
+}
+.compact #tools :is(.groups,.page,.sep) { display:none }
+.compact #tools .row { border:0;margin:0 }
+.compact #tools .fleetRow { padding:0 }
+.compact #tools select { display:block;width:76px;height:44px;font-size:14px }
+.compact #tools .hands,.compact #tools .machines { gap:5px;padding:3px 2px;scroll-padding-inline:3px }
+.compact #tools button,.compact #tools .sizer { height:44px;box-shadow:none }
+.compact #tools button { width:46px;touch-action:pan-x }
+.compact #tools button img { width:39px;height:39px }
+.compact #tools button.on { outline-offset:-2px }
+.compact #playDock:not([data-view=fleet]) .fleetRow,
+.compact #playDock[data-view=fleet] .row,
+.compact #playDock[data-view=jobs]:has(.job-ring:not([hidden])) #tools,
+.compact #playDock:not([data-view=jobs]) .job-ring { display:none }
+
+/* Commands scroll independently. Keep stop and deselect within reach. */
+.compact .job-ring.docked {
+  position:static;transform:none;flex:0 1 auto;min-width:0;gap:5px;padding:0;
+  background:none;border:none;box-shadow:none;border-radius:0;overflow:visible;touch-action:pan-x;
+}
+.compact .job-ring.docked .jr-sep { display:none }
+.compact .job-ring.docked .jr-tag { padding:0 6px;height:44px;border:none;border-radius:10px;gap:0 }
+.compact .job-ring.docked .jr-tag img { width:30px;height:30px }
+.compact .job-ring.docked .jr-btns {
+  overflow:auto hidden;flex:0 1 auto;min-width:0;gap:5px;touch-action:pan-x;scrollbar-width:none;overscroll-behavior:contain;
+}
+.compact .job-ring.docked .jr-btns button {
+  box-sizing:border-box;width:auto;min-width:47px;height:44px;padding:0 5px;flex-direction:column;
+  border:0;border-radius:10px;box-shadow:none;outline:none;touch-action:pan-x;color:var(--ink);
+}
+.compact .job-ring.docked .jr-btns button.on { outline:2px solid white;outline-offset:-2px }
+.compact .job-ring.docked .jr-btns button img { width:29px;height:29px }
+.compact .job-ring.docked .jr-btns button span {
+  position:static;transform:none;padding:0 0 2px;color:var(--ink);background:none;
+  font:800 10.5px/11px system-ui;box-shadow:none;text-shadow:none;
+}
+.compact .job-ring.docked .jr-stop { gap:3px }
+.compact .job-ring.docked :is(.stop-sign,.desel-x) { box-sizing:border-box;width:44px;height:44px;box-shadow:none }
+.compact .job-ring.docked .desel-x { border:none;padding:5px }
+
+/* Navigation and infrequent actions. Keep the game visible around each group. */
+.compact #shortcuts,.compact #siteMenu.open {
+  position:fixed;top:var(--top);left:var(--left);z-index:7;display:flex;gap:5px;
+}
+.compact #siteMenu { display:none }
+.compact #siteMenu.open {
+  top:calc(var(--top) + 51px);max-width:min(255px,var(--space));box-sizing:border-box;
+  flex-wrap:wrap;align-items:center;gap:7px;background:#342e27f5;border-radius:15px;
+  padding:8px;z-index:13;max-height:calc(100dvh - var(--top) - var(--bottom) - 116px);
+  overflow:auto;overscroll-behavior:contain;
+}
+.compact #shortcuts button,.compact #siteMenu button:not(.hide),.compact #siteMenu select {
+  display:grid;place-items:center;position:static;box-sizing:border-box;min-width:44px;height:44px;min-height:44px;
+  border-radius:14px;border:2px solid var(--ink);padding:0;box-shadow:0 2px var(--ink);
+  background:#fff6e6ee;color:var(--ink);cursor:pointer;touch-action:manipulation;
+}
+.compact #siteMenu select { display:block;background:#a6e3d4;padding:0 6px;flex:1 0 120px }
+.compact #shortcuts button { width:44px }
+.compact #shortcuts #bins { width:55px;font-size:15px;background:#ffca48 }
+.compact #shortcuts :is([aria-pressed=true],[aria-expanded=true]),.compact #siteMenu .on { background:#ffca48 }
+.compact #shortcuts svg { width:27px;height:27px }
+.compact #shortcuts :is(#showMenu,#panMap) svg { stroke:currentColor;stroke-width:2.8;fill:none;stroke-linecap:round;stroke-linejoin:round }
+.compact #siteMenu #build-badge { display:block;position:static!important;flex-basis:100%;background:none!important;padding:4px!important }
+.compact #hauler:not([hidden]) {
+  top:var(--top);right:var(--right);padding:0;display:grid;grid-template-columns:auto auto;
+  gap:5px;width:auto;max-width:var(--space);border:0;background:none;box-shadow:none;overflow:visible;
+}
+.compact #hauler:not(.open) :is(nav,.places,.choices,header),
+.compact #hauler:not(.open):not(.hint) p { display:none }
+.compact #hauler:not(.dump) #showDeck { display:block }
+.compact #hauler #showDeck,.compact #hauler .back {
+  margin:0;grid-row:1;width:auto;box-shadow:0 2px var(--ink);padding:4px 9px;border-radius:13px;
+}
+.compact #hauler button { min-height:44px }
+.compact #hauler.open:not([hidden]) {
+  width:min(320px,var(--space));padding:6px;background:#fff5da;box-shadow:0 3px var(--ink);
+  max-height:calc(100dvh - var(--top) - var(--bottom) - 63px);overflow:auto;overscroll-behavior:contain;
+  border:2px solid var(--ink);grid-template-columns:1fr 1fr;z-index:14;box-sizing:border-box;
+}
+.compact #hauler.open :is(header,.places,nav,p,.choices) { grid-column:1/-1;margin:0 }
+.compact #hauler.open .choices { max-height:none;overflow:visible }
+.compact #hauler:not(.open) p {
+  position:absolute;top:48px;right:0;width:max-content;max-width:min(280px,var(--space));
+  color:white;padding:5px 9px;background:#28231def;border-radius:10px;pointer-events:none;
+}
+.compact #hauler.dump:not([hidden]) { grid-template-columns:auto }
+.compact:has(#hauler.open) #shortcuts { visibility:hidden }
+.compact:has(.bill-card) :is(#shortcuts,#toolsHandle,#dockTabs,.order-log,.order-bubble) { display:none }
+.compact #road-project { top:calc(var(--top) + 51px)!important;padding:5px 8px!important;font-size:12px!important }
+.compact #road-project button { min-height:44px;min-width:44px }
+.compact .task-wiz { max-width:var(--space);overflow-x:auto;box-sizing:border-box;top:var(--top);overscroll-behavior:contain }
+.compact .task-wiz,.compact .task-wiz button { touch-action:pan-x }
+.compact .task-wiz button { flex:none;width:48px;height:48px }
+.compact .task-wiz button img { width:39px;height:39px }
+.compact .order-log:not(.history) .ln:not(:last-child) { display:none }
+body.compact :is(.order-log,.order-bubble) {
+  right:var(--right)!important;left:auto!important;top:var(--top);pointer-events:none
+}
+body.compact:has(#hauler:not([hidden])) :is(.order-log,.order-bubble) { top:calc(var(--top) + 53px) }
+body.compact .order-bubble.on { width:44px;height:44px;pointer-events:auto;box-sizing:border-box;padding:5px }
+body.compact:has(#hauler.hint:not([hidden]),#hauler.open,.task-wiz:not([hidden])) :is(.order-bubble,.order-log) { display:none }
+.compact :is(.materials,.bin-list) { overscroll-behavior:contain;max-height:90dvh;overflow:auto;padding:10px }
+.compact :is(.materials,.bin-list) h2 { position:sticky;top:-10px;background:#fff5dd;z-index:1 }
+.compact :is(.materials,.bin-list) div { gap:5px }
+@media(max-width:550px) {
+  .compact .job-ring.docked .jr-tag { display:none }
+  .compact .job-ring.docked .jr-btns { scroll-snap-type:x proximity }
+  .compact .job-ring.docked .jr-btns button { scroll-snap-align:start }
+  .compact #stockyard div { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .compact #stockyard div button { overflow-wrap:anywhere }
+  .compact #buildPick .cards { grid-template-columns:repeat(2,auto) }
+  .compact #buildPick button { width:34vw;height:min(26vw,23vh) }
+  .compact #tools select { width:65px;padding:0 3px;font-size:13px }
+  .compact #tools button { width:44px }
+  .compact #dockTabs button { min-width:44px }
+  .compact #playDock { gap:3px }
+  body.compact .order-log { top:calc(var(--top) + 52px) }
+}
+@media(max-width:380px) {
+  .compact #shortcuts { gap:3px }
+  .compact #shortcuts #bins { width:46px;font-size:13px }
+  .compact #hauler #showDeck,.compact #hauler .back { padding:2px 5px;font-size:12px }
+}

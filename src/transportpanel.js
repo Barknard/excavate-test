@@ -57,6 +57,7 @@ export function transportPanel(fleet,wake,focus){
     if(disabled)host.backArmed=false;
     const hint=host.backArmed?'Tap where the trailer tail should stop':
       step?.backIn?(step.search?'Checking clearance…':host.reversing?'Backing in':'Lining up'):host.backMessage;
+    if(el.classList.contains('hint')!==!!hint)el.classList.toggle('hint',!!hint);
     const btn=$('.back');
     if(disabled!==btn.disabled)btn.disabled=disabled;
     const pressed=String(!!host.backArmed);

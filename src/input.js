@@ -461,6 +461,18 @@ export class Input {
     }
     if (this.asleep) return this.dropped('asleep', e);
     if (this.hooks.place && this.hooks.place.placing) { p.mode = 'place'; p.grab = this.hooks.place.grab(p.x, p.y); return; }   // a quick-build plan waiting to be placed (buildjob.js)
+    if (this.panMap) { p.mode = 'pan'; return; }
+    // Two fingertips rarely land on exactly the same frame. Delay ground
+    // edits until an actual tap, a drag or a short stationary hold.
+    if (e.pointerType === 'touch' && this.tool) {
+      p.mode = 'pending';
+      this.hooks.wake();
+      return;
+    }
+    this.beginAction(p);
+  }
+  beginAction(p) {
+    p.mode = null;
     p.machine = this.machineAt(p.x, p.y);
     if (p.machine) return;
     const w = this.worldAt(p.x, p.y);
@@ -563,6 +575,10 @@ export class Input {
     const p = this.ptrs.get(e.pointerId);
     if (!p) return;
     e.preventDefault();
+    if (p.mode === 'pending') {
+      if (Math.hypot(e.clientX-p.x0,e.clientY-p.y0) <= TAP_PX) return;
+      this.beginAction(p);
+    }
     const px = p.x, py = p.y;
     p.x = e.clientX; p.y = e.clientY;
     if (!p.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > TAP_PX) { p.moved = true; this.checkCornerHold(); }
@@ -637,6 +653,7 @@ export class Input {
       else if (p.rightUp && !p.moved && !p.assistTo && this.machine) this.hooks.select(null);
       return;
     }
+    if (p.mode === 'pending' && !this.asleep) this.beginAction(p);
     const quick = performance.now() - p.t0 < TAP_MS && !p.moved;
     if (p.mode === 'place') { this.hooks.place.letGo(p.x, p.y, !p.moved); this.hooks.wake(); this.updateCursor(null); return; }
     if (this.asleep) { if (quick && this.ptrs.size === 0) this.sleepyTap(); return; }
@@ -652,6 +669,12 @@ export class Input {
     const craneTap = p.mode === 'machine' && this.machine && (this.machine.kind === 'crane'||this.machine.kind==='mobilecrane');
     // (row 40) nor on a rock or a log the picked rock breaker or feller is about to work (workTap)
     const workPick = quick && p.cur && p.mode === 'machine' && !this.isMoveMode(this.machine) && !this.isDrillMode(this.machine) && !!this.pickWork(this.machine, p.cur, p.x, p.y);
+    // During Bill's bucket exercise the glove targets soil. A wandering
+    // helper or a stick under the fingertip must not consume that action.
+    if (this.lesson && quick && p.cur && p.mode==='bucket') {
+      this.tower(p.cur);
+      return;
+    }
     const poked = quick && p.cur && this.hooks.poke && !craneTap && !workPick ? this.hooks.poke(p.cur,p.mode) : false;
     if (p.mode === 'machine') { this.machineUp(p, quick); return; }
     if (p.mode === 'shovel') {
@@ -1605,6 +1628,10 @@ export class Input {
     if (this.ptrs.size === 1 && !this.asleep) {
       const p = this.ptrs.values().next().value;
       const held = performance.now() - p.t0;
+      if (p.mode === 'pending') {
+        if (held >= 100) this.beginAction(p);
+        busy = true;
+      }
       if (p.cur && p.mode === 'water') { this.pourWater(p.cur, dt * 0.9, false); if(held>250)this.lesson?.('pour',p.cur); busy = true; }
       if (p.cur && p.mode === 'bucket' && held > TAP_MS && (!p.moved || this.pourLevel < 0.5)) {
         this.pourSand(p.cur, Math.PI * this.brushR * this.brushR * 0.35 * dt / this.dx2); busy = true;

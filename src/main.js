@@ -28,7 +28,7 @@ import { Marker } from './marker.js';
 import { StopSign } from './stopsign.js';
 import { JobRing } from './jobring.js';
 import { Goodnight } from './goodnight.js';
-import { TurnMe } from './rotate.js';
+import { mobileControls } from './mobile.js';
 import { FullScreen } from './fullscreen.js';
 import { HomeTaps } from './homescreen.js';
 import { Extras } from './extras.js';
@@ -148,7 +148,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.8);color:#fff8ec;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.8 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.9 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -651,6 +651,7 @@ function select(s, keepView = true) {
     buildSelBox(null);   // the camera stays with it (cam.follow) until someone looks around by hand: no jump
     stopSign.update(null); jobRing.update(null);   // hide the sign, X and ring now, not on the next drawn frame
     toolbar.show(null, input.brushR);
+    toolbar.mobile?.selected();
     wakeRender();
     return;
   }
@@ -666,6 +667,7 @@ function select(s, keepView = true) {
     extras.onSelect(s);
   }
   toolbar.show(s, input.brushR);
+  toolbar.mobile?.selected();
   if (typeof s !== 'string') updateSelBox(0);   // (rows 92, 93) the box, stop sign and X show at once, not on the next drawn frame
   wakeRender();
 }
@@ -694,9 +696,6 @@ function endOfDay() {
   saveNow();
 }
 const goodnight = new Goodnight();
-// phones held upright: a picture asks to turn sideways, and the play clock waits
-const turnMe = new TurnMe((on) => { daylight.paused = on; wakeRender(); });
-daylight.paused = turnMe.on;
 // the full screen button (five taps to get back out)
 const fullScreen = new FullScreen();
 // the house button: five taps in a row go back to the start screen (the preserve counts taps on its yard button)
@@ -1068,13 +1067,14 @@ if (preserve) {
   builder.driving = (m) => preserve.travel.driving(m);
 }
 if (preserve) preserve.attach({ scene, camera, cam, canvas, scenery, select, wake: wakeRender, layout: layoutCamera, hideFar: [selBox, crew.group, extras.group] });   // far ground, icons, yard button
+mobileControls(toolbar,jobRing,input,canvas);
 layoutCamera();
 select(TOOLS.includes(store.data.tool) ? store.data.tool : 'shovel');
 // Keep a saved custom zoom. At the default zoom frame the bays above the tray.
 if (cam.view==='close' && cam.span===CLOSE_SPAN) {
   const outer=Math.max(...fleet.map(m=>Math.hypot(m.home.x,m.home.z)));
   const short=Math.min(innerWidth,innerHeight);
-  const usable=Math.max(.48,1-(document.getElementById('tools')?.offsetHeight || 210)/innerHeight);
+  const usable=Math.max(.48,1-(toolbar.mobile.compact.matches ? toolbar.mobile.dock.offsetHeight : toolbar.el.offsetHeight || 210)/innerHeight);
   const extent=Math.max(141,(outer+4.5)*1.78/usable);
   cam.span=Math.min(MAX_SPAN,extent/THREE.MathUtils.clamp(short/700,.62,1));
   cam.target.x=cam.target.z=extent*(1-usable)*.5;
@@ -1113,7 +1113,7 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=201',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=202',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 
@@ -1124,4 +1124,4 @@ import {invite} from './lesson.js';
 invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layoutCamera,setGround,select});
 
 // for testing from the console
-window.excavate = { accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
