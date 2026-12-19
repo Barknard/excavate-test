@@ -1828,7 +1828,7 @@ export class Excavator {
     const a = Math.max(0, Math.min(vol, CAPACITY - this.load));
     if (a <= 0) return 0;
     this.loadMoist = (this.loadMoist * this.load + moist * a) / (this.load + a);
-    loadKind(this, mat >= 0 && mat < GROUND.length ? mat : this.loadMat | 0, a);
+    loadKind(this, mat >= 0 && mat < GROUND.length ? mat : this.loadMat | 0, a, moist);
     this.load += a;
     return a;
   }

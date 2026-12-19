@@ -1,6 +1,6 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'194-layers2';
+const CACHE = PREFIX+'195-gravel3';
 const FILES = ['./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
@@ -63,7 +63,7 @@ const FILES = ['./src/fleetmind.js','./src/machines/semi.js','./src/transport.js
   './sounds/x-beep.mp3',
   './sounds/x-pump.mp3',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map(file=>new Request(file,{cache:'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -78,7 +78,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // Navigation checks the network and keeps a single fallback for all seeds.
-  e.respondWith(fetch(e.request).then((r) => {
+  e.respondWith(fetch(e.request,{cache:"no-cache"}).then((r) => {
     const copy = r.clone();
     if (r.ok && e.request.mode === 'navigate') caches.open(CACHE).then((c) => c.put('./index.html', copy));
     return r;

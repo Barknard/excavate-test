@@ -395,7 +395,7 @@
       // the preserve is a different world, built when the page loads: open it fresh, skipping the studio intro and the
       // title this time (?grow=1: the new page opens on this grown picture and loads behind it)
       closeSnd();
-      growCard(nat, function () { location.href = 'index.html?preserve=1&skip=1&grow=1' + (/[?&]look=old(&|$)/.test(location.search) ? '&look=old' : ''); });
+      growCard(nat, function () { location.href = 'index.html?preserve=1&skip=1&grow=1'; });
     });
     nat.addEventListener('animationend', function (e) { if (e.animationName === 'tl-wob') nat.classList.remove('wob'); });
     // a tap on the title once the game is ready skips straight to the choice
@@ -535,6 +535,28 @@
     window.addEventListener('unhandledrejection', function (e) { fail(e.reason && e.reason.message); });
     setTimeout(function () { fail('still loading after 30 seconds'); }, 30000);
   })();
+</script>
+<script>
+  // A network navigation can still boot the previous worker's cached modules.
+  // When that worker is replaced, offer a restart without interrupting a job.
+  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+    // An old cached main module may register the same worker URL again.
+    // Check the release URL after it starts so the browser checks this build now.
+    window.addEventListener('load',function(){
+      const badge=document.getElementById('build-badge');
+      if (badge && !badge.textContent.startsWith('b19.3') && navigator.onLine) {
+        navigator.serviceWorker.register('./sw.js?release=195',{updateViaCache:'none'}).catch(()=>{});
+      }
+    },{once:true});
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      const b=document.createElement('button');
+      b.id='update-game';
+      b.textContent='Reload for update';
+      b.style.cssText='position:fixed;z-index:70;top:76px;right:16px;padding:10px 15px;background:#ffc446;color:#2a2118;border:2px solid #2a2118;border-radius:14px;font:700 14px system-ui;cursor:pointer';
+      b.onclick=()=>location.reload();
+      document.body.appendChild(b);
+    },{once:true});
+  }
 </script>
 <script type="module" src="./src/main.js"></script>
 </body>

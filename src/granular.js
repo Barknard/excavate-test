@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { GROUND, KIND, GRADES as grains, gradeRadius, stoneKind } from './materials.js';
+import { gravelTones, rubbleTones, GROUND, KIND, GRADES as grains, gradeRadius, stoneKind } from './materials.js';
 export {grains};
 const vec=new T.Vector3(), rot=new T.Quaternion(), angles=new T.Euler(), scl=new T.Vector3(), matrix=new T.Matrix4();
 const color=new T.Color();
@@ -32,10 +32,13 @@ export function mineral(c,g,wet,id) {
   const v=noise(id+2211),t=noise(id+633);
   const hard=g===KIND.gravel || g===KIND.cobbles || g===KIND.crushedstone || g===KIND.rock;
   const tint=(r,b,a)=>{c.r*=r;c.g*=b;c.b*=a;};
-  if(g===KIND.rubble){
-    if(t<.28) tint(1.12,.56,.34);
-    else if(t<.61)tint(.57,.78,.91);
-    else tint(1.16,1.23,1.25);
+  if(g===KIND.rubble || GROUND[g]?.texture===2){
+    const palette=g===KIND.rubble?rubbleTones:gravelTones;
+    let i=0;
+    while(t>=palette[i][0])i++;
+    const a=palette[i];
+    tint(a[1],a[2],a[3]);
+    return c.multiplyScalar(.63+.74*v);
   }else if(hard)tint(.83+t*.37,.95+t*.08,1.2-t*.43);
   else if(g===KIND.peat && noise(id+114)>.45)tint(2.1,1.78,1.25);
   else if(g===KIND.soil||g===KIND.peat)tint(.64+.65*t,.66+.6*t,.75+.55*t);
@@ -72,7 +75,9 @@ export class Fragments {
         vec3 spot=floor(vStone*(14.+9.*vNature.x));
         float dust=fract(sin(dot(spot,vec3(13.7,23.1,71.5)))*18376.31);
         float a=vNature.z;
-        diffuseColor.rgb*=(.88+.24*dust)*mix(.22,1.11,smoothstep(-.38,.71,vStone.y)*a+(1.-a)*.78);
+        float faceLight=smoothstep(-.22,.78,vStone.y);
+        float occlusion=mix(.82,mix(.23,1.12,faceLight),a);
+        diffuseColor.rgb*=(.85+.30*dust)*occlusion;
       `).replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
         vec3 face=normalize(cross(dFdx(vFace),dFdy(vFace)));
@@ -107,6 +112,20 @@ export class Fragments {
 }
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// The same occlusion kernel follows a stone on terrain or in a moving bed.
+// u, v and radii are fractions of the texture extent, never screen pixels.
+export function stampContact(data,n,u,v,rx,rz,strength){
+  const cx=n*u,cz=n*v,dx=1/Math.max(1.2,1.59*n*rx),dz=1/Math.max(1.2,1.56*n*rz);
+  const x1=Math.min(n-1,cx+1/dx),z1=Math.min(n-1,cz+1/dz);
+  for(let z=Math.max(0,Math.floor(cz-1/dz));z<=z1;z++){
+    const a=1-((z+.5-cz)*dz)**2;
+    for(let x=Math.max(0,Math.floor(cx-1/dx));x<=x1;x++){
+      const w=(a-((x+.5-cx)*dx)**2)*strength;
+      if(w>0)data[z*n+x]=Math.max(30,data[z*n+x]*(1-w));
+    }
+  }
+}
+
 // A moving layer follows the conservative bulk solver. A stone is a sample of
 // that volume, never credited to a machine a second time. Surface advection
 // uses the actual inter-cell flux, with independent rolling and contact.
@@ -256,15 +275,8 @@ export class GrainLayer {
       }
       // Project a soft occlusion footprint into the bed's own coordinates.
       // It rotates with the bucket and disappears with the last grain.
-      const cx=128*((v.x-.18*r)/h.w+.5),cz=128*(v.z+.14*r)/h.l;
-      const dx=1/Math.max(1.2,204*r/h.w),dz=1/Math.max(1.2,199*r/h.l);
-      for(let z=Math.max(0,Math.floor(cz-1/dz));z<=Math.min(127,cz+1/dz);z++){
-        const a=1-((z+.5-cz)*dz)**2;
-        for(let x=Math.max(0,Math.floor(cx-1/dx));x<=Math.min(127,cx+1/dx);x++){
-          const w=(a-((x+.5-cx)*dx)**2)*Math.min(1,r/.03);
-          if(w>0)shadow[z*128+x]=Math.max(30,shadow[z*128+x]*(1-w*(soft?.19:.76)));
-        }
-      }
+      stampContact(shadow,128,(v.x-.18*r)/h.w+.5,(v.z+.14*r)/h.l,
+        r/h.w,r/h.l,Math.min(1,r/.03)*(soft?.19:.76));
       const wet=h.kind[q]===v.g?h.wet[q]:h.substrate[q]?.wet??h.wet[q];
       this.batch.put(v.id,v.g,wet,v.x,height,v.z,r,
         -.65*Math.atan(v.sz)+.25*Math.sin(v.spin+v.ry),v.ry+.41*v.spin,

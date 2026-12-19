@@ -1,10 +1,9 @@
 // Draws the sand heightfield and the water on top of it.
 import { attachWaterOptics, optics } from './waterlook.js';
-import { earthMaps, earthUniforms, earthSurface } from './earthlook.js';
+import { stoneContacts, earthMaps, earthUniforms, earthSurface } from './earthlook.js';
 import * as THREE from 'three';
 import { GRADES, KIND, cargoTypes } from './materials.js';
 import { BLOCK, WATER_PACE, GROUND } from './sim.js';
-import { toonGradient } from './toon.js';
 import { season } from './season.js';
 import { DAMP_KNOTS } from './damp.js';
 import { LAMP, LAMP_GLSL } from './lights.js';
@@ -62,7 +61,6 @@ export class Terrain {
   constructor(sand, opts = {}) {
     this.sand = sand;
     const XK = !!opts.kinds, XR = !XK, NK = GROUND.length;
-    const OLD_LOOK = typeof location !== 'undefined' && /[?&]look=old(&|$)/.test(location.search || '');
     // Row 42: the far ground's shower (damp.js). The rain wets the sim window's ground cell by cell; the far ground
     // takes what damp.js says the sim would show at each vertex: the wetness now of its kind of ground resting at its
     // own wetness (blended between the few resting wetnesses damp.js follows). Off (uDampOn 0) in the window, and while
@@ -170,9 +168,7 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
     geo.boundingBox = new THREE.Box3(new THREE.Vector3(-half, -1, -half), new THREE.Vector3(half, 12, half));
 
     this.contour = { value: 1 };   // elevation lines on (1) or off (0)
-    const mat = OLD_LOOK
-      ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), map: this.marks })
-      : new THREE.MeshPhongMaterial({ vertexColors: true, map: this.marks, specular: new THREE.Color(0x8a8278), shininess: 28 });
+    const mat = new THREE.MeshPhongMaterial({ vertexColors: true, map: this.marks, specular: new THREE.Color(0x8a8278), shininess: 28 });
     // Pack all custom varyings into 5 vecs (XK) or 4 vecs (XR) so total varyings stay <= 12 (safe on WebGL2/Metal mobile).
     const xV = XK
       ? `\nattribute vec4 gmat2;\nattribute vec4 gmat3;\nattribute vec4 gmat4;\nvarying vec4 vMat2;\nvarying vec3 vM4D;\nuniform float uDamp[${NK * DAMP_KNOTS.length}];\nuniform float uDampOn;`
@@ -191,71 +187,6 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           vec2 vDig = vXZD.zw;` + (XK
       ? '\n          float vGrass = vHPGR.z;\n          vec2 vMat4 = vM4D.xy;\n          float vDampM = vM4D.z;'
       : '\n          float vRock = vHPGR.z;\n          float vAsph = vAG.x;\n          float vGrey = vAG.y;');
-    const xW = XK ? `
-          vec4 gm2 = clamp(vMat2 + (gs2 - 0.5) * 2.4 * vMat2 * (1.0 - vMat2), 0.0, 1.0);
-          float gg = clamp(vGrass + (gs2 - 0.5) * 2.4 * vGrass * (1.0 - vGrass), 0.0, 1.0);
-          float ga = smoothstep(0.35, 0.65, vMat4.x);
-          float gc = clamp(vMat4.y + (gs2 - 0.5) * 2.4 * vMat4.y * (1.0 - vMat4.y), 0.0, 1.0);
-          float gx = gm2.x + gm2.y + gm2.z + gm2.w + gg + ga + gc;` : `
-          vec4 gm2 = vec4(0.0, 0.0, clamp(vRock + (gs2 - 0.5) * 2.4 * vRock * (1.0 - vRock), 0.0, 1.0), 0.0);
-          float gg = 0.0;
-          // row 81: asphalt keeps a clean edge (a laid course, not a blend of kinds)
-          float ga = smoothstep(0.35, 0.65, vAsph);
-          float gc = clamp(vGrey + (gs2 - 0.5) * 2.4 * vGrey * (1.0 - vGrey), 0.0, 1.0);
-          float gx = gm2.z + ga + gc;`;
-    const xC = ` + gm2.x * (uGD[4] + uGE[4] * gt1 + uGF[4] * gt2) + gm2.y * (uGD[5] + uGE[5] * gt1 + uGF[5] * gt2)
-            + gm2.z * (uGD[6] + uGE[6] * gt1 + uGF[6] * gt2) + gm2.w * (uGD[7] + uGE[7] * gt1 + uGF[7] * gt2) + gg * (uGD[8] + uGE[8] * gt1 + uGF[8] * gt2) + ga * (uGD[9] + uGE[9] * gt1 + uGF[9] * gt2) + gc * (uGD[10] + uGE[10] * gt1 + uGF[10] * gt2)`;
-    // row 55 autumn: the grass is fallen leaves (materials.js), flecked with red, yellow and brown leaves, each its own
-    const LEAVES = season.now !== 'autumn' ? '' : `
-            if (gg > 0.001) {
-              vec2 lc = floor(vXZ * 11.0 + vec2(sandHash(floor(vXZ * 3.0)), 0.0));
-              float lh = sandHash(lc + 41.0), lon = step(0.3, sandHash(lc + 3.0));
-              vec3 lt = lh < 0.35 ? vec3(1.18, 0.62, 0.5) : lh < 0.65 ? vec3(1.14, 1.02, 0.52) : vec3(0.8, 0.68, 0.58);
-              gl_FragColor.rgb *= mix(vec3(1.0), lt, gg * 0.65 * lon);
-            }`;
-    const xG = `
-            // snow: smooth, with a few sparkles
-            sp += gm2.x * (0.985 + 0.02 * gs2 + 0.06 * step(0.993, gs));
-            // mud: smooth, a little blotchy
-            sp += gm2.y * (0.93 + 0.07 * gs2 + 0.02 * gs);
-            // grey clay: smooth putty grain
-            sp += gc * (0.96 + 0.04 * gs2 + 0.02 * gs);
-            // rock: chunky blocks, each its own grey, in rows like bedded stone
-            if (gm2.z + gm2.w > 0.001) {
-              vec2 rc = vec2(dot(vXZ, vec2(-0.75, 0.95)) * 1.3 + vH * 0.25, dot(vXZ, vec2(0.95, 0.75)) * 1.3 + vH * 1.9);
-              rc.x += 3.0 * sandHash(vec2(floor(rc.y), 3.0));
-              vec2 rid = floor(rc), rf = fract(rc), rw = fwidth(rc);
-              float rh = sandHash(rid + 31.0);
-              float jx = (1.0 - smoothstep(rw.x * 0.8, rw.x * 1.8 + 0.05, rf.x)) * step(0.4, sandHash(rid + 17.0));
-              float jy = (1.0 - smoothstep(rw.y * 0.8, rw.y * 1.8 + 0.04, rf.y)) * (0.55 + 0.45 * sandHash(rid + 7.0));
-              float crack = max(jx, jy) * (1.0 - smoothstep(0.3, 0.7, rw.x + rw.y));
-              float ledge = smoothstep(0.72, 0.97, rf.y);
-              float band = 0.5 + 0.5 * sin(vH * 6.5 + 3.0 * sandHash(floor(vXZ * 0.4) + 5.0));
-              sp += gm2.z * (0.8 + 0.2 * rh + 0.07 * ledge + 0.03 * gs - 0.36 * crack) + gm2.w * (0.84 + 0.09 * rh + 0.11 * band + 0.03 * gs - 0.16 * crack);
-              gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.95, 0.98, 1.04), gm2.z);
-            }
-            // grass: fine blades, a few darker tufts
-            if (gg > 0.001) sp += gg * (0.91 + 0.13 * sandHash(floor(vXZ * 26.0) + 9.0) - 0.08 * step(0.88, gs2) + 0.03 * gs);${LEAVES}
-            // asphalt: fine dark stone chips with a few light ones, loose mix coarse and lumpy
-            if (ga > 0.001) {
-              float ah = sandHash(floor(vXZ * 40.0) + 13.0);
-              sp += ga * (0.9 + 0.1 * gs2 + 0.08 * ah + 0.18 * step(0.94, ah) - 0.06 * step(0.8, gs) * (1.0 - smoothstep(0.55, 1.0, vPack)));
-            }`;
-    // elevation lines fade on rock (its cracks are enough) and on snow (clean white reads as snow)
-    const xL = ' * max(0.0, 1.0 - 0.85 * (gm2.z + gm2.w) - 0.7 * gm2.x)';
-    // snow: bright white in the sun, cool blue where it turns from the sun or lies in a shadow
-    const xS = XK ? `
-          if (gm2.x > 0.001) {
-            float lit = dot(outgoingLight, vec3(1.0)) / max(dot(diffuseColor.rgb, vec3(1.0)), 1e-3);
-            gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.8, 0.9, 1.12), gm2.x * clamp((1.1 - lit) * 2.2, 0.0, 1.0));
-          }` : '';
-    // the layers under the preserve's topsoil (soil and grass): clay from about half a unit down, then gravel from about
-    // one and a half, and grey stone close over the rock
-    const xP = XK ? `
-          float soilF = (gm.x + gg) / gtot;
-          vec3 clayC = uGD[3] + uGE[3] * gt1 + uGF[3] * gt2, gravC = uGD[2] + uGE[2] * gt1 + uGF[2] * gt2, rockC = uGD[6] + uGE[6] * gt1 + uGF[6] * gt2;
-          gcol = mix(gcol, mix(clayC, gravC, smoothstep(1.45, 1.75, dig)), soilF * 0.78 * smoothstep(0.42, 0.7, dig));
-          gcol = mix(gcol, rockC * 0.92, 0.75 * (1.0 - smoothstep(0.08, 0.6, overRock)) * smoothstep(0.08, 0.3, dig) * (1.0 - (gm2.z + gm2.w) / gtot));` : '';
     const xPStd = XK ? `
           float soilF = w1 + w8;
           vec3 clayC = uGD[3] + uGE[3] * gt1 + uGF[3] * gt2, gravC = uGD[2] + uGE[2] * gt1 + uGF[2] * gt2, rockC = uGD[6] + uGE[6] * gt1 + uGF[6] * gt2;
@@ -310,52 +241,7 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
         }
       `);
       sh.fragmentShader = 'varying vec4 vSurfaceRecipe, vGrading, vPalette;\n' + sh.fragmentShader;
-      if (OLD_LOOK) {
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', `#include <common>\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;\nuniform float uContour;\nuniform vec3 uGD[${NMAT}];\nuniform vec3 uGE[${NMAT}];\nuniform vec3 uGF[${NMAT}];\nuniform vec3 uFloor;\nfloat sandHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }` + xF)
-          .replace('#include <color_fragment>', `${unpackF}
-            float gs = sandHash(floor(vXZ * 34.0));
-            float gs2 = sandHash(floor(vXZ * 13.0) + 7.0);
-            vec3 gm = clamp(vMat + (gs2 - 0.5) * 2.4 * vMat * (1.0 - vMat), 0.0, 1.0);${xW}
-            float sw = max(0.0, 1.0 - gm.x - gm.y - gm.z - gx);
-            float gtot = max(1.0, sw + gm.x + gm.y + gm.z + gx);
-            float dig0 = vDig.x * ${DIG_MAX}, dig = dig0 + (gs2 - 0.5) * 0.14 * step(0.02, dig0), overRock = vDig.y * ${DIG_MAX};
-            float mo = ${XK ? 'vDampM' : 'vColor.r'};
-            mo = max(mo, sw / gtot * (0.3 * smoothstep(0.15, 0.5, dig) + 0.25 * smoothstep(0.5, 2.0, dig)));
-            float gt1 = min(mo * 2.0, 1.0), gt2 = max(mo * 2.0 - 1.0, 0.0);
-            vec3 gcol = sw * (uGD[0] + uGE[0] * gt1 + uGF[0] * gt2) + gm.x * (uGD[1] + uGE[1] * gt1 + uGF[1] * gt2)
-              + gm.y * (uGD[2] + uGE[2] * gt1 + uGF[2] * gt2) + gm.z * (uGD[3] + uGE[3] * gt1 + uGF[3] * gt2)${xC};
-            gcol /= gtot;${xP}
-            gcol=mix(gcol,vPalette.rgb/max(.001,vPalette.a),vPalette.a);
-            diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
-            float wall = 1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-            diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g)) * (1.0 - 0.2 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
-            diffuseColor.rgb *= 1.03 - 0.1 * vPack * vPack;`)
-          .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-            float sp = 0.965 + 0.05 * gs + 0.03 * gs2 + 0.06 * step(0.985, gs);
-            if (sw < 0.999) {
-              sp *= sw;
-              if (gm.x > 0.001) sp += gm.x * (0.9 + 0.12 * sandHash(floor(vXZ * 22.0) + 3.0) + 0.04 * gs - 0.1 * step(0.86, gs2));
-              sp += gm.z * (0.975 + 0.025 * gs2 + 0.02 * gs);
-              if (gm.y > 0.001) {
-                vec2 pc = vXZ * 8.0, pid = floor(pc);
-                float ph = sandHash(pid + 11.0), ph2 = sandHash(pid + 23.0);
-                vec2 po = vec2(sandHash(pid + 1.3), sandHash(pid + 5.1)) - 0.5;
-                vec2 pf = fract(pc) - 0.5 - po * 0.2;
-                float peb = 1.0 - smoothstep(0.24, 0.4, length(pf));
-                sp += gm.y * (mix(0.72, 0.84 + 0.3 * ph, peb) + 0.05 * peb * (0.2 - pf.y) + 0.03 * gs);
-                gl_FragColor.rgb *= mix(vec3(1.0), vec3(1.0 + 0.08 * (ph2 - 0.5), 1.0, 1.0 - 0.08 * (ph2 - 0.5)), gm.y * peb);
-              }${xG}
-            }
-            gl_FragColor.rgb *= mix(sp, 1.0, 0.55 * smoothstep(0.55, 1.0, vPack));
-            float cv5 = vH * 2.0;
-            float fw5 = max(fwidth(cv5), 1e-4);
-            float dd5 = abs(fract(cv5 + 0.5) - 0.5);
-            float ln5 = 1.0 - smoothstep(fw5 * 0.6, fw5 * 1.9, dd5);
-            float slope = fwidth(vH) / max(fwidth(vXZ.x) + fwidth(vXZ.y), 1e-5);
-            float c = ln5 * 0.3 * (1.0 - smoothstep(0.3, 0.5, slope)) * (1.0 - smoothstep(0.2, 0.65, vRough)) * smoothstep(0.02, 0.08, vH) * uContour${xL};
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.62, 0.5, 0.38), c);${xS}`);
-      } else {
+      {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
 varying vec4 vHPGR;
@@ -643,8 +529,8 @@ float sandHash(vec2 p) {
       sh.uniforms.uPaste={value:G_PASTE};
       sh.uniforms.uGD = { value: G_D.subarray(0, NMAT * 3) }; sh.uniforms.uGE = { value: G_E.subarray(0, NMAT * 3) }; sh.uniforms.uGF = { value: G_F.subarray(0, NMAT * 3) };
       sh.uniforms.uFloor = { value: FLOOR };
-      if (!OLD_LOOK) {
-        Object.assign(sh.uniforms,earthMaps());
+      {
+        Object.assign(sh.uniforms,earthMaps(),stoneContacts);
         sh.uniforms.uGravelTex = { value: getGravelTex() };
         sh.uniforms.uRockTex = { value: getRockTex() };
         sh.uniforms.uSoilTex = { value: getSoilTex() };
@@ -654,7 +540,7 @@ float sandHash(vec2 p) {
     };
     this.damp = { value: new Float32Array(NK * NJ) };   // the far ground's shower (farterrain.js points it at damp.js's numbers)
     this.dampOn = { value: 0 };
-    mat.customProgramCacheKey = () => 'sand-contours3-ground-dig2' + (OLD_LOOK ? '-old' : '-phong') + (XK ? '-kinds' : '-rock');
+    mat.customProgramCacheKey = () => 'ground-contact3' + (XK ? '-kinds' : '-rock');
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = true;

@@ -152,7 +152,7 @@ class Fines {
 
 export class Pour {
   constructor(parent){
-    this.skin=new FlowSurface();this.fines=new Fines();this.chunks=new Fragments(1800);
+    this.skin=new FlowSurface();this.fines=new Fines();this.chunks=new Fragments(3600);
     parent.add(this.skin.mesh,this.fines.mesh,this.chunks.mesh);
   }
   clear(){this.skin.clear();this.fines.count=this.chunks.count=0;this.fines.finish();this.chunks.finish();}
@@ -198,8 +198,11 @@ export class Pour {
     }
     const p=grains[g];
     const n=viscous?1:p.radius>.075?1+(noise(id+77)>.32):4+Math.floor(noise(id+24)*7);
-    if(this.chunks.count+n>this.chunks.max)return false;
-    for(let j=0;j<n;j++){
+    // Reserve a graded piece per remaining simulation parcel. A busy
+    // bucket should thin the fringe before changing the shape of the load.
+    const pieces=this.chunks.count>this.chunks.max-1024 ? 1:n;
+    if(this.chunks.count+pieces>this.chunks.max)return false;
+    for(let j=0;j<pieces;j++){
       const s=id*47+j, f=j===0?0:r*.64, t=(noise(s+33)-.5)*.023;
       const radius=gradeRadius(g,noise(s+248));
       this.chunks.put(s,g,wet,x+f*(noise(s+5)-.5)+vx*t,y+f*(noise(s+17)-.5)+vy*t,z+f*(noise(s+87)-.5)+vz*t,

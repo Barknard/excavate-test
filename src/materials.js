@@ -276,11 +276,11 @@ export function cuttingEffort(g,depth,wet,pack){
 
 // The display and route planner can use the leading material, but transfers
 // debit the actual inventory. Never round a minority layer into another kind.
-export function loadKind(o,k,vol){
+export function loadKind(o,k,vol,wet){
   if(!(vol>0))return;
   if(!(k>=0 && k<GROUND.length))k=0;
   const h=o.hheap||o.heap;
-  if(h)h.inbound=k;
+  if(h){h.inbound=k;h.inboundWet=wet;}
   const t=o.loadK??=new Float64Array(GROUND.length);
   if(!(o.load>1e-7)){t.fill(0);o.loadMat=k;}
   t[k]+=vol;
@@ -302,7 +302,7 @@ export function collectBite(o,parts,wet,toss){
     const rest=parts[k]-toss(parts[k],k);
     if(!(rest>0))continue;
     o.loadMoist=(o.loadMoist*o.load+wet*rest)/(o.load+rest);
-    loadKind(o,k,rest);
+    loadKind(o,k,rest,wet);
     if(kinds>1 && h){
       // Place the sampled strata along the bite without changing the ledger.
       h.hit((h.rnd()-.5)*h.w*.67,h.l*(.28+.44*h.rnd()));
@@ -311,6 +311,16 @@ export function collectBite(o,parts,wet,toss){
     o.load+=rest;
   }
 }
+
+// Cumulative share and linear colour multipliers for the same mineral
+// distribution on textured surfaces and on loose 3D fragments.
+export const gravelTones=[
+  [.22,.50,.56,.68], [.48,1.16,1.02,.79], [.71,.79,.78,.76],
+  [.84,.31,.33,.34], [1,1.43,1.39,1.32]
+];
+export const rubbleTones=[
+  [.27,1.28,.69,.52], [.58,.62,.69,.76], [1,1.36,1.31,1.19]
+];
 
 // Clod coverage, grain relief and surface texture strength. Keep the
 // simulation's colour, including the red/grey clays and the two rock types.

@@ -322,7 +322,7 @@ export class Grains {
     this.r[i] = vol>0 ? r : r*.33; this.vol[i] = vol; this.moist[i] = moist;
     this.bounced[i] = 0;
     this.t[i] = state === ROLL ? 0.5 + Math.random() * 0.6 : 3;
-    this.gm[i] = mat >= 0 && mat < GROUND.length ? mat : -1;
+    this.gm[i] = g;
     this.rc[i] = -1;
     if (to && vol > 0 && state === FLY) this.aim(i, to);
     const loose = g===8 ? 1 : g;
@@ -733,13 +733,13 @@ export class Grains {
         y -= this.r[i] * 0.8 * dt / 0.35;
       }
       P[i3] = x; P[i3 + 1] = y; P[i3 + 2] = z;
-      if(this.close && (st===ROLL || st===PILE || st===REST) && this.gm[i]>=0 && this.pour.chunks.count<1800){
+      if((this.close || stoneKind(this.gm[i])) && (st===ROLL || st===PILE || st===REST) && this.gm[i]>=0 && this.pour.chunks.count<this.pour.chunks.max){
         const g=this.gm[i], r=gradeRadius(g,noise(this.appearance[i]+248));
         this.pour.chunks.put(this.appearance[i],g,this.moist[i],x,g===KIND.sand?y-.055:y-scale*.45,z,
           r*Math.min(1,this.t[i]*9+.12),this.ang[i],i,.2);
         this.mesh.setMatrixAt(i,HIDE);hi=i;continue;
       }
-      if(this.close && st===FLY && this.vol[i]>0 && this.pour.sample(this.appearance[i],this.gm[i],this.moist[i],x,y,z,
+      if(st===FLY && (this.close || stoneKind(this.gm[i])) && this.pour.sample(this.appearance[i],this.gm[i],this.moist[i],x,y,z,
         V[i3],V[i3+1],V[i3+2],this.ang[i],scale)){
         this.mesh.setMatrixAt(i,HIDE); hi=i; continue;
       }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gravelTones, rubbleTones } from './materials.js';
 
 // CC0 Poly Haven scans, see REALISM.md. Use raw colour as a relative reflectance
 // signal so that the simulation still owns material colour, moisture and compaction.
@@ -28,16 +29,22 @@ export function earthMaps() {
   return scans;
 }
 
+function mineralShader(rows){
+  return rows.map(([limit,r,g,b],i)=>
+    (i<rows.length-1?'tone<'+limit+' ? ':'')+'vec3('+[r,g,b].map(x=>x.toFixed(3)).join(',')+')'
+  ).join(' : ');
+}
+
 // One grain model for tool-local and world-space surfaces. Derivatives
 // arrive before the distance cutoff so the mip level stays stable on pans.
 export const pourGrain = `
 vec3 gravelTint(vec4 gv) {
-  vec3 stTone=gv.g<.25 ? vec3(.80,.87,.98) : gv.g<.55 ? vec3(1.13,1.07,.94) :
-              gv.g<.8 ? vec3(.72,.72,.76) : vec3(1.20,1.17,1.12);
+  float tone=gv.g;
+  vec3 stTone=${mineralShader(gravelTones)};
   return mix(vec3(.68,.66,.64),stTone,gv.r);
 }
 vec3 rubbleTint(float tone) {
-  return tone<.27 ? vec3(1.28,.69,.52) : tone<.58 ? vec3(.62,.69,.76) : vec3(1.36,1.31,1.19);
+  return ${mineralShader(rubbleTones)};
 }
 float pourSheen(float grit,float paste,float wet,float pore) {
   return .009+.014*grit+(.19+.39*paste)*pow(clamp(wet,0.,1.),2.)*(.4+.6*pore);
@@ -77,10 +84,16 @@ void pouredTexture(vec2 bed,vec2 pebble,vec2 dx,vec2 dy,vec4 gv,float nearBed,
 }
 `;
 
+// The window and the distant mesh share one world-space contact patch.
+export const stoneContacts={
+  uStoneContact:{value:null},uStonePatch:{value:new THREE.Vector4(0,0,0,0)}
+};
 export const earthUniforms = `
 ${pourGrain}
 uniform float uScanLevel, uScansReady;
 uniform sampler2D uSandPhoto, uSandNormal, uClodPhoto, uClodNormal, uFacePhoto, uFaceNormal;
+uniform sampler2D uStoneContact;
+uniform vec4 uStonePatch;
 varying float vCavity;
 `;
 
@@ -137,6 +150,14 @@ export const earthSurface = `
   facet *= inversesqrt(max(dot(facet,facet),1.e-14));
   float raw = clamp(.21+loose*.38+wall*.36,0.,1.)*earthMask*detail*(1.-.81*w0-.66*w5-.51*w1);
   bumpXYZ += (wNorm-facet)*raw;
+  // Give loose aggregate the same dark interstices as a loaded bucket.
+  float aggregate=clamp(w2+w6+w7,0.,1.)*(1.-vColor.g);
+  vec2 localUV=(vXZ-uStonePatch.xy)*uStonePatch.z;
+  float boundary=max(abs(localUV.x),abs(localUV.y));
+  float contact=uStonePatch.w*(1.-smoothstep(.40,.5,boundary));
+  float shade=texture2D(uStoneContact,localUV+.5).r;
+  diffuseColor.rgb*=1.-.32*aggregate*loose*detail;
+  diffuseColor.rgb*=mix(1.,mix(.11,1.,shade),contact);
   float occlusion = vCavity * (.42+.14*sWet);
   diffuseColor.rgb *= 1.0 - raw*.22*clamp(1.-facet.y,0.,1.);
   diffuseColor.rgb *= (1.-occlusion) * (1.-.10*loose*earthMask);

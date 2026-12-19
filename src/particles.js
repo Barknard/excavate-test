@@ -34,7 +34,7 @@ import * as THREE from 'three';
 import { softDotTexture } from './toon.js';
 import { Grains } from './grains.js';
 import { WaterFx } from './waterfx.js';
-import { feelOf, GROUND } from './materials.js';
+import { feelOf, GROUND, stoneKind } from './materials.js';
 
 const MAX = 1400;
 // kinds
@@ -209,15 +209,16 @@ export class Particles {
   }
   trickle(p, n, mat) {
     const g = this.kindOf(p, mat);
+    const wet=GROUND[g]?.delivery.moisture??.2;
     for (let k = 0; k < n; k++) {
-      const gr = this.grains, r = gr.size(0.2);
-      gr.spawn(p.x + this.rnd(0.4), p.y, p.z + this.rnd(0.4), this.rnd(0.3), -0.2, this.rnd(0.3), r, 0, 0.2, undefined, g);
+      const gr = this.grains, r = gr.size(wet);
+      gr.spawn(p.x + this.rnd(0.4), p.y, p.z + this.rnd(0.4), this.rnd(0.3), -0.2, this.rnd(0.3), r, 0, wet, undefined, g);
     }
   }
   pour(p, groundY, n, wet = 0, mat) {
     const g = this.kindOf(p, mat), c = this.fineColour(p, g, wet > 0.4);
     this.grains.drop(p.x, p.y, p.z, 0, wet, Math.max(1, Math.round(n * 0.6)), 0.5, g);
-    const fine = Math.round(n * 0.4);
+    const fine = stoneKind(g) ? 0 : Math.round(n * 0.4);
     for (let k = 0; k < fine; k++) this.spawn(GRAIN, p.x + this.rnd(0.5), p.y + this.rnd(0.15), p.z + this.rnd(0.5), this.rnd(0.3), -0.5 - Math.random(), this.rnd(0.3), 0.11 + Math.random() * 0.07, 2, c, 0, 1, 0.05);
     // dust where a dry load lands, in the load's own colour (gravel makes none, a wet load none, snow a white puff)
     const gk = g < 0 ? this.sand.materialAt(p.x, p.z) : g;

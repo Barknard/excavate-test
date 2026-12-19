@@ -2,7 +2,8 @@
 // Deterministic world-space hash lattice prevents popping across Nature Preserve chunk slides,
 // with incremental block-throttled updates (< 0.4 ms/frame) and shared material profiles.
 import * as THREE from 'three';
-import { Fragments, grains, mineral, pieceScale, noise } from './granular.js';
+import { stoneContacts } from './earthlook.js';
+import { stampContact, Fragments, grains, mineral, pieceScale, noise } from './granular.js';
 import { gradeRadius,stoneKind } from './materials.js';
 import { BLOCK, GROUND } from './sim.js';
 
@@ -294,13 +295,20 @@ export class SurfaceScatter {
     const span=cam.perspective?9:cam.span;
     // Physical grain size is invariant. Fade individual stones into the matching
     // atlas as their projected size falls below a few pixels.
-    const end=tier===0?23:37;
-    if(cam.view==='whole'){if(this.close)this.close.mesh.visible=false;return;}
-    if(span>=end){
+    const end=tier===0?29:42;
+    const patch=stoneContacts.uStonePatch.value;
+    if(cam.view==='whole'||span>=end){
       if(this.close)this.close.mesh.visible=false;
+      patch.w=0;
       return;
     }
-    const batch=this.close??=new Fragments(6000,0);
+    const batch=this.close??=new Fragments(16400,0);
+    if(!this.contact){
+      const n=512;
+      this.contact=new THREE.DataTexture(new Uint8Array(n*n),n,n,THREE.RedFormat);
+      this.contact.magFilter=this.contact.minFilter=THREE.LinearFilter;
+      stoneContacts.uStoneContact.value=this.contact;
+    }
     if(!batch.mesh.parent)this.group.add(batch.mesh);
     const dist=Math.min(tier===0?9:16,span*1.12+2);
     const ci=Math.floor((cam.target.x-s.ox+s.size*.5)/dx),cj=Math.floor((cam.target.z-s.oz+s.size*.5)/dx);
@@ -316,7 +324,13 @@ export class SurfaceScatter {
     if(!move && (!this.closeDirty || (s.frame&1)))return;
     this.closeDirty=false;this.lastI=ci;this.lastJ=cj;this.lastR=r;this.lastFade=fade;
     this.lastTier=tier;this.lastX=s.ox;this.lastZ=s.oz;batch.mesh.visible=true;
-    const budget=tier===0?1300:tier===1?3300:6000;
+    const budget=tier===0?3600:tier===1?8600:batch.max;
+    // Spend the closest samples on visible stones. A blanket of fine sand
+    // outside the work area used to crowd gravel out of the instance pool.
+    const focus=Math.min(dist,.41*span+1.5),width=Math.min(2*dist,2.8*focus);
+    const shade=this.contact.image.data,N=this.contact.image.width;
+    shade.fill(255);
+    patch.set(s.ox+(ci+.5)*dx-s.size*.5,s.oz+(cj+.5)*dx-s.size*.5,1/width,fade);
     const x0=s.ox-s.size*.5,z0=s.oz-s.size*.5;
     // Budget the entire patch before drawing. A dense pile under the
     // crosshair must never exhaust all samples on the other side of a road.
@@ -329,8 +343,10 @@ export class SurfaceScatter {
         if(pk>=110 || s.w[k]>.026 || !p.cover || g===8 || s.h[k]<.06)continue;
         const t=((j-cj)**2+(i-ci)**2)/(r*r);
         if(t>=1)continue;
-        const weight=Math.min(1,3*(1-t))/(1+2*t);
-        const density=Math.min(12,dx*dx*p.cover/((p.radius>.07?1.96:2.72)*p.radius*p.radius));
+        const d2=t*(r*dx/focus)**2;
+        const weight=Math.min(1,4*(1-t))/(1+d2*d2*2.5);
+        const density=Math.min(16,dx*dx*p.cover/(2.38*p.radius*p.radius))*
+          (stoneKind(g)?1:p.radius<.018?.12:.58);
         fields[k]=density*weight*fade;
         cells[nc++]=k;expected+=fields[k];
       }
@@ -355,10 +371,20 @@ export class SurfaceScatter {
             const size=gradeRadius(g,noise(id+31)),depth=size*p.thick;
             const exposed=Math.min(1,(quota-t-offset)/Math.max(.04,.23*quota))*Math.min(1,(110-pk)/55);
             const seat=s.drawnAt(x,z,false,stoneKind(g));
-            const y=seat+depth*(exposed*(.98+.45*noise(id+71))-(p.cover<.3?1.49:1.09));
+            const hard=stoneKind(g);
+            // Match GrainLayer's rest height. Sink samples at the edge of
+            // the detail region without stretching their physical diameters.
+            const lift=hard?.036+.51*noise(id+49):-.11+.45*noise(id+71);
+            const y=seat+depth*(exposed*(1.09+lift)-(p.cover<.3?1.49:1.09));
+            if(hard && exposed>0){
+              const u=(x-patch.x-.18*size)/width+.5,v=(z-patch.y+.14*size)/width+.5;
+              const rad=size/width;
+              stampContact(shade,N,u,v,rad,rad,.76*exposed*Math.min(1,size/.03,rad*N));
+            }
             batch.put(id,g,s.m[k],x,y,z,size,-Math.atan(az)*.72,noise(id+318)*6.28,Math.atan(ax)*.72,.84+.16*noise(id+344));
           }
     }
+    this.contact.needsUpdate=true;
     batch.finish();
   }
 

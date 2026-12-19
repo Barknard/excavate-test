@@ -45,7 +45,7 @@
 // Palms and the bottom edge (where iPad gestures live) are ignored.
 import * as THREE from 'three';
 import { cursorFor, machineCursorId } from './cursors.js';
-import { GROUND, KIND } from './materials.js';
+import { GROUND, KIND, stoneKind } from './materials.js';
 import { PAINT_R, DEEP_STEP } from './region.js';   // DEEP_STEP: each level past the first digs this much deeper (row 41)
 import { DepthGauge, LEVELS } from './depthgauge.js';
 import { Airbrush, STEP as AIR_STEP } from './airbrush.js';
@@ -661,7 +661,7 @@ export class Input {
     if (p.mode === 'bucket' && quick && p.cur) {
       if (poked || this.tapHose(p.x, p.y)) return;
       // on wet sand the bucket turns out a sandcastle; dry sand just slumps into a heap
-      if (this.hooks.stamp && this.hooks.stamp(p.cur, this.brushR)) { this.hooks.wake(); return; }
+      if (this.bucketMat===KIND.sand && this.hooks.stamp && this.hooks.stamp(p.cur, this.brushR)) { this.hooks.wake(); return; }
       this.tower(p.cur); return;
     }
     if (quick && !p.cur) this.tapScenery(p.x, p.y);
@@ -895,7 +895,7 @@ export class Input {
         this.carryMoist=(this.carryMoist*this.carry+mo.v*keep)/(this.carry+keep);
         this.carryKind(k,keep);
         this.carry+=keep;
-        this.handHeap.sync(this.carry/this.capacity(),this.carryMoist,k);
+        this.handHeap.sync(this.carry/this.capacity(),mo.v,k);
         if(fly>0)this.particles.spill({x:w.x,y:ground+.06,z:w.z},fly,mo.v,Math.ceil(6*vol/got),.46+r*.27,.72,0,0,k);
       }
       this.carryAt=w.clone();
@@ -1435,6 +1435,16 @@ export class Input {
     if (!GROUND[k].delivery.ballistic) {
       this.pourSand(w, v*.35);
       return;
+    }
+    // A quick tap of aggregate tips a loose load, with a real falling
+    // fringe. Keep the same amount as the three-part mould used for sand.
+    if(stoneKind(k)){
+      const {moisture,ballistic}=GROUND[k].delivery;
+      const fringe=v*ballistic*.16;
+      this.sand.addMound(w.x,w.z,r*1.13,v-fringe,moisture,k);
+      const y=this.sand.heightAt(w.x,w.z)+.4;
+      this.particles.drop({x:w.x,y,z:w.z},fringe,moisture,Math.ceil(12+24*r),.74*r,k);
+      this.chunk(.12);this.hooks.wake();return;
     }
     const moist = k===KIND.sand ? GROUND[k].mPeak : GROUND[k].delivery.moisture;
     this.sand.addMound(w.x, w.z, r, v * 0.5, moist, k);
