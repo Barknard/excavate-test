@@ -490,7 +490,7 @@ function tipperFrame(root,s){
   b.build(deck);
   tailMarkers(deck,{x:1,y:-.12,z:-tail-.11,rx:.85,rw:.12});
   for(let i=0;i<count;i++){
-    const a=axle(deck,'bogie'+i,[.95,-.95],.42,.51,-bogie+(i-(count-1)*.5)*1.04,ST,{dual:true});
+    const a=axle(deck,'bogie'+i,[.95,-.95],.42,.51,-bogie+(i-(count-1)*.5)*1.04,ST,{dual:true,independent:true});
     delete a.userData.contact;a.position.y-=HEIGHT;
   }
   return deck;

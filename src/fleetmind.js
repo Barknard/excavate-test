@@ -81,7 +81,13 @@ export class FleetMind {
       const sn=Math.sin(o.heading),cs=Math.cos(o.heading);
       for(const [d,w,u] of feet(o)){
         const dx=x-q.x-d*sn-u*cs,dz=z-q.z-d*cs+u*sn;
-        if(dx*dx+dz*dz<(w+r-.04)**2)return false;
+        const dist2=dx*dx+dz*dz;
+        if(dist2<(w+r-.04)**2){
+          // Another dispatched vehicle can cross while we wait. If it
+          // enters our clearance buffer, allow only separating motion.
+          const p=m.root.position;
+          if(dist2<=(dx+p.x-x)**2+(dz+p.z-z)**2+1e-10)return false;
+        }
       }
     }
     return true;
@@ -101,10 +107,10 @@ export class FleetMind {
       for(let i=Math.floor((x-r)/span);i<=Math.floor((x+r)/span);i++)
         for(let j=Math.floor((z-r)/span);j<=Math.floor((z+r)/span);j++){
           const key=id(i,j);if(!zones.has(key))zones.set(key,[]);
-          zones.get(key).push({x,z,r});
+          zones.get(key).push({x,z,r,start2:(p.x-x)**2+(p.z-z)**2});
         }
     }
-    const check=(x,z)=>{
+    const check=(x,z,fromX,fromZ)=>{
       if(Math.max(Math.abs(x),Math.abs(z))>lim || !this.admits(m,x,z))return false;
       if(blocked.some(a=>(x-a.x)**2+(z-a.z)**2<a.r*a.r))return false;
       for(const b of BANKS){
@@ -112,7 +118,14 @@ export class FleetMind {
         if(Math.abs(u)<5*b.keys.length+radius && Math.abs(v)<5+radius)return false;
       }
       const zone=zones.get(id(Math.floor(x/span),Math.floor(z/span)));
-      if(zone)for(const d of zone)if((x-d.x)**2+(z-d.z)**2<d.r*d.r)return false;
+      if(zone)for(const d of zone){
+        const dist2=(x-d.x)**2+(z-d.z)**2;
+        if(dist2>=d.r*d.r)continue;
+        // The goal always needs full space. On departure, the same
+        // outward-only exception as clearStep allows a blocked replan.
+        if(fromX===undefined || d.start2>=d.r*d.r ||
+           dist2<=(fromX-d.x)**2+(fromZ-d.z)**2+1e-10)return false;
+      }
       return s.sample(s.w,x,z)<.23;
     };
     const open=[start],seen=new Map();
@@ -137,7 +150,7 @@ export class FleetMind {
             let ok=true,y=s.heightAt(from.x,from.z);
             for(let k=1;k<=n;k++){
               const x=from.x+dx*k/n,z=from.z+dz*k/n,h=s.heightAt(x,z);
-              if(!check(x,z)||Math.abs(h-y)>.143){ok=false;break;}
+              if(!check(x,z,x-dx/n,z-dz/n)||Math.abs(h-y)>.143){ok=false;break;}
               y=h;
             }
             if(ok){to=a;break;}
@@ -152,11 +165,11 @@ export class FleetMind {
         const x=q.x+i*step,z=q.z+j*step,key=id(Math.round(x/step),Math.round(z/step));
         const h=Math.atan2(i,j),d=Math.hypot(i,j)*step;
         const cost=q.g+d+(.28+profile.drive.turnR*.27)*(1-Math.cos(h-q.h));
-        if((seen.get(key)??Infinity)<=cost || !check(x,z))continue;
+        if((seen.get(key)??Infinity)<=cost || !check(x,z,q.x,q.z))continue;
         const rise=Math.abs(s.heightAt(x,z)-base);
         if(rise>d*(profile.heft.track?.58:.39))continue;
         let clear=true;
-        for(let t=.52;t<d;t+=.52)if(!check(q.x+t*(x-q.x)/d,q.z+t*(z-q.z)/d)){clear=false;break;}
+        for(let t=.52;t<d;t+=.52)if(!check(q.x+t*(x-q.x)/d,q.z+t*(z-q.z)/d,q.x,q.z)){clear=false;break;}
         if(!clear)continue;
         const feel=s.groundFeel(x,z),g=cost+rise+d*(1-feel.firm)*.28;
         if((seen.get(key)??Infinity)<=g)continue;

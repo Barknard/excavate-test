@@ -1,3 +1,4 @@
+import {reverseLock,trailerYaw} from '../rig.js';
 import * as T from 'three';
 import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
 import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marker, stack, lamp,
@@ -47,7 +48,7 @@ export function tractor(root,s,paint){
   b.add(box(1.55,.08,.25),DK,0,roof+.06,z);
   marker(root,'lightBar',0,roof+.116,z);
   b.add(box(1.32,.18,1.4),DK,0,.88,PIN);
-  b.build(root);truckWheels(root);
+  b.build(root);truckWheels(root,true);
   if(!short)for(const k of ['wFL','wFR'])root.getObjectByName(k).position.z=2.18;
 }
 function platform(root,paint){
@@ -73,7 +74,7 @@ function platform(root,paint){
   b.build(deck);
   tailMarkers(deck,{x:1.15,y:-.14,z:-TAIL-.05,rx:.84,rw:.12});
   for(let j=0;j<3;j++){
-    const a=axle(deck,'bogie'+j,[1.04,-1.04],.42,.57,-BOGIE+(j-1)*.95,ST,{dual:true});
+    const a=axle(deck,'bogie'+j,[1.04,-1.04],.42,.57,-BOGIE+(j-1)*.95,ST,{dual:true,independent:true});
     delete a.userData.contact;a.position.y-=HEIGHT;
   }
   const ramp=new T.Group();ramp.name='ramp';deck.add(ramp);
@@ -102,7 +103,15 @@ function platform(root,paint){
   }
 
 }
-const point=new T.Vector3(),rot=new T.Euler();
+const point=new T.Vector3(),rot=new T.Euler(),orientation=new T.Quaternion();
+export function rollPair(axle,d,yaw,radius){
+  // Local +X is the inside of a positive turn. Both tires stay parallel
+  // to the trailer. Multi-axle groups scrub laterally on tight bends.
+  for(let i=0;i<2;i++){
+    const hub=axle.children[i];
+    hub.rotation.x=wrapAngle(hub.rotation.x+(d-hub.position.x*yaw)/radius);
+  }
+}
 // The same hitch, steering and anti-jackknife rules serve equipment
 // trailers and end dumps. Only the body dimensions and payload differ.
 export const Articulated=Base=>class extends Base {
@@ -115,23 +124,68 @@ export const Articulated=Base=>class extends Base {
   }
   readyTick(...args){if(this.trailer?.locked)this.idle=0;else if(this.spec.tipper)super.readyTick(...args);}
   makeWay(o){return !this.trailer?.locked&&super.makeWay(o);}
-  goTo(...a){return !this.trailer?.locked&&super.goTo(...a);}
+  goTo(...a){this.backMessage="";return !this.trailer?.locked&&super.goTo(...a);}
+  goPlan(p){
+    if(!p.backIn)return super.goPlan(p);
+    return this.approachRear(p,this.trailer.tail-PIN,{backIn:true});
+  }
   moveBy(d,dh,s,back){
     const t=this.trailer;
     if(t.locked){this.v=this.turn=0;return 0;}
     const bend=wrapAngle(this.heading-this.towAngle);
+    const mv=s?.route?.[s.ri];
+    if(d<0 && !s?.hand){
+      if(mv?.d<0){
+        // Reference bend advances with actual distance, including stops,
+        // payload, terrain drag and the shared give-way speed limit.
+        if(!s.rd)s.reference=mv.bend0;
+        dh=d*reverseLock(mv.k,bend,s.reference,t.bogie,this.spec.turnR);
+      }else{
+        // Short unplanned moves (giving way or clearing an obstacle)
+        // should unwind a bend instead of letting it grow on full lock.
+        const want=clamp(-dh/Math.abs(d)*this.spec.turnR*.18,-.18,.18);
+        dh=d*reverseLock(0,bend,-want,t.bogie,this.spec.turnR);
+      }
+    }
     const curve=Math.min(1,Math.abs(dh/Math.max(.00001,Math.abs(d)))*this.spec.turnR);
-    const share=(d<0?.55:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
+    let share=(d<0?.55:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
+    if(mv && Math.sign(d)===Math.sign(mv.d)){
+      const rem=Math.max(0,Math.abs(mv.d)-s.rd);
+      share=Math.min(share,rem/Math.max(1e-9,Math.abs(d)*this.grip));
+    }
     this.axleTravel=0;
     const turn=clamp(dh,-Math.abs(d)/this.spec.turnR,Math.abs(d)/this.spec.turnR);
-    // Prevent backing into a jackknife. Steer out or pull forward.
-    if(d<0 && Math.abs(bend)>1.02 && turn*bend>=0){this.v=this.turn=0;this.blockT+=this.dt;return 0;}
-    const steer=clamp(turn*share,Math.min(0,-1.07-bend),Math.max(0,1.07-bend));
-    return super.moveBy(d*share,steer,s,back);
+    const ds=d*share;
+    let steer=turn*share;
+    if(ds>0 && Math.abs(bend)>.96 && steer*bend>0){
+      // At full lock let the cab follow a safe wider circle instead
+      // of stopping the entire vehicle at the maximum hitch angle.
+      const limit=Math.sin(Math.abs(bend))/t.bogie+Math.max(0,1.055-Math.abs(bend))*2;
+      steer=clamp(steer,-ds*limit,ds*limit);
+    }
+    const next=bend+steer-trailerYaw(0,ds*Math.sin(bend+steer/2),ds*Math.cos(bend+steer/2),t.bogie);
+    // Never force the passive bogie sideways at the articulation stop.
+    if(Math.abs(next)>1.07 && Math.abs(next)>Math.abs(bend)){
+      this.v=this.turn=0;this.blockT+=this.dt;return 0;
+    }
+    const moved=super.moveBy(d*share,steer,s,back);
+    if(moved){
+      if(mv?.d<0 && d<0){
+        const delta=mv.k*this.axleTravel,mid=s.reference+delta/2;
+        s.reference+=delta-trailerYaw(0,this.axleTravel*Math.sin(mid),this.axleTravel*Math.cos(mid),t.bogie);
+      }
+      for(const i of [2,3])rollPair(this.spins[i],this.axleTravel,this.turn,.44);
+      for(let i=0;i<2;i++){
+        const wheel=i?this.wFR:this.wFL,spin=this.spins[i];
+        const path=Math.hypot(this.axleTravel-wheel.position.x*this.turn,(wheel.position.z-PIN)*this.turn);
+        spin.rotation.x=wrapAngle(spin.rotation.x+Math.sign(moved)*path/.44);
+      }
+    }
+    return moved;
   }
   animate(dt){
-    super.animate(dt);
-    const k=clamp(this.v && this.axleTravel ? this.turn/this.axleTravel : 0,-1/this.spec.turnR,1/this.spec.turnR),L=this.spec.short?2.47:3.3;
+    this.animateMore(dt);
+    const k=clamp(this.v && this.axleTravel ? this.turn/this.axleTravel : 0,-1/this.spec.turnR,1/this.spec.turnR),L=this.wFL.position.z-PIN;
     this.steerAxle??=0;
     this.steerAxle+=clamp(k-this.steerAxle,-.69*dt,.69*dt);
     const steer=this.steerAxle;
@@ -140,20 +194,37 @@ export const Articulated=Base=>class extends Base {
   }
   align(){
     this.root.updateMatrixWorld(true);
-    const pin=this.deck.getWorldPosition(point);
+    // Use the simulation pivot in plan view. Decouple diesel shake,
+    // chassis roll and squat from the path of the kingpin.
+    const p=this.root.position,pin=this.deck.getWorldPosition(point);
+    pin.x=p.x+PIN*Math.sin(this.heading);pin.z=p.z+PIN*Math.cos(this.heading);
     const state=followHitch(this.tow,pin,this.heading,this.trailer.bogie);
+    const yaw=this.tow && Math.hypot(state.px-this.tow.px,state.pz-this.tow.pz)<3?
+      wrapAngle(state.heading-this.tow.heading):0;
     this.towAngle=state.heading;this.tow=state;this._feetF=-1;
     const rear=this.sand.heightAt(state.x,state.z)+HEIGHT;
     const pitch=clamp(Math.atan2(rear-pin.y,this.trailer.bogie),-.29,.29);
-    this.deck.quaternion.copy(this.deck.parent.getWorldQuaternion(new T.Quaternion())).invert().multiply(new T.Quaternion().setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));
+    this.deck.parent.getWorldQuaternion(this.deck.quaternion).invert().multiply(orientation.setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));
     this.deck.updateMatrixWorld(true);
+    const pr=this.spec.prints,roll=state.travel/Math.cos(pitch);
+    this.tireDistance=(this.tireDistance||0)+Math.abs(roll);
+    const stamp=this.terrain && pr && this.tireDistance>=pr.pitch;
+    if(stamp)this.tireDistance%=pr.pitch;
+    const cos=Math.cos(state.heading),sin=Math.sin(state.heading);
     for(const a of this.axles){
-      a.rotation.x+=state.travel/.42;
-      const p=this.deck.localToWorld(point.set(0,0,a.position.z));
-      const x=Math.cos(state.heading),z=-Math.sin(state.heading);
+      rollPair(a,roll,yaw,.42);
+      const w=a.children[0].position.x;
+      const p=point.set(0,.42-HEIGHT,a.position.z).applyMatrix4(this.deck.matrixWorld);
+      const x=w*cos,z=-w*sin;
+      if(stamp){
+        for(const side of [-1,1]){
+          const tx=p.x+side*x,tz=p.z+side*z;
+          if(this.sand.inside(tx,tz,.3))this.terrain.stamp(tx,tz,state.heading,this.spec.tipper?.51:.57,pr.l,pr.a*this.heft.mark);
+        }
+      }
       const l=this.sand.heightAt(p.x-x,p.z-z),r=this.sand.heightAt(p.x+x,p.z+z);
-      a.position.y=.42-HEIGHT+clamp((l+r)/2+HEIGHT-p.y,-.21,.14);
-      a.rotation.z=clamp(Math.atan2(r-l,2.08),-.17,.17);
+      a.position.y=.42-HEIGHT+clamp(((l+r)/2+.42-p.y)/Math.cos(pitch),-.21,.14);
+      a.rotation.z=clamp(Math.atan2(r-l,2*w),-.17,.17);
     }
   }
 };

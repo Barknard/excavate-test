@@ -286,7 +286,9 @@ export class Preserve {
     if (!this.travel || !m || !m.root || m.kind === 'crane' || !w) return false;
     const cam = this.cam, map = cam && cam.view === 'whole';
     const p = m.root.position;
-    if (!map && this.sand.inside(w.x, w.z, 0.05) && Math.hypot(w.x - p.x, w.z - p.z) < TRIP) return false;
+    const dx=w.x-p.x,dz=w.z-p.z;
+    const behind=m.trailer && dx*Math.sin(m.towAngle)+dz*Math.cos(m.towAngle)<0;
+    if (!map && this.sand.inside(w.x, w.z, 0.05) && Math.hypot(dx,dz)<(behind?34:TRIP)) return false;
     const then = (machine, ok) => {
       if (!ok) return;
       if (opts.drill) machine.command(w);

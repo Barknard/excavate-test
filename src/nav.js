@@ -1,7 +1,8 @@
 // Route planning for wheeled machines: a small search over forward and reverse arcs (hybrid A*), so a truck
 // picks the way a driver would: pull forward, back up on the right lock, three-point turn, reverse into a spot.
-// The moves copy Machine.moveBy exactly (forward: the rear axle follows the arc; backing: the centre does),
+// The moves copy Machine.moveBy (articulated carriers pivot at the drive axles in both gears),
 // so a planned route replays on the sand the way it was planned.
+import { backingPaths, trailerYaw } from './rig.js';
 import { feet, obstacleDiscs, overlapAt } from './contact.js';
 import { moverOf } from './ground.js';
 import { onFresh, freshCells } from './machines/pump.js';   // (row 48) concrete still setting
@@ -110,21 +111,25 @@ export function* routeSearch(m, goal, opts = {}) {
   for (const o of m.fleet || []) if (o !== m && o.root) nMach += feet(o).length * 3;
   const discs = feet(m).map((d) => d.slice());
   const rig=m.trailer;
-  // The trailer lags the tractor. Project its axle group onto the
-  // kingpin circle at each search node, then test its own swept footprint.
+  // Integrate the trailer angle from pin travel at each node, then
+  // test its swept footprint in the tractor's local frame.
   const project=(n,x,z,h)=>{
     const pinX=x+pivot*Math.sin(h),pinZ=z+pivot*Math.cos(h);
-    const angle=Math.atan2(pinX-n.bx,pinZ-n.bz);
+    const a=n.h-n.bend;
+    const angle=a+trailerYaw(a,pinX-n.x-pivot*Math.sin(n.h),pinZ-n.z-pivot*Math.cos(n.h),rig.bogie);
     const bend=wrap(h-angle);
     if(Math.abs(bend)>1.035)return null;
     const bx=pinX-rig.bogie*Math.sin(angle),bz=pinZ-rig.bogie*Math.cos(angle);
-    if(Math.max(Math.abs(bx-2.2*Math.sin(angle)),Math.abs(bz-2.2*Math.cos(angle)))>lim+.42)return null;
+    const overhang=rig.tail-rig.bogie;
+    const tx=bx-overhang*Math.sin(angle),tz=bz-overhang*Math.cos(angle);
+    if(Math.max(Math.abs(tx),Math.abs(tz))>lim+.42)return null;
+    if(hard && (hard(bx,bz)||hard(tx,tz)))return null;
     const c=Math.cos(bend),s=Math.sin(bend);
     for(let i=0;i<9;i++){
       const d=1.36+(rig.tail-2.44)*i/8,disc=discs[discs.length-9+i];
       disc[0]=pivot-d*c;disc[2]=d*s;
     }
-    return {bx,bz,bend};
+    return {x,z,h,bend};
   };
   // pen is asked about every step tried, and most obstacles are nowhere near: a first pass picks the ones within
   // reach of any of the machine's circles (by the machine's middle), and only those are checked circle by circle.
@@ -188,7 +193,11 @@ export function* routeSearch(m, goal, opts = {}) {
   const gx = rear ? rear.x : goal.x, gz = rear ? rear.z : goal.z;
   const reach = rear ? rear.reach : 0;
   // backing into a spot means really backing in: the last reverse run is a couple of metres, unless it starts right there
-  const minRun = rear ? Math.min(2.0, Math.max(0, Math.hypot(p.x - Math.sin(m.heading) * rear.reach - rear.x, p.z - Math.cos(m.heading) * rear.reach - rear.z) - 0.6)) : 0;
+  const initialTail=rig?m.towAngle:m.heading;
+  const tailDistance=rear?Math.hypot(
+    p.x+pivot*Math.sin(m.heading)-(reach+pivot)*Math.sin(initialTail)-gx,
+    p.z+pivot*Math.cos(m.heading)-(reach+pivot)*Math.cos(initialTail)-gz):0;
+  const minRun=Math.min(2,Math.max(0,tailDistance-(rig?.5:.6)));
   const atGoal = (x, z, h, dir, run = 99,bend=0) => {
     if (rear) {
       if (dir > 0 || run < minRun - 1e-6) return false;
@@ -204,7 +213,12 @@ export function* routeSearch(m, goal, opts = {}) {
     return true;
   };
   // rough cost to go: straight-line distance, plus the turning a goal heading still needs
-  const heur = (x, z, h) => {
+  const heur = (x, z, h, bend=0) => {
+    if (rear && rig) {
+      const dx=x+pivot*Math.sin(h)-(reach+pivot)*Math.sin(h-bend)-gx;
+      const dz=z+pivot*Math.cos(h)-(reach+pivot)*Math.cos(h-bend)-gz;
+      return Math.hypot(dx,dz)+R*.65*Math.abs(bend);
+    }
     if (rear) {
       const d = Math.hypot(x - gx, z - gz);
       // must end with the tail toward the spot: a truck facing it still has to turn round
@@ -273,18 +287,16 @@ export function* routeSearch(m, goal, opts = {}) {
   const GC = opts.groundCost !== undefined ? opts.groundCost : F ? F.groundCost(m) : null;
   const start = { x: p.x, z: p.z, h: m.heading, g: 0, f: 0, dir: 0, k: 0, d: 0, run: 0, up: null, pen: pen(p.x, p.z, m.heading) };
   if(rig){
-    start.bx=p.x+pivot*Math.sin(m.heading)-rig.bogie*Math.sin(m.towAngle);
-    start.bz=p.z+pivot*Math.cos(m.heading)-rig.bogie*Math.cos(m.towAngle);
     start.bend=wrap(m.heading-m.towAngle);
   }
-  start.f = heur(start.x, start.z, start.h) * 1.4;
+  start.f = heur(start.x, start.z, start.h,start.bend) * 1.4;
   const open = new Heap();
   open.push(start);
-  let best = start, bestH = heur(start.x, start.z, start.h), exp = 0, found = null;
+  let best = start, bestH = heur(start.x, start.z, start.h,start.bend), exp = 0, found = null;
 
   // one constant arc from a node straight onto the goal (saves wandering round the last metre)
   const shot = (n) => {
-    if (face !== undefined) return null;
+    if (face !== undefined || (rig && rear)) return null;
     for (const dir of [1, -1]) {
       if (rear) {
         if (dir > 0) continue;
@@ -322,7 +334,7 @@ export function* routeSearch(m, goal, opts = {}) {
     }
     return null;
   };
-  const tryArc = (n, d, k) => {
+  const tryArc = (n, d, k, mustEnd=true) => {
     const pieces = Math.max(1, Math.ceil(Math.abs(d) / 0.35));
     let x = n.x, z = n.z, h = n.h, pp = n.pen, trailer=n;
     for (let i = 0; i < pieces; i++) {
@@ -335,8 +347,8 @@ export function* routeSearch(m, goal, opts = {}) {
     }
     const dir = d > 0 ? 1 : -1;
     const run = n.dir === dir ? n.run + Math.abs(d) : Math.abs(d);
-    if (!atGoal(x, z, h, dir, run,trailer.bend)) return null;
-    return { x, z, h, g: n.g + Math.abs(d), dir, k, d, up: n, pen: pp, run };
+    if (mustEnd && !atGoal(x, z, h, dir, run,trailer.bend)) return null;
+    return { x, z, h, g: n.g + Math.abs(d), dir, k, d, up: n, pen: pp, run, bend:trailer.bend };
   };
 
   // Interleaved searches must not erase one another's visited states.
@@ -345,7 +357,20 @@ export function* routeSearch(m, goal, opts = {}) {
   const visited=k=>local?local.has(k):SEEN[k]===ST;
   let until=opts.sliceMs ? clock()+opts.sliceMs : Infinity;
   const maxExp = opts.maxExp || (goalTaken ? TAKEN_EXP : MAX_EXP);
-  while (open.size && exp < maxExp) {
+  if(rig && face===undefined && !goalTaken){
+    for(const path of backingPaths(start,goal,rig,pivot,R)){
+      if(opts.sliceMs && clock()>=until){yield null;until=clock()+opts.sliceMs;}
+      if(!path)continue;
+      let n=start;
+      for(const [d,k] of path){
+        if(Math.abs(d)<1e-6)continue;
+        n=tryArc(n,d,k,false);
+        if(!n)break;
+      }
+      if(n && atGoal(n.x,n.z,n.h,n.dir,n.run,n.bend)){found=n;break;}
+    }
+  }
+  while (!found && open.size && exp < maxExp) {
     const n = open.pop();
     const nk = n.dir ? poseKey(key(n.x, n.z, n.h, n.dir),n) : -1;
     if (nk >= 0) { if (visited(nk)) continue; if(local)local.add(nk);else SEEN[nk] = ST; }
@@ -355,12 +380,12 @@ export function* routeSearch(m, goal, opts = {}) {
       until=opts.sliceMs?clock()+opts.sliceMs:Infinity;
     }
     if (n !== start && atGoal(n.x, n.z, n.h, n.dir, n.run,n.bend)) { found = n; break; }
-    const hh = heur(n.x, n.z, n.h);
+    const hh = heur(n.x, n.z, n.h,n.bend);
     if (hh < bestH) { bestH = hh; best = n; }
     if(rig && n===start && !rear && face===undefined){
       const dx=gx-n.x,dz=gz-n.z;
       const side=dx*Math.cos(n.h)-dz*Math.sin(n.h),run=dx*Math.sin(n.h)+dz*Math.cos(n.h);
-      if(run>3 && run<35 && Math.abs(side)<1.5){
+      if(run>3 && run<35 && Math.abs(side)<1.5 && Math.abs(2*side*R)<=run*(run-2*pivot)){
         const direct=tryArc(n,run,2*side/(run*(run-2*pivot)));
         if(direct){found=direct;break;}
       }
@@ -375,16 +400,16 @@ export function* routeSearch(m, goal, opts = {}) {
       const q = pen(x, z, h);
       if (q > n.pen + 1e-4 && q > 1e-3) continue;
       if (visited(poseKey(key(x, z, h, dir),trailer))) continue;
-      // backing is fine for a few metres; a long way in reverse looks odd, so it costs more the further it goes
+      // A rig needs room to catch the trailer before leaving reverse.
       const run = n.dir === dir ? n.run + STEP : STEP;
-      if (dir < 0 && run > 10) continue;
-      let g = n.g + STEP * (dir < 0 ? (run > 4.5 ? revW * 2.6 : revW) : 1) + Math.abs(k) * R * 0.08;
+      if (dir < 0 && run > (rig?34:10)) continue;
+      let g = n.g + STEP * (dir < 0 ? (!rig && run > 4.5 ? revW * 2.6 : revW) : 1) + Math.abs(k) * R * 0.08;
       if (GC) g += STEP * GC(x, z);
       if (n.dir && n.dir !== dir) g += flipC;
       // a steady hand on the wheel: swinging the steering from side to side costs, so routes come out smooth
       else if (n.dir) g += Math.abs(n.k - k) * R * 0.45;
-      if(rig) g+=.55*trailer.bend**2+(dir<0?.74:0)+(n.dir && n.dir!==dir?3:0);
-      const hc = heur(x, z, h);
+      if(rig) g+=.55*trailer.bend**2+(dir<0?.08:0)+(n.dir && n.dir!==dir?3:0);
+      const hc = heur(x, z, h,trailer?.bend);
       const c = { x, z, h, g, f: g + hc * (hc > 10 ? 2.2 : 1.6), dir, k, d, up: n, pen: q, run };
       if(rig)Object.assign(c,trailer);
       open.push(c);
@@ -394,16 +419,16 @@ export function* routeSearch(m, goal, opts = {}) {
   // the best it could do gets it hardly any nearer (a goal it can't fit on, a few metres off): no route rather than a
   // shuffle back and forth that ends where it is (cr_logs: a log truck 40 to 110 s going to and fro for a 3 m move);
   // the drive then goes straight in as far as it goes
-  if (!found && end && end !== start) { const h0 = heur(start.x, start.z, start.h); if (h0 - bestH < Math.max(0.6, h0 * 0.2)) { end = null; navStats.noGain = (navStats.noGain || 0) + 1; } }
+  if (!found && end && end !== start) { const h0 = heur(start.x, start.z, start.h,start.bend); if (h0 - bestH < Math.max(0.6, h0 * 0.2)) { end = null; navStats.noGain = (navStats.noGain || 0) + 1; } }
   if (!end || end === start) { navStats.n++; navStats.none++; return null; }
   const moves = [];
-  for (let n = end; n && n.up; n = n.up) moves.push({ d: n.d, k: n.k, x: n.x, z: n.z, h: n.h });
+  for (let n = end; n && n.up; n = n.up) moves.push({ d: n.d, k: n.k, x: n.x, z: n.z, h: n.h, ...(rig?{bend0:n.up.bend,bend:n.bend}:{}) });
   moves.reverse();
   // join runs of the same move into one longer move (smoother to follow)
   const out = [];
   for (const mv of moves) {
     const last = out[out.length - 1];
-    if (last && Math.sign(last.d) === Math.sign(mv.d) && Math.abs(last.k - mv.k) < 1e-6) { last.d += mv.d; last.x = mv.x; last.z = mv.z; last.h = mv.h; }
+    if (last && Math.sign(last.d) === Math.sign(mv.d) && Math.abs(last.k - mv.k) < 1e-6) { last.d += mv.d; last.x = mv.x; last.z = mv.z; last.h = mv.h; if(rig)last.bend=mv.bend; }
     else out.push({ ...mv });
   }
   out.found = !!found; out.exp = exp;
@@ -411,7 +436,7 @@ export function* routeSearch(m, goal, opts = {}) {
   for (let i = 0; i < out.length; i++) { len += Math.abs(out[i].d); if (i && Math.sign(out[i].d) !== Math.sign(out[i - 1].d)) fl++; }
   navStats.n++; navStats.flips += fl; navStats.len += len;
   if (found) navStats.found++;
-  else { navStats.partial++; navStats.flipsPartial += fl; if (goalTaken) navStats.taken = (navStats.taken || 0) + 1; if (exp >= maxExp) navStats.capped = (navStats.capped || 0) + 1; navStats.lenPartial += len; navStats.gain += heur(start.x, start.z, start.h) - bestH; }
+  else { navStats.partial++; navStats.flipsPartial += fl; if (goalTaken) navStats.taken = (navStats.taken || 0) + 1; if (exp >= maxExp) navStats.capped = (navStats.capped || 0) + 1; navStats.lenPartial += len; navStats.gain += heur(start.x, start.z, start.h,start.bend) - bestH; }
   return out;
 }
 

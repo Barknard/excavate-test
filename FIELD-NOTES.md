@@ -1,5 +1,9 @@
 # Build 19 · Bramble and the expanded Preserve
 
+## Build 19.8 playtest
+
+Select Tide, Canyon or either long end dump. Stop with the ramp folded or bed lowered. **Back in** lets you tap the ground where the tail should stop, within 32 m of the current tail. Tap **Cancel** before choosing a spot to return to normal. Backing alone keeps the load aboard. Regular **Move** still aims the cab. For a first run, try a point six metres behind the tail and one metre to the side. Leave room in front for the tractor to pull up.
+
 ## Build 19.7 playtest
 
 Each level offers **Learn with Bill?** after loading. The green check begins an eight-word practice session. X chooses free play or ends a lesson at any time. The speaker repeats the prompt. Use it if your browser needs a tap to start sound. The words are BUCKET, SAND, SHOVEL, DIG, WATER, POUR, TRUCK and MOVE. Follow the animated work glove on the actual tool tray and in the yard. The hill and water you make stay in the level. Completed actions wait for the spoken spelling to finish. The ten Bill voice clips were generated in ElevenLabs with the creator's saved voice and play locally.

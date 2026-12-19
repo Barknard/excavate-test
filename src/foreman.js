@@ -239,6 +239,7 @@ export class Foreman {
     for (const m of this.fleet) {
       if (!m.root || m.prop || m.fixed || typeof m.goTo !== 'function') continue;
       const T = m.target, G = m._goG, p = m.root.position;
+      if (T?.backIn) { m._goG=null;continue; } // tail target, never reissue as a cab move
       if (T && T.go) {
         if (!G || Math.hypot(G.x - T.x, G.z - T.z) > 0.5) m._goG = { x: T.x, z: T.z, tries: 0, t: 0, lx: p.x, lz: p.z };
         else { G.t = 0; G.lx = p.x; G.lz = p.z; }

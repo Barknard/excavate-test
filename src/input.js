@@ -273,7 +273,7 @@ export class Input {
   get tool() { return typeof this.sel === 'string' ? this.sel : null; }
   get machine() { return typeof this.sel === 'string' ? null : this.sel; }
 
-  isMoveMode(m) { return !!(m && this.jobs && typeof this.jobs.isMoveMode === 'function' && this.jobs.isMoveMode(m)); }
+  isMoveMode(m) { return !!m?.backArmed || !!(m && this.jobs && typeof this.jobs.isMoveMode === 'function' && this.jobs.isMoveMode(m)); }
   isDrillMode(m) { return !!(m && this.jobs && typeof this.jobs.isDrillMode === 'function' && this.jobs.isDrillMode(m)); }
 
   setSelection(s) {
@@ -783,6 +783,19 @@ export class Input {
       if (!p.moved && quick && this.tapHose(p.x, p.y)) return;
       const targetW = p.moveOrigin || p.cur || this.worldAt(p.x, p.y);
       if (!targetW || !this.onMap(targetW)) { if (quick) this.tapScenery(p.x, p.y); return; }
+      if(m.backArmed){
+        const tail=m.trailer.point(m.trailer.tail);
+        if(Math.hypot(targetW.x-tail.x,targetW.z-tail.z)>32){
+          m.backArmed=false;m.backMessage='Drive closer · Choose within 32 m of the tail';this.hooks.wake();return;
+        }
+        m.backArmed=false;
+        if(this.driver.m===m)this.driver.release();
+        if(m.goTo(targetW,{backIn:true})){
+          this.dropLater(m);this.particles.tapPuff(targetW);
+          this.audio.tock();this.hooks.commanded(m);this.hooks.wake();logOrder(m,'back trailer here');
+        }
+        return;
+      }
       const face = Number.isFinite(p.moveFace) ? p.moveFace : undefined;
       const goTarget = face !== undefined ? Object.assign(targetW.clone(), { face }) : targetW;
       const opts = face !== undefined ? { face } : undefined;

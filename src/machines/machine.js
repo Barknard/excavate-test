@@ -335,6 +335,7 @@ export class Machine {
     const [x, z] = this.clampXZ(world.x, world.z, 0.5);
     const p = new THREE.Vector3(x, this.ground(x, z), z);
     p.order = true; p.go = true;
+    if (this.trailer && opts?.backIn) p.backIn = true;
     if (world.straight) p.straight = true;   // a move that keeps its straight line, no ground route (the grip check's test lane)
     const face = opts && Number.isFinite(opts.face) ? opts.face : (Number.isFinite(world.face) ? world.face : undefined);
     if (face !== undefined) p.face = face;
@@ -654,7 +655,7 @@ export class Machine {
       if ((s.must || s.goalT) && !s.detour) {
         // getting no nearer the work (boxed in by machines standing round it): after a while stop trying, calmly
         const G = s.goalT || (s.goalT = s.rear ? { x: s.rear.x, z: s.rear.z } : { x: s.x, z: s.z });
-        const gd = Math.hypot(this.root.position.x - G.x, this.root.position.z - G.z);
+        const gd = this.trailer && s.rear ? this.rearError(s.rear) : Math.hypot(this.root.position.x - G.x, this.root.position.z - G.z);
         if (s.bestD === undefined || gd < s.bestD - 0.5) { s.bestD = gd; s.stall = 0; }
         else if ((s.stall = (s.stall || 0) + dt) > 25) s.done = true;
       }
@@ -669,7 +670,14 @@ export class Machine {
       const r = this.driveStep(dt, s);
       if (s.tool) load = Math.max(load, s.tool.call(this, dt, r, s) || 0.5);
       else load = r ? 0.6 : 0.35;
-      if (s.done && !s.arrived && s.must && Math.hypot(this.root.position.x - s.x, this.root.position.z - s.z) > 1.4) {
+      // Never send an end dump on to the tipping animation after a
+      // blocked or abandoned rear approach, even if the cab is close.
+      if (this.trailer && s.rear && (s.done || s.arrived) &&
+          (this.rearError(s.rear)>.5 || Math.abs(wrapAngle(this.heading-this.towAngle))>.30)){
+        s.done=true;s.arrived=false;
+        if(s.backIn)this.backMessage='No clear approach · Allow more room';
+      }
+      if (s.done && !s.arrived && s.must && ((this.trailer && s.rear) || Math.hypot(this.root.position.x - s.x, this.root.position.z - s.z) > 1.4)) {
         // could not get to where the work is (something parked in the way): drop this job rather than work in the wrong spot
         this.steps.length = 0; this.v = 0; this.drive = null; this.reversing = false; this.slow = 1; this.kt = 0; this.kb = 0; this.kf = 0;
         return load;
@@ -1039,8 +1047,8 @@ export class Machine {
       if (s.routeTries > 5) { s.noRoute = true; return s.rear ? this.rearFallback(s) : undefined; }
       const goal = this.routeGoal(s);
       if (s.rear) {
-        const h = this.heading, r = s.rear;
-        if (this.rearError(r) < 0.45) { s.arrived = true; return 0; }
+        const r = s.rear;
+        if (this.rearError(r) < 0.45 && (!this.trailer || Math.abs(wrapAngle(this.heading-this.towAngle))<.30)) { s.arrived = true; return 0; }
       } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < 0.3)) {
         s.routeDone = true; return undefined;
       }
@@ -1055,26 +1063,32 @@ export class Machine {
     if (!mv) {
       s.route = null;
       if (s.rear) {
-        const h = this.heading, r = s.rear;
+        const r = s.rear;
         const e = this.rearError(r);
-        if (e < 0.5 || (s.routeTries || 0) >= 3) { s.arrived = true; return 0; }
+        if (e < 0.5 && (!this.trailer || Math.abs(wrapAngle(this.heading-this.towAngle))<.30)) { s.arrived = true; return 0; }
+        if ((s.routeTries || 0) >= 3) { if(this.trailer)s.done=true;else s.arrived=true;return 0; }
         return 0;   // not quite there (part of the way, or pushed off line): plan again from here
       }
       if (rt.found || (s.routeTries || 0) >= 3) s.routeDone = true;
       return s.routeDone ? undefined : 0;
     }
+    if(this.trailer && s.shiftUntil>s.t)return 0;
     const dir = Math.sign(mv.d), rem = Math.abs(mv.d) - s.rd;
     // ease off toward a change of direction or the end
     let runLeft = rem;
     for (let j = s.ri + 1; j < rt.length && Math.sign(rt[j].d) === dir; j++) runLeft += Math.abs(rt[j].d);
-    const v = Math.min(rem, dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3));
+    const requested = dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3);
+    // Articulated rigs cap the distance after payload and grip reductions.
+    const v = this.trailer ? requested : Math.min(rem,requested);
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
     if (moved === 0 && v > 1e-6) return 0;   // something in the way: the blocked logic above deals with it
     s.rd += this.trailer ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {
       s.ri++; s.rd = 0;
+      if(this.trailer && rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)s.shiftUntil=s.t+.42;
       // pushed off the plan (a bump, the edge, grip): plan again from here
-      if (Math.hypot(pos.x - mv.x, pos.z - mv.z) > 0.45 || Math.abs(wrapAngle(mv.h - this.heading)) > 0.3) s.route = null;
+      if (Math.hypot(pos.x - mv.x, pos.z - mv.z) > 0.45 || Math.abs(wrapAngle(mv.h - this.heading)) > 0.3 ||
+          (this.trailer && Math.abs(wrapAngle(this.heading-this.towAngle-mv.bend))>.1)) s.route = null;
     }
     return moved;
   }
@@ -1086,11 +1100,17 @@ export class Machine {
     // pulling over the long way round (boxed in): rather stay put and wait
     if (s.giveWay && len > 8) { s.route = null; s.done = true; return 0; }
     s.maxT = Math.max(s.maxT || 0, s.t + len / Math.max(0.3, speed * 0.45) + 8);
+    if(this.trailer){
+      const mass=this.trailer.weight||0;
+      const duration=route.reduce((a,v)=>a+Math.abs(v.d)*(v.d<0?3.5:1.6),0);
+      s.maxT=Math.max(s.maxT,s.t+duration*(1+.095*mass)/Math.max(.3,speed)+10);
+    }
     if (s.rear && route.found) { const e = route[route.length - 1]; s.x = e.x; s.z = e.z; }
     return 0;
   }
   // no route found: the old way, drive past and back up
   rearFallback(s) {
+    if(this.trailer){s.done=true;return 0;}
     const r = s.rear;
     this.steps.shift();
     const { rear, route, ri, rd, routeTries, noRoute, search, t, maxT, turned, k, x, z, rev, tol, must, ...extra } = s;

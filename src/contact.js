@@ -24,6 +24,7 @@
 //                              touched once apart, so nothing jitters and the picture can go quiet.
 //   obstacleDiscs(m, out)      every other footprint circle and fixed obstacle, flat [x, z, r, ...] (for route planning)
 // Cheap enough for eleven machines on a 2019 iPad: every pair is first tested by bounding circles.
+import { trailerYaw } from './rig.js';
 import { jolt } from './ride.js';
 
 export const GAP = 0.06;          // the gap a driving machine keeps from everything
@@ -137,7 +138,7 @@ function body(m) {
   // the corners of its boxes as small circles too: the route planner (nav.js, travel.js) sees circles, and a box's
   // square corners stand out of a chain of circles; with them a route keeps the room the move rule asks
   const CR = CORNER;
-  for (const [zc, hz, xc, hx, r] of BOX[m.kind] || []) {
+  for (const [zc, hz, xc, hx, r] of m.spec?.tipper ? [] : BOX[m.kind] || []) {
     if (hz + r < CR * 1.5 || hx + r < CR * 1.5) continue;
     // each circle passes through the box's corner, so the planner never sees less than the move rule (it stands a
     // little out of the box's sides near the corner, which only keeps a route a touch further off). Every machine
@@ -152,7 +153,7 @@ function body(m) {
   }
   let R = 0;
   for (const [z, r, x] of m._body) R = Math.max(R, Math.hypot(z, x) + r);
-  for (const [zc, hz, xc, hx, r] of BOX[m.kind] || []) R = Math.max(R, Math.hypot(Math.abs(zc) + hz, Math.abs(xc) + hx) + r);
+  for (const [zc, hz, xc, hx, r] of m.spec?.tipper ? [] : BOX[m.kind] || []) R = Math.max(R, Math.hypot(Math.abs(zc) + hz, Math.abs(xc) + hx) + r);
   const T = TURN[m.kind];
   if (T) for (const [zc, hz, xc, hx, r] of T[3]) R = Math.max(R, Math.hypot(T[1], T[2]) + Math.hypot(Math.abs(zc) + hz, Math.abs(xc) + hx) + r);
   m._bodyR = R;
@@ -280,7 +281,9 @@ function shapes(m) {
   if(m.carrier){m._ns=m._np=m._nt=m._nT=0;return 0;}
   const F = feet(m), L = m._lp || (m._lp = new Float64Array(120));
   let k = 0;
-  const B = BOX[m.kind];
+  // End dumps share the rigid truck job name, but need every trailer
+  // disc in narrow-phase contact as well as in the route planner.
+  const B = m.trailer ? null : BOX[m.kind];
   if (B) {
     for (const d of B) { L[k++] = d[0]; L[k++] = d[2]; L[k++] = d[4]; L[k++] = d[1]; L[k++] = d[3]; L[k++] = 0; }
     m._ns = k / 6;
@@ -339,7 +342,7 @@ function placeS(m, x, z, h, out, tools = true) {
   // Predict the hitch relative to the previous axle, just as the driver does.
   const rig=m.trailer && m.tow && use>=9;
   const hx=rig?x+s*m.spec.pivot:0,hz=rig?z+c*m.spec.pivot:0;
-  const angle=rig?Math.atan2(hx-m.tow.x,hz-m.tow.z):0;
+  const angle=rig?m.tow.heading+trailerYaw(m.tow.heading,hx-m.tow.px,hz-m.tow.pz,m.trailer.bogie):0;
   const sn=rig?Math.sin(angle):0,cs=rig?Math.cos(angle):0;
   for (let i = 0; i < use * 6; i += 6) {
     if(rig && i>=(m.nBody-9)*6 && i<m.nBody*6){
@@ -655,7 +658,9 @@ function ahead(m, dir, kap) {
   const base = overlapAt(m, p.x, p.z, h, 0.12);
   for (const s of [0.45, 0.9, 1.5, LOOK]) {
     const dh = kap * s * dir, mh = h + dh / 2;
-    const q = overlapAt(m, p.x + Math.sin(mh) * s * dir, p.z + Math.cos(mh) * s * dir, h + dh, 0.12);
+    const pivot=m.trailer?m.spec.pivot:0;
+    const q = overlapAt(m, p.x + Math.sin(mh)*s*dir + pivot*(Math.sin(h)-Math.sin(h+dh)),
+      p.z + Math.cos(mh)*s*dir + pivot*(Math.cos(h)-Math.cos(h+dh)), h + dh, 0.12);
     if (q > base + 0.02 && hit.who) return { who: hit.who, dist: s };
   }
   return null;
@@ -733,7 +738,8 @@ export function sideStep(m, o, straight = false) {
   body(m);
   const C = m._bodyR + halfW(o) + 0.65, L = m.sand ? (m.sand.bound ?? m.sand.size / 2) - 1.9 : 1e9;
   const save = m._feet, sf = m._feetF;
-  m._feet = m._body; m._feetF = FRAME; m._reach = m._bodyR; m.nBody = m._feet.length;   // a tool held up does not count
+  if(m.trailer)feet(m);
+  else { m._feet = m._body; m._feetF = FRAME; m._reach = m._bodyR; m.nBody = m._feet.length; }   // a tool held up does not count
   let best = null, bc = Infinity;
   if (straight) {
     const fx = Math.sin(m.heading), fz = Math.cos(m.heading);

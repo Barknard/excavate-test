@@ -62,3 +62,13 @@ Loose aggregate now draws from the same distribution of stone shades on terrain,
 Use a gravel tap on damp ground to test the hand bucket. Only sand should stamp a castle. Check the individual grains at the start and end of a pour. Compare bin 03 with a loader bucket, a truck bed and the tipped pile at similar zoom. Repeat with crushed stone, road base and rubble. The old look switch has been retired. The badge displays b19.3a. A tab that starts with cached code can offer Reload for update once the new files are ready.
 
 Run node --test tests/gravel.mjs for coverage of the hand bucket, moisture, close and distant trickles, contact shading and compaction.
+
+## Build 19.8 · Backing and wheel travel
+
+The [California combination vehicle guide](https://qr.dmv.ca.gov/portal/driver-education-and-safety/special-interest-driver-guides/truck-drivers/) describes setting the bend, following the trailer and pulling up to reposition. The [reversing control study](https://www.mdpi.com/2076-3417/11/22/10634) separates tracking from hitch stabilization. Excavate uses its own simplified low-speed model with a hitch over the drive tandem and a passive axle group.
+
+All four rigs share signed pin travel. Over a small step the trailer turns by approximately **ds sin(bend) / L**, where L is the kingpin-to-bogie length. A wheel at lateral distance x rolls **(bogie travel − x × trailer yaw change) / wheel radius** radians. Rotation belongs to the wheel hub. The tube carries suspension roll and stays square to the frame. Body shake cannot power a parked tire.
+
+The local planner fits two reverse arcs and, if necessary, a forward setup. It checks the rig against traffic, bounds and ground before accepting. Extra hitch feedback follows the planned bend as actual grip and load change. FleetMind time-slices difficult searches and the general turn planner handles obstacles. A failed rear approach cancels the tipping step. The point sets position, while the driver chooses the entry heading. Sharp turns still involve lateral tire scrub on fixed multi-axle groups. The game does not model individual tire deformation.
+
+Run `node --test tests/backing.mjs` for repeated parking, an offset or bent start, varying grip, contact checks, cab targeting, ramp clearance and manual recovery.

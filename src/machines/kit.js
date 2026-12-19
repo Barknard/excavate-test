@@ -365,7 +365,17 @@ export function axle(root, name, xs, r, w, z, rim, opts = {}) {
   g.rotation.order = 'ZXY'; // suspension roll outside wheel spin
   g.userData.contact = { r, xs: [Math.max(...xs), Math.min(...xs)] };
   const b = new CB();
-  for (const x of xs) wheel(b, r, w, Math.sign(x), rim, { ...opts, x });
+  for (const x of xs) {
+    if (!opts.independent) { wheel(b, r, w, Math.sign(x), rim, { ...opts, x }); continue; }
+    // The tube rocks on the springs. Only its two hubs roll, each in
+    // its own local frame so neither wheel orbits the middle of the axle.
+    const spin = new THREE.Group(), tire = new CB();
+    spin.position.x = x;
+    spin.name = name + (x > 0 ? 'Left' : 'Right');
+    wheel(tire, r, w, Math.sign(x), rim, opts);
+    tire.build(spin, { thickness: 0.018 });
+    g.add(spin);
+  }
   b.add(cyl(0.07, Math.abs(xs[0] - xs[xs.length - 1]) - w, 8).rotateZ(Math.PI / 2), DK, 0, 0, 0, 0, 0, 0, false);
   b.build(g, { thickness: 0.018 });
   root.add(g);

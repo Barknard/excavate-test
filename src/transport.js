@@ -1,3 +1,4 @@
+import {trailerYaw} from './rig.js';
 import {Vector3} from 'three';
 import {clamp,wrapAngle} from './machines/kit.js';
 
@@ -7,10 +8,12 @@ const STAGE=TAIL+RUN+3.25, PLACES=3;
 export function followHitch(previous,p,h,bogie=BOGIE){
   let travel=0;
   if(previous && Math.hypot(p.x-previous.px,p.z-previous.pz)<3){
-    const x=p.x-previous.x,z=p.z-previous.z;
-    const target=Math.atan2(x,z);
-    h+=clamp(wrapAngle(target-h),-1.1,1.1);
-    travel=x*Math.sin(h)+z*Math.cos(h)-BOGIE;
+    // A parked tractor can bounce on its springs. Only plan-view pin
+    // motion rolls the tires. Measure along the actual bogie's tangent.
+    const target=previous.heading+trailerYaw(previous.heading,p.x-previous.px,p.z-previous.pz,bogie);
+    h=wrapAngle(h+clamp(wrapAngle(target-h),-1.1,1.1));
+    const mid=previous.heading+.5*wrapAngle(h-previous.heading);
+    travel=(p.x-previous.px)*Math.sin(mid)+(p.z-previous.pz)*Math.cos(mid);
   }
   return {heading:h,x:p.x-bogie*Math.sin(h),z:p.z-bogie*Math.cos(h),travel,px:p.x,pz:p.z};
 }

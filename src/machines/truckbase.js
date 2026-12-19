@@ -44,11 +44,11 @@ export function truckChassis(b, cabColor = Y) {
   const tail = { x: 0.72, y: 0.6, z: -2.2, w: 0.16, h: 0.1, rx: 0.52, rw: 0.08 };   // brake and reverse lights (kit.js tailMarkers)
   return { roofY, l0, l1, ex, tail };
 }
-export function truckWheels(root) {
+export function truckWheels(root, independent = false) {
   steerWheel(root, 'wFL', 0.88, 0.44, 0.32, 1.35, 1, WH);
   steerWheel(root, 'wFR', -0.88, 0.44, 0.32, 1.35, -1, WH);
-  axle(root, 'wR1', [0.88, -0.88], 0.44, 0.4, -0.75, WH, { dual: true });
-  axle(root, 'wR2', [0.88, -0.88], 0.44, 0.4, -1.5, WH, { dual: true });
+  axle(root, 'wR1', [0.88, -0.88], 0.44, 0.4, -0.75, WH, { dual: true, independent });
+  axle(root, 'wR2', [0.88, -0.88], 0.44, 0.4, -1.5, WH, { dual: true, independent });
 }
 
 // row 87: how far beside an excavator's swing a truck's middle stands to be loaded: the house's swing radius, the
