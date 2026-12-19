@@ -1,3 +1,4 @@
+import { beginBite, collectBite } from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
 import * as FD from '../fleetdetail.js';
@@ -162,13 +163,13 @@ export class LoaderBase extends Machine {
       s.cut = Math.max(0.02, paint ? Math.max(T.base - L.depth, s.base - L.depth * 2.5) : s.base - L.depth * (0.65 + 0.7 * dice(this)));
     }
     const cutY = s.cut;
-    let got = 0, mw = 0, gk = 0, km = 0;
+    const parts=beginBite(this); let got = 0, mw = 0, gk = 0, km = 0;
     const mo = this.mo;
     const room = Math.max(0, Math.min(this.capacity * s.fill - this.load - (this.incoming || 0), this.capacity * dt / FILL_T));
     for (let i = 0; i < 3; i++) {
       const c = this.local((i - 1) * L.width / 3, lz - 0.12);
       if (!this.sand.inside(c.x, c.z, 0.3)) continue;
-      const g = this.sand.cutBelow(c.x, c.z, L.width / 4.5, Math.max(0.02, cutY + s.lean * (i - 1)), room - got, mo);
+      const g = this.sand.cutBelow(c.x, c.z, L.width / 4.5, Math.max(0.02, cutY + s.lean * (i - 1)), room - got, mo, {parts});
       got += g; mw += g * mo.v;
       if (g > gk) { gk = g; km = mo.mat; }
     }
@@ -177,9 +178,7 @@ export class LoaderBase extends Machine {
       const m = mw / got, c = this.local((Math.random() - 0.5) * L.width * 0.8, lz + 0.05), cx = c.x, cz = c.z;
       this.bucket.updateWorldMatrix(true, false);
       const C = this.bucket.localToWorld((this._lc || (this._lc = new THREE.Vector3())).copy(this.loadAim));
-      const up = this.particles.grains.toss(got * (this.particles.grains.share ? this.particles.grains.share(this, TOSS) : TOSS), cx, this.ground(cx, cz) + 0.04, cz, C.x + (cx - C.x) * 0.5, C.y + 0.1, C.z + (cz - C.z) * 0.5, m, km, this, 0.3, 0.2);
-      const rest = got - up;
-      if (rest > 0) { this.loadMoist = (this.loadMoist * this.load + m * rest) / (this.load + rest); loadKind(this, km, rest); this.load += rest; }
+      collectBite(this,parts,m,(amount,kind)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, TOSS) : TOSS), cx, this.ground(cx, cz) + 0.04, cz, C.x + (cx - C.x) * 0.5, C.y + 0.1, C.z + (cz - C.z) * 0.5, m, kind, this, 0.3, 0.2));
       if (Math.random() < 0.3) { _w.set(cx, this.ground(cx, cz) + 0.05, cz); this.particles.spray(_w, 2, km); }
     }
     // the rest of what stands in the bucket's way is pushed on in front of it

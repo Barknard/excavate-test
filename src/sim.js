@@ -31,7 +31,7 @@ const DOUBLE_FIELDS = ['ox', 'oz', 'bound', 'roughOff', 'seaLevel', 'seaIn', 'se
 // The kinds of ground and all their numbers live in materials.js (the one material table).
 import { fillTerrain } from './framework/kernel.js';
 import { Layers } from './framework/earth.js';
-import { GROUND, KIND, feelOf, packEase } from './materials.js';
+import { GROUND, KIND, feelOf, packEase, GRADES, strengthAt, cuttingEffort } from './materials.js';
 import { GroundQuery } from './ground.js';
 import { season } from './season.js';
 const KIND_ASPHALT = KIND.asphalt;
@@ -42,9 +42,6 @@ export const GROUND_LAYER = 0.004;  // this much of a new kind landed on a cell 
 // column made every damp load land dry: 5 cm of damp sand on 2 m of dry ground came out 2% as damp, so damp and soaked
 // heaps slumped like dry ones and every mound looked the same.)
 const M_MIX = 0.03;
-const G_LAD = Float32Array.from(GROUND, (g) => g.loose[0] * Math.PI / 180);
-const G_LAK = Float32Array.from(GROUND, (g) => g.loose[1] * Math.PI / 180);
-const G_LAS = Float32Array.from(GROUND, (g) => g.loose[2] * Math.PI / 180);
 const RD_CAP = Math.tan(46 * Math.PI / 180);
 const rad = (d) => Math.tan(d * Math.PI / 180);
 const G_TD = Float32Array.from(GROUND, (g) => rad(g.angDry));
@@ -963,6 +960,17 @@ export class Sand {
     return volume-spill;
   }
 
+  // Tooth and blade cuts share the local shear response. Rock substrate
+  // and cured concrete have their own fracture limits after this step.
+  biteFraction(k,depth){
+    const m=this.mat[k], grade=GRADES[m];
+    const wet=this.w[k]>.02 ? GROUND[m].mMax : this.m[k];
+    const effort=cuttingEffort(m,depth,wet,this.pack[k]/255);
+    const rough=(this.grit[k]-127.5)/128;
+    const interlock=grade.cover*grade.radius/this.dx;
+    return 1/(1+(.46*effort+.31*interlock)*(1+grade.spread*.76*rough));
+  }
+
   cutBelow(x, z, r, cutY, maxVol, outMoist, opts) {
     if (maxVol <= 0) return 0;
     if (this.grainCut) this.grainCut(x, z, r, cutY);   // (row 67, the hybrid: loose grains lying here go in with the cut)
@@ -993,7 +1001,8 @@ export class Sand {
       const c = steep ? cutY + Math.pow(Math.min(1, d), 3) * r * (0.28 + bevel * 0.45) : cutY + (1 - Math.cos(Math.min(1, d) * Math.PI / 2)) * r * 0.5;
       const k = j * n + i;
       if (this.h[k] > c) {
-        let take = (this.h[k] - Math.max(0, c)) * f, hard = 0;
+        const depth=this.h[k]-Math.max(0,c);
+        let take=depth*f*(opts?.breaker?1:this.biteFraction(k,depth)),hard=0;
         // the preserve's rock: the part of the bite below the rock's top comes away slowly, and broken loose it is gravel
         if (rock !== null && this.h[k] - take < rock[k]) {
           const soft = Math.max(0, this.h[k] - rock[k]);
@@ -1002,7 +1011,7 @@ export class Sand {
         } else if (rock === null && (this.mat[k] === 6 || this.mat[k] === 7)) take *= 0.4;   // poured rock: chunky and slow to dig
         const mk = this.mat[k];
         if (mk === KIND.concrete && !opts?.breaker) take *= 1 - 0.97 * this.layers.cure(k);
-        if (mk === KIND.cobbles || mk === KIND.rubble) take *= 0.67;
+
         hard = Math.min(hard,take);
         this.h[k] -= take;
         got += take;
@@ -1040,6 +1049,7 @@ export class Sand {
       let best = 0;
       for (let q = 1; q < gs.length; q++) if (gs[q] > gs[best]) best = q;
       outMoist.mat = best;
+      if(opts?.parts)for(let k=0;k<gs.length;k++)opts.parts[k]+=gs[k];
     }
     this.wakeCells(i0, j0, i1, j1);
     return got;
@@ -1064,7 +1074,7 @@ export class Sand {
       const a = ad[(j - j0) * AW + (i - i0)];
       if (a > 0 && i >= bi0 && i <= bi1 && j >= bj0 && j <= bj1) bud[(j - bj0) * BW + (i - bi0)] = a;
     }
-    const mx = G_MMAX[g], mP = G_MP[g], iP = G_IMP[g], iQ = G_IMQ[g], aD = G_LAD[g], aK = G_LAK[g], aS = G_LAS[g], tL = G_TL[g];
+    const mx=G_MMAX[g],tL=G_TL[g], grade=GRADES[g];
     const ex = this._rdEx, NI = FNI, NJ = FNJ, ND = this._rdND;
     for (let pass = 0; pass < maxPass; pass++) {
       let moved = 0;
@@ -1086,7 +1096,11 @@ export class Sand {
             const k2 = j2 * n + i2;
             let mm = (m[k] + m[k2]) * 0.5;
             if (mm < 0) mm = 0; else if (mm > mx) mm = mx;
-            let t = Math.tan(mm < mP ? aD + (aK - aD) * mm * iP : aK + (aS - aK) * (mm - mP) * iQ) * jit;
+            let t=Math.tan(strengthAt(g,GROUND[g].loose,mm)*Math.PI/180)*jit;
+            // Irregular runout. Correlated pockets of lower grip accept
+            // lobes of the slide first. No material is added or subtracted.
+            t*=1+grade.spread*.63*(this.grit[k2]/127.5-1);
+            if(g===KIND.asphaltemulsion)t=.001;
             if (w[k2] > 0.03 || w[k] > 0.03) t = tL;
             if (t > RD_CAP) t = RD_CAP;
             const e = hk - h[k2] - t * ND[q];
@@ -1147,7 +1161,14 @@ export class Sand {
     const lump = G_LUMP[gUse];
     const sx = Math.random() * 1000, sz = Math.random() * 1000, lf = Math.max(1.2, rc * 0.45);
     const clod = (i, j) => { const v = vnoise(i / 2.2 + sz, j / 2.2 + sx); return v > 0.6 ? Math.min(32, (v - 0.6) * 80) : 0; };
-    const shape = (i, j, d) => (1 - d) * (1 - lump * 0.5 + lump * vnoise(i / lf + sx, j / lf + sz));
+    const spread=GRADES[gUse].spread, angle=sx*.57, ca=Math.cos(angle),sa=Math.sin(angle);
+    const ratio=1+spread*(.32+.93*(sz%1));
+    const shape=(i,j,d)=>{
+      const u=(i-ci)*ca+(j-cj)*sa, v=(j-cj)*ca-(i-ci)*sa;
+      const lens=Math.hypot(u,v*ratio)/rc;
+      const weight=Math.max(.08,1+lump*1.33*(vnoise(i/lf+sx,j/lf+sz)-.5));
+      return (1-d)*.15+Math.max(0,1-lens)*weight;
+    };
     let wsum = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(i - ci, j - cj) / rc;
@@ -1304,9 +1325,9 @@ export class Sand {
               const hk = H[k];
               if (hk > cutY + 1e-5) {
                 if (this.mat[k]===KIND.concrete && this.layers.cure(k)>.55) continue;
-                let take = hk - cutY, hard = 0;
+                let take = (hk-cutY)*this.biteFraction(k,hk-cutY), hard = 0;
                 // the preserve's rock: a blade only scrapes a little off it; poured rock is chunky and slow
-                if (rock !== null && cutY < rock[k]) {
+                if (rock !== null && hk-take < rock[k]) {
                   const soft = Math.max(0, hk - rock[k]);
                   hard = (take - soft) * ROCK_CUT * 0.15;
                   take = soft + hard;
@@ -1345,7 +1366,8 @@ export class Sand {
     // row 67, method 7 (?grains=mpm, grains.js): the blade of the machine being driven hands what it cuts to the sand
     // points instead, and its steel pushes them (mpm.js). The hook answers the points' heap height against the blade,
     // or -1 when they are full (the heap is built here as before).
-    if (this.grainBlade) {
+    const mixed=gs[km]<got-1e-8;
+    if (this.grainBlade && !mixed) {
       const heap = this.grainBlade(cx, cz, fx, fz, halfW, cutY, got, moist, km, adv);
       if (heap >= 0) {
         st.face = Math.max(st.face, heap);
@@ -1379,7 +1401,22 @@ export class Sand {
       const h0 = H[k];
       const d0 = h0 < M_MIX ? h0 : M_MIX; M[k] = (M[k] * d0 + moist * a) / Math.max(1e-6, d0 + a);
       H[k] = h0 + a;
-      this.cover(k, km, a);
+      // Keep unlike spoil in patches. Prefer material already against
+      // the blade here, then spend the largest remaining constituent.
+      if(!mixed)this.cover(k,km,a);
+      else{
+        let left=a,kind=this.mat[k];
+        while(left>1e-10){
+          if(gs[kind]<=1e-10){
+            kind=0;
+            for(let t=1;t<gs.length;t++)if(gs[t]>gs[kind])kind=t;
+            if(gs[kind]<=1e-10)break;
+          }
+          const amount=Math.min(left,gs[kind]);
+          this.cover(k,kind,amount);
+          gs[kind]-=amount;left-=amount;
+        }
+      }
       pk[k] = 0;
     };
     for (let q = 0; q < nc; q++) { const a = share[ty[q]] * ws[q]; if (a > 0) put(ks[q], a); }

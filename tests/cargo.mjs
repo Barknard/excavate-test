@@ -144,3 +144,112 @@ test('world reset clears the stream, hose and carrier state after a contact pass
   assert.equal(grains.sand.slideN,0);
   assert.equal(grains.inFlight(),0);
 });
+
+const {Sand}=await import('../src/sim.js');
+const {GRADES,gradeRadius,cuttingEffort,strengthAt,beginBite,collectBite,loadKind}=await import('../src/materials.js');
+const {Grains}=await import('../src/grains.js');
+const bed=()=>new LoadHeap({w:1.84,l:2.48,nx:16,nz:20,cap:140,fullH:.42,wallH:.56,seed:84639});
+const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<tol,a+' versus '+b);
+
+test('all recipes share a bounded grade and one moisture scale',()=>{
+  for(const [k,g] of GROUND.entries()){
+    const p=GRADES[k];
+    assert.equal(g.gcol,g.col);
+    assert.ok(Object.isFrozen(p) && Object.values(p).every(Number.isFinite));
+    assert.ok(gradeRadius(k,0)<=p.radius && p.radius<=gradeRadius(k,1));
+    near(strengthAt(k,g.phi,g.mPeak*g.mMax),g.phi[1]);
+    near(strengthAt(k,g.loose,g.mMax),g.loose[2]);
+    assert.ok(cuttingEffort(k,.45,.2,.9)>=cuttingEffort(k,.1,.2,.1));
+  }
+});
+
+test('a layered cut retains both constituents through partial pours and a refill',()=>{
+  const s=new Sand(64,8), out={}, h=bucket();
+  s.h.fill(2);s.pack.fill(80);s.mat.fill(KIND.gravel);s.under.fill(KIND.soil);s.top.fill(.062);
+  const m={load:0,loadMoist:0,heap:h},parts=beginBite(m);
+  const start=s.h.reduce((a,b)=>a+b,0);
+  const got=s.cutBelow(0,0,.52,1.58,22,out,{parts});
+  near(start-s.h.reduce((a,b)=>a+b,0),got);
+  assert.ok(parts[KIND.gravel]>0 && parts[KIND.soil]>0);
+  near(parts[KIND.gravel]+parts[KIND.soil],got);
+  collectBite(m,parts,.1,()=>0);
+  const g=new Grains(s,{}), delivered=new Float64Array(GROUND.length);
+  g.stream=(x,y,z,vx,vy,vz,v,w,n,j,k)=>{delivered[k]+=v;};
+  h.sync(m.load,.1,m.loadMat);h.draw();
+  g.pourLoad(m,m.load*.41,0,1,0,0,0,0);
+  near(m.loadK.reduce((a,b)=>a+b),m.load);
+  loadKind(m,KIND.rubble,2.7);m.load+=2.7;
+  for(let i=0;i<200 && m.load;i++)g.pourLoad(m,.4,0,1,0,0,0,0);
+  near(delivered[KIND.soil],parts[KIND.soil]);
+  near(delivered[KIND.gravel],parts[KIND.gravel]);
+  near(delivered[KIND.rubble],2.7);near(m.load,0);
+});
+
+test('repeated centred pours cover the peak and do not replay the same layout',()=>{
+  const h=bed(), seeds=new Set(),centres=[];
+  for(let t=0;t<4;t++){
+    h.sync(0,0,0);h.draw();
+    for(let i=0;i<12;i++){
+      h.hit(0,1.24);h.accepted(8,.09,KIND.gravel);h.sync((i+1)*8,.09,KIND.gravel);h.draw();
+    }
+    for(let i=0;i<85;i++){h.sync(96,.09,KIND.gravel);h.draw();}
+    const core=h.layer.bodies.filter(v=>Math.hypot(v.x,v.z-1.24)<.35 && v.rad>.01);
+    assert.ok(core.length>40,core.length+' pieces at the centre');
+    centres.push(core[0].id);seeds.add(h.seed);
+    near(h.h.reduce((n,v)=>n+v,0)*h.per,96,.002);
+    const version=h.layer.batch.mesh.instanceMatrix.version;
+    h.draw();assert.equal(h.layer.batch.mesh.instanceMatrix.version,version);
+  }
+  assert.equal(seeds.size,4);assert.equal(new Set(centres).size,4);
+});
+
+test('new deposits change soft relief, zoom changes do not',()=>{
+  const h=bed(),g=KIND.clay;
+  h.sync(70,.28,g);h.draw();
+  const first=h.skin.fold.slice(),uv=h.mesh.material.userData.origin.value.clone();
+  h.setDetail(false,.016);h.setDetail(true,.016);
+  assert.deepEqual(first,h.skin.fold);assert.ok(uv.equals(h.mesh.material.userData.origin.value));
+  h.sync(0,0,g);h.sync(70,.28,g);h.draw();
+  assert.notDeepEqual(first,h.skin.fold);assert.ok(!uv.equals(h.mesh.material.userData.origin.value));
+});
+
+test('a sleeping vehicle supplies its transform to newly attached cargo',()=>{
+  const parent=new THREE.Group(), h=bed();
+  parent.position.set(48,3,-22);parent.rotation.y=.5;
+  parent.add(h.mesh);parent.updateMatrixWorld(true);
+  for(const g of [KIND.gravel,KIND.mud]){
+    h.sync(0,0,g);h.sync(64,.47,g);h.draw();
+    for(const child of h.mesh.children)assert.ok(h.mesh.matrixWorld.equals(child.matrixWorld));
+  }
+});
+
+test('all materials can be cut, carried and discharged under their own identity',()=>{
+  for(const [k,g] of GROUND.entries()){
+    const s=new Sand(64,8),out={},m={load:0,loadMoist:0,heap:bucket()};
+    s.h.fill(2);s.mat.fill(k);s.under.fill(k);s.m.fill(.12);s.pack.fill(90);
+    const parts=beginBite(m),got=s.cutBelow(0,0,.44,1.62,6,out,{parts});
+    assert.ok(got>0 && got<=6.00001,g.name);collectBite(m,parts,.12,()=>0);
+    const kind=k===KIND.grass?KIND.soil:k;
+    near(m.loadK[kind],got);
+    m.heap.sync(got,.12,kind);m.heap.draw();
+    const grains=new Grains(s,{});
+    let total=0;
+    grains.stream=(x,y,z,vx,vy,vz,v,w,n,j,id)=>{assert.equal(id,kind);total+=v;};
+    grains.pourLoad(m,got,0,0,0,0,0,0);
+    near(total,got);near(m.load,0);
+  }
+});
+
+test('a blade preserves both sides of a material boundary in its windrow',()=>{
+  const s=new Sand(64,8), st={},cut=new Float64Array(GROUND.length),laid=cut.slice();
+  s.h.fill(2);s.pack.fill(128);
+  for(let k=0;k<s.h.length;k++)s.under[k]=s.mat[k]=(k%64<32?KIND.gravel:KIND.soil);
+  const put=s.cover.bind(s);
+  s.cover=(k,g,a)=>{laid[g]+=a;put(k,g,a);};
+  s.bladePush(st,0,-.25,0,1,.82,1.76,.66);
+  const got=s.bladePush(st,0,0,0,1,.82,1.76,.66);
+  for(let k=0;k<s.h.length;k++)cut[k%64<32?KIND.gravel:KIND.soil]+=Math.max(0,2-s.h[k]);
+  assert.ok(got>0 && laid[KIND.gravel]>0 && laid[KIND.soil]>0);
+  near(laid[KIND.gravel],cut[KIND.gravel]);near(laid[KIND.soil],cut[KIND.soil]);
+  near(s.h.reduce((a,v)=>a+v,0),8192);
+});

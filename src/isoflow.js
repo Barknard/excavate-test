@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {KIND} from './materials.js';
+import {KIND,gradeRadius} from './materials.js';
 import {Fragments,grains,noise,mineral} from './granular.js';
 
 // Surface nets on occupied samples only. Contour the union of nearby parcels
@@ -164,7 +164,7 @@ export class Pour {
       const t=i/n,phase=time*17-i*.61, x=p.x+.013*Math.sin(phase)*t,z=p.z+.017*Math.cos(phase*.7)*t;
       if(g===KIND.concrete || g===KIND.mud || g===KIND.asphaltemulsion)
         this.skin.drop(x,p.y-length*t,z,g,wet,(.11-.023*t+.006*Math.cos(phase))*(i===n?1.29:1));
-      else if(i%2===0)this.sample((i+Math.floor(time*30))%190,g,wet,x,p.y-length*t,z,0,-2,0,phase,.082);
+      else if(i%2===0)this.sample(Math.imul(i+Math.floor(time*30),0x9e3779b1),g,wet,x,p.y-length*t,z,0,-2,0,phase,.082);
     }
   }
   sample(id,g,wet,x,y,z,vx,vy,vz,spin,r){
@@ -173,31 +173,37 @@ export class Pour {
     const sand=g===KIND.sand || g===KIND.coarsesand || g===KIND.silt;
     const viscous=g===KIND.concrete||g===KIND.asphaltemulsion||g===KIND.mud;
     if(viscous){
-      const radius=g===KIND.asphaltemulsion ? .079:g===KIND.concrete ? .118:.14;
+      const radius=(g===KIND.asphaltemulsion?.077:g===KIND.concrete?.112:.128)*
+        (.79+.42*noise(id+419));
       if(!this.skin.drop(x,y,z,g,wet,radius))return false;
       if(Math.abs(vy)>3.5)this.skin.drop(x-vx*.013,y-vy*.013,z-vz*.013,g,wet,radius*.88,.77);
       if(g!==KIND.mud)return true;
     }
     if(g===KIND.snow || g===KIND.greyclay || g===KIND.clay){
       this.fines.put(id,g,wet,x,y,z,vx,vy,vz,g===KIND.snow?32:11,.097);
-      if(this.skin.drop(x,y,z,g,wet,g===KIND.snow ? .096:.119,.66+wet*.27))return true;
+      if(this.skin.drop(x,y,z,g,wet,gradeRadius(g,noise(id+3))*1.82,.66+wet*.27))return true;
     }
     if(sand){
-      this.fines.put(id,g,wet,x,y,z,vx,vy,vz,g===KIND.silt?125:108,Math.min(.142,r*.8+.026));
+      this.fines.put(id,g,wet,x,y,z,vx,vy,vz,g===KIND.silt?136:g===KIND.sand?172:115,Math.min(.154,r*.87+.025));
       // A dense stream occludes its own core. Its fringe remains individual grains.
-      this.skin.drop(x,y,z,g,wet,.104,.41+wet*.54);
+      if(g===KIND.silt || wet>.28)this.skin.drop(x,y,z,g,wet,.072+.034*noise(id+61),.27+wet*.51);
+      else if(g===KIND.coarsesand)for(let k=0;k<5;k++){
+        const key=id*37+k;
+        this.chunks.put(key,g,wet,x+.14*(noise(key)-.5),y+.13*(noise(key+7)-.5),z+.14*(noise(key+19)-.5),
+          gradeRadius(g,noise(key+33)),spin,spin*.61,spin*.47,.93,0);
+      }
       return true;
     }
     const p=grains[g];
-    const n=viscous?1:p[0]>.075?2:g===KIND.clay||g===KIND.greyclay?3:8;
+    const n=viscous?1:p.radius>.075?1+(noise(id+77)>.32):4+Math.floor(noise(id+24)*7);
     if(this.chunks.count+n>this.chunks.max)return false;
     for(let j=0;j<n;j++){
       const s=id*47+j, f=j===0?0:r*.64, t=(noise(s+33)-.5)*.023;
-      const radius=p[0]*(j===0?1.14:.46+.54*noise(s+248));
+      const radius=gradeRadius(g,noise(s+248));
       this.chunks.put(s,g,wet,x+f*(noise(s+5)-.5)+vx*t,y+f*(noise(s+17)-.5)+vy*t,z+f*(noise(s+87)-.5)+vz*t,
         radius,spin+6*noise(s+7),spin*.61+6*noise(s+3),spin*.47,.93,0);
     }
-    if(p[0]<.068 && !viscous)this.fines.put(id,g,wet,x,y,z,vx,vy,vz,14,.113);
+    if(p.radius<.068 && !viscous)this.fines.put(id,g,wet,x,y,z,vx,vy,vz,14,.113);
     return true;
   }
   finish(){this.skin.finish();this.fines.finish();this.chunks.finish();}

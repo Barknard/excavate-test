@@ -39,7 +39,7 @@ export const earthSurface = `
   float earthMask = clamp(1.0-w4-w8*.87-w9-.74*(w6+w7),0.,1.)*(1.-vColor.g);
   float loose = (1.-smoothstep(.04,.51,vPack));
   float freshCut = smoothstep(.015,.36,dig0);
-  vec2 earthUV = vXZ + vec2(warpField-.5,mac-.5)*.16;
+  vec2 earthUV = irregular + vec2(warpField-.5,mac-.5)*.18;
   // Break up long bands between material patches with coarse and fine grains.
   float speck = smoothstep(.54,.82,gvT.r) * smoothstep(.5,.75,macT.g);
   diffuseColor.rgb *= 1. + earthMask*((mac-.5)*.42 + (fineGrain-.5)*.24 - speck*.26);
@@ -78,7 +78,7 @@ export const earthSurface = `
   vec3 bed = vec3(vXZ.x,vH,vXZ.y);
   vec3 facet = cross(dFdx(bed),dFdy(bed));
   facet *= inversesqrt(max(dot(facet,facet),1.e-14));
-  float raw = clamp(.32+loose*.54+wall*.36,0.,1.)*earthMask*detail;
+  float raw = clamp(.21+loose*.38+wall*.36,0.,1.)*earthMask*detail*(1.-.81*w0-.66*w5-.51*w1);
   bumpXYZ += (wNorm-facet)*raw;
   float occlusion = vCavity * (.42+.14*sWet);
   diffuseColor.rgb *= 1.0 - raw*.22*clamp(1.-facet.y,0.,1.);

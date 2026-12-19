@@ -2,6 +2,7 @@
 import { attachWaterOptics, optics } from './waterlook.js';
 import { earthMaps, earthUniforms, earthSurface } from './earthlook.js';
 import * as THREE from 'three';
+import { GRADES, KIND } from './materials.js';
 import { BLOCK, WATER_PACE, GROUND } from './sim.js';
 import { toonGradient } from './toon.js';
 import { season } from './season.js';
@@ -17,6 +18,9 @@ export function earthEdge(s,k,n,hollow) {
   const l=x ? a[k-1] : q, r=x<n-1 ? a[k+1] : q;
   const b=k>=n ? a[k-n] : q, t=k+n<a.length ? a[k+n] : q;
   if (l===q && r===q && b===q && t===q) return Math.max(0,Math.min(127,hollow*.5));
+  // A fresh cut exposes a contact. Only weathered or compacted surfaces
+  // should borrow colour from their neighbours.
+  if(s.pack && s.pack[k]<92)return Math.max(0,Math.min(127,36+hollow*.47));
   const other = l!==q ? l : r!==q ? r : b!==q ? b : t;
   const count = (l===other)+(r===other)+(b===other)+(t===other);
   return 128+Math.min(31,other)*4+count-1;
@@ -26,6 +30,7 @@ const FLOOR = new THREE.Color('#5a5d62');
 const DIG_MAX = (255 / 64).toFixed(4);   // the dig byte's full scale in world units (DIG_BYTE below)
 // ground colours per kind (see GROUND in sim.js), as dry + (damp - dry) * t1 + (soaked - damp) * t2,
 // with t1 = 0..1 over moisture 0..0.5 and t2 = 0..1 over 0.5..1. Linear in the table, so borders blend by weights.
+const frequency=g=>GRADES[g].frequency.toFixed(6);
 const NMAT = Math.max(11, GROUND.length);
 const G_D = new Float32Array(NMAT * 3), G_E = new Float32Array(NMAT * 3), G_F = new Float32Array(NMAT * 3);
 export const G_SED = new Uint8Array(NMAT * 3);
@@ -264,12 +269,13 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
         .replace('#include <common>', '#include <common>\nattribute vec4 gmat;\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;' + xV)
         .replace('#include <begin_vertex>', '#include <begin_vertex>' + xVm);
       // A spare byte selects the exact palette while the original attributes blend texture families.
-      sh.vertexShader = `varying vec4 vPalette; varying float vCavity;
+      sh.vertexShader = `varying vec3 vGrading; varying vec4 vPalette; varying float vCavity;
         uniform vec3 uGD[${NMAT}], uGE[${NMAT}], uGF[${NMAT}];
       ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         float edgeCode = floor(${XK ? 'gmat4.w' : 'gmat3.z'}*255.+.5);
         vCavity = edgeCode < 128. ? edgeCode/127. : 0.;
         int palette = int(${familyCode} * 255.0 + 0.5);
+        vGrading=vec3(palette==14?1.:0.,palette==16?1.:0.,palette==18?1.:0.);
         // Vertex-scale aggregate stays anchored to world cells. Damp soil,
         // pavement and a packed surface increasingly suppress the relief.
         vec2 cell = floor(position.xz * 8.0 + .001);
@@ -279,7 +285,9 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
         float compact = smoothstep(.38,.82,gmat.w);
         float broken = clamp((1.-normal.y)*3.6 + (1.-smoothstep(.12,.51,gmat.w)) + vCavity*.6,0.,1.);
         float hold = (1.-compact)*(1.-smoothstep(.45,.91,color.r))*(1.-color.g);
-        if (palette != 17) transformed.y += hold*(.032+.127*broken)*grain*(1.-${XK ? 'gmat4.x' : 'gmat2.w'});
+        // Keep the drawn ground near the collision surface. Grain-scale
+        // relief comes from fragments rather than tall triangular spikes.
+        if (palette != 17) transformed.y += hold*(.006+.023*broken)*grain*(1.-${XK ? 'gmat4.x' : 'gmat2.w'});
         float moisture = clamp(color.r*2.0,0.0,2.0);
         vPalette = vec4(uGD[palette]+uGE[palette]*min(1.0,moisture)+uGF[palette]*max(0.0,moisture-1.0),1.0)*step(0.5,float(palette));
         if(edgeCode>=128.) {
@@ -288,7 +296,7 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           vPalette = mix(vPalette,vec4(otherColor,1.),(1.+mod(edgeCode,4.))*.145);
         }
       `);
-      sh.fragmentShader = 'varying vec4 vPalette;\n' + sh.fragmentShader;
+      sh.fragmentShader = 'varying vec3 vGrading; varying vec4 vPalette;\n' + sh.fragmentShader;
       if (OLD_LOOK) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;\nuniform float uContour;\nuniform vec3 uGD[${NMAT}];\nuniform vec3 uGE[${NMAT}];\nuniform vec3 uGF[${NMAT}];\nuniform vec3 uFloor;\nfloat sandHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }` + xF)
@@ -305,7 +313,9 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
             vec3 gcol = sw * (uGD[0] + uGE[0] * gt1 + uGF[0] * gt2) + gm.x * (uGD[1] + uGE[1] * gt1 + uGF[1] * gt2)
               + gm.y * (uGD[2] + uGE[2] * gt1 + uGF[2] * gt2) + gm.z * (uGD[3] + uGE[3] * gt1 + uGF[3] * gt2)${xC};
             gcol /= gtot;${xP}
-            gcol = gcol * (1.0-vPalette.a) + vPalette.rgb;
+            float seam=mix(vPalette.a,smoothstep(.36,.63,vPalette.a+.24*(fineGrain-.5)),edge);
+          gcol=mix(gcol,vPalette.rgb/max(.001,vPalette.a),seam);
+          if(vGrading.z>.01)matTint*=mix(vec3(1.),rkT.g<.28?vec3(1.15,.54,.36):rkT.g<.61?vec3(.58,.79,.95):vec3(1.13,1.16,1.19),vGrading.z);
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
             float wall = 1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
             diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g)) * (1.0 - 0.2 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
@@ -364,7 +374,9 @@ float sandHash(vec2 p) {
           float wallSteep = smoothstep(0.14, 0.55, wall);
 
           // Sample procedural PBR-grade atlases before normalizing weights for height-based splatting.
-          vec4 macT = texture2D(uMacroTex, vXZ * 0.095);
+          vec2 drift=texture2D(uMacroTex,vXZ*.0163).rg-.5;
+          vec2 irregular=vXZ+drift*.51;
+          vec4 macT = texture2D(uMacroTex, irregular * 0.095);
           vec4 macT2 = texture2D(uMacroTex, vXZ * 0.031 + vec2(0.41, 0.73));
           float mac = mix(macT.r, macT2.r, 0.45);
           float warpField = mix(macT.g, macT2.g, 0.35);
@@ -372,15 +384,22 @@ float sandHash(vec2 p) {
           float micaSpark = macT.a;
 
           // Dual-rotated multi-scale uSoilTex taps (eliminates 1D diagonal sand stripes).
-          vec2 sUv1 = vXZ * 0.38 + (warpField - 0.5) * 0.06;
+          vec2 sUv1 = irregular * 0.38 + (warpField - 0.5) * 0.06;
           vec2 sUv2 = vec2(vXZ.x * 0.866 - vXZ.y * 0.5, vXZ.x * 0.5 + vXZ.y * 0.866) * 0.89 + vec2(0.31, 0.67);
           vec4 soilA = texture2D(uSoilTex, sUv1);
           vec4 soilB = texture2D(uSoilTex, sUv2);
           float soilRelief = soilA.r * 0.62 + soilB.r * 0.38;
           float fineGrain = soilA.g * 0.45 + soilB.g * 0.55;
 
-          vec4 gvT = texture2D(uGravelTex, vXZ * 0.36 + (warpField - 0.5) * 0.04);
-          vec4 rkT = texture2D(uRockTex, vXZ * 0.24);
+          // Same atlas cell spacing in beds, stockpiles and exposed ground.
+          // Choose constant frequencies before sampling to avoid stretching
+          // along triangles where the material changes.
+          vec2 patchUV=irregular+vec2(warpField-.5,mac-.5)*.093;
+          vec2 ux=dFdx(patchUV),uy=dFdy(patchUV);
+          float gf=vGrading.x>.5?${frequency(KIND.cobbles)}:vGrading.y>.5?${frequency(KIND.roadbase)}:vPalette.a>.5 && vMat.y>.5?${frequency(KIND.crushedstone)}:${frequency(KIND.gravel)};
+          float rf=vGrading.z>.5?${frequency(KIND.rubble)}:${XK?'vMat2.w':'0.'}>.5?${frequency(KIND.redrock)}:${frequency(KIND.rock)};
+          vec4 gvT=textureGrad(uGravelTex,patchUV*gf,ux*gf,uy*gf);
+          vec4 rkT=textureGrad(uRockTex,patchUV*rf,ux*rf,uy*rf);
 
           // Slope-triggered triplanar projection on steep cliffs & vertical clay cuts.
           vec3 triW = pow(abs(wNorm), vec3(4.0));
@@ -392,8 +411,8 @@ float sandHash(vec2 p) {
           vec2 slBumpXY = vec2(0.0);
           vec2 slBumpZY = vec2(0.0);
           if (abs(wNorm.y) < 0.86) {
-            vec4 rkXY = texture2D(uRockTex, vec2(vXZ.x, vH) * 0.24);
-            vec4 rkZY = texture2D(uRockTex, vec2(vXZ.y, vH) * 0.24);
+            vec4 rkXY = texture2D(uRockTex, vec2(vXZ.x, vH) * rf);
+            vec4 rkZY = texture2D(uRockTex, vec2(vXZ.y, vH) * rf);
             rkTri = rkXY * triW.z + rkT * triW.y + rkZY * triW.x;
             rkBumpXY = (rkXY.ba - 0.5) * triW.z;
             rkBumpZY = (rkZY.ba - 0.5) * triW.x;
@@ -443,6 +462,12 @@ float sandHash(vec2 p) {
           w8 *= mix(1.0, max(0.06, 1.0 + 1.6 * (h8 - 0.50)), 4.0 * w8 * (1.0 - w8));
           w10 *= mix(1.0, max(0.06, 1.0 + 1.8 * (h10 - 0.50)), 4.0 * w10 * (1.0 - w10));
 
+          // Sharper, broken material contacts on freshly poured heaps.
+          float edge=(1.-smoothstep(.2,.55,vPack))*.91;
+          vec4 lo=vec4(w0,w1,w2,w3), hi=vec4(w4,w5,w6,w7);
+          lo=mix(lo,lo*lo*lo,edge); hi=mix(hi,hi*hi*hi,edge);
+          w0=lo.x;w1=lo.y;w2=lo.z;w3=lo.w;w4=hi.x;w5=hi.y;w6=hi.z;w7=hi.w;
+          w8=mix(w8,w8*w8*w8,edge);w10=mix(w10,w10*w10*w10,edge);
           float nonA = w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8 + w10;
           if (nonA > 1e-5) {
             float sNonA = (1.0 - w9) / nonA;
@@ -567,7 +592,9 @@ float sandHash(vec2 p) {
           }
           float floorRelief = mix(0.65, 1.08, rkTri.r);
           vec3 floorTexTint = floorRelief * mix(vec3(0.90, 0.92, 0.96), vec3(1.08, 1.05, 1.00), rkTri.g);
-          gcol = gcol * (1.0-vPalette.a) + vPalette.rgb;
+          float seam=mix(vPalette.a,smoothstep(.36,.63,vPalette.a+.24*(fineGrain-.5)),edge);
+          gcol=mix(gcol,vPalette.rgb/max(.001,vPalette.a),seam);
+          if(vGrading.z>.01)matTint*=mix(vec3(1.),rkT.g<.28?vec3(1.15,.54,.36):rkT.g<.61?vec3(.58,.79,.95):vec3(1.13,1.16,1.19),vGrading.z);
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
           diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), floorTexTint, vColor.g);
           float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2 + 0.65 * (w6 + w7);
@@ -595,7 +622,7 @@ float sandHash(vec2 p) {
             float dd5 = abs(fract(cv5 + 0.5) - 0.5);
             float ln5 = 1.0 - smoothstep(fw5 * 0.6, fw5 * 1.9, dd5);
             float slope = fwH / max(fXZ.x + fXZ.y, 1e-5);
-            float c = ln5 * 0.3 * (1.0 - smoothstep(0.3, 0.5, slope)) * (1.0 - smoothstep(0.2, 0.65, vRough)) * smoothstep(0.02, 0.08, vH) * uContour * max(0.0, 1.0 - 0.85 * (w6 + w7) - 0.7 * w4);
+            float c = ln5 * 0.3 * smoothstep(.001,.009,fwH) * smoothstep(.10,.38,vPack) * (1.0 - smoothstep(0.3, 0.5, slope)) * (1.0 - smoothstep(0.2, 0.65, vRough)) * smoothstep(0.02, 0.08, vH) * uContour * max(0.0, 1.0 - 0.85 * (w6 + w7) - 0.7 * w4);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.62, 0.5, 0.38), c);
             ${XK ? `
             if (w4 > 0.001) {

@@ -19,7 +19,7 @@
 // Kinds of ground are indices into GROUND in sim.js: 0 sand, 1 soil, 2 gravel, 3 clay, 4 snow, 5 mud, 6 rock,
 // 7 red rock, 8 grass.
 
-import { GROUND, KIND } from './materials.js';
+import { GROUND, KIND, GRADES } from './materials.js';
 
 export const G = { SAND: 0, SOIL: 1, GRAVEL: 2, CLAY: 3, SNOW: 4, MUD: 5, ROCK: 6, RED: 7, GRASS: 8, GREYCLAY: 10 };
 export const WATER_LEVEL = 2.95;      // the lake, the river, the pond and the puddles (the yard is at 3.5)
@@ -293,7 +293,10 @@ export class World {
     // the yard's stockpiles (row 62): each with its sides' slope and its peak's height above the yard
     this.piles = PILES.map((p) => {
       const slope = Math.tan(GROUND[p.kind].loose[0] * Math.PI / 180) * PILE_STEEP;
-      return { ...p, slope, top: slope * p.r * 0.86 };
+      const key=this.seed+5549+97*p.kind, grade=GRADES[p.kind];
+      return { ...p, slope, top: slope*p.r*.86, key,
+        shoulder:(vnoise(1,2,key)-.5)*1.86, lean:(vnoise(6,11,key)-.5)*.44,
+        split:.36+grade.spread*1.26, relief:grade.relief };
     });
   }
 
@@ -767,9 +770,13 @@ export class World {
     for (const p of this.piles) {
       const dx=x-p.x, dz=z-p.z;
       if(Math.abs(dx)>=2.48 || dz<=-2.49 || dz>=2.5)continue;
-      const crown=1.78-.13*(dx-.23*Math.sin(dz*2))**2-.16*(dz+.78)**2;
-      const face=p.slope*(2.47-dz)-.065*dx*dx;
-      out.h=Math.max(0,Math.min(crown,face)+.05*Math.sin(3*dx+dz)*Math.cos(2*dz));
+      // Two overlapping drops in each bay, biased to different sides.
+      const a=dx-p.shoulder-p.lean*dz,b=dz+.81;
+      const crown=1.77-.15*a*a-.17*b*b;
+      const second=1.5-.25*(a+1.65*p.split)**2-.28*(b-1.04)**2;
+      const rough=fbm(dx*1.15,dz*1.15,p.key)-.5;
+      const face=p.slope*(2.46-dz)*(1+.16*rough)-.065*(dx+p.lean)**2;
+      out.h=Math.max(0,Math.min(Math.max(crown,second)+rough*(.19+4*p.relief),face));
       if(!out.h)continue;
       out.p = p;
       return out;

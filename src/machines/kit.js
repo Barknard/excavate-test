@@ -75,15 +75,7 @@ export function loadLook(k) {
   if (!LOOKS) LOOKS = [mats().sand, ...GROUND.slice(1).map((g) => toon(g.gcol[0]))];
   return LOOKS[k] || LOOKS[0];
 }
-// count what goes into a load by kind (call before adding vol to o.load); the load is whatever most of it is
-export function loadKind(o, k, vol) {
-  const heap = o.hheap || o.heap;
-  if (heap && vol > 0) heap.inbound = k;
-  const t = o.loadK || (o.loadK = new Float32Array(GROUND.length));
-  if (!(o.load > 1e-6)) { t.fill(0); o.loadMat = k; }
-  t[k] += vol;
-  if (t[k] > t[o.loadMat | 0]) o.loadMat = k;
-}
+export { loadKind } from '../materials.js';
 
 // Collects pieces for one rigid part (detail.js): one toon mesh on the shared atlas (glass, hazard and grille pictures
 // folded in), one outline, one fine-detail mesh drawn only up close, and a mesh for clear glass.
@@ -449,4 +441,3 @@ export function poseStep(dur, target, during) {
     return (during && during.call(this, k, dt, s)) || 0.55;
   } };
 }
-

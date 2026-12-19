@@ -1,3 +1,4 @@
+import { beginBite, collectBite } from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
 import * as FD from '../fleetdetail.js';
@@ -402,14 +403,14 @@ export class Backhoe extends Machine {
         p.th = lerp(f.th, curl, k);
         this.applyArm();
         this.root.updateMatrixWorld(true);
-        let got = 0, mw = 0, gk = 0, km = 0;
+        const parts=beginBite(this); let got = 0, mw = 0, gk = 0, km = 0;
         const mo = this.mo;
         // no more than the bucket fills by in a frame, nor than it still has room for (grains on their way count)
         const room = Math.max(0, Math.min(this.capacity * fill - this.load - (this.incoming || 0), this.capacity * dt / BH_FILL_T));
         for (const q of [BH_TEETH, BH_CUT]) {
           const w = this.hbucket.localToWorld(this.t3.copy(q));
           if (!this.sand.inside(w.x, w.z, 0.3)) continue;
-          const c = this.sand.cutBelow(w.x, w.z, 0.3, Math.max(0, cutFloor(this, w.x, w.z, w.y)), room - got, mo);   // (row 77: not under a dig's floor)
+          const c = this.sand.cutBelow(w.x, w.z, 0.3, Math.max(0, cutFloor(this, w.x, w.z, w.y)), room - got, mo, {parts});   // (row 77: not under a dig's floor)
           got += c; mw += c * mo.v;
           if (c > gk) { gk = c; km = mo.mat; }
         }
@@ -418,9 +419,7 @@ export class Backhoe extends Machine {
           const m = mw / got, t = this.hbucket.localToWorld(this.t3.copy(BH_TEETH)), tx = t.x, tz = t.z;
           const ty = Math.max(t.y, this.sand.heightAt(tx, tz)) + 0.04;
           const C = this.hbucket.localToWorld(this.t3.copy(BH_LOAD));
-          const up = this.particles.grains.toss(got * (this.particles.grains.share ? this.particles.grains.share(this, BH_TOSS) : BH_TOSS), tx, ty, tz, C.x, C.y + 0.08, C.z, m, km, this, 0.25, 0.2);
-          const rest = got - up;
-          if (rest > 0) { this.loadMoist = (this.loadMoist * this.load + m * rest) / (this.load + rest); loadKind(this, km, rest); this.load += rest; }
+          collectBite(this,parts,m,(amount,kind)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, BH_TOSS) : BH_TOSS), tx, ty, tz, C.x, C.y + 0.08, C.z, m, kind, this, 0.25, 0.2));
           if (Math.random() < 0.3) this.particles.spray(this.hbucket.localToWorld(this.t3.copy(BH_TEETH)), 2, km);
         }
         // row 67: what the teeth could not take is not dragged through: the bucket rides up over it, no deeper in the

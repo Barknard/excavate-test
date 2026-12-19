@@ -1,10 +1,9 @@
 import * as T from 'three';
-import {KIND} from './materials.js';
-import {noise} from './granular.js';
+import {KIND,GRADES} from './materials.js';
+import {noise,field} from './granular.js';
 
-const relief=[];
-for(const [name,v] of Object.entries({snow:.047,clay:.038,greyclay:.034,mud:.021,concrete:.008,silt:.008,asphaltemulsion:.001}))relief[KIND[name]]=v;
-export const softKind=g=>relief[g]||0;
+const soft=new Set([KIND.sand,KIND.coarsesand,KIND.snow,KIND.clay,KIND.greyclay,KIND.mud,KIND.concrete,KIND.silt,KIND.asphaltemulsion]);
+export const softKind=g=>soft.has(g)?GRADES[g].relief:0;
 
 // A connected top skin for powders, cohesive lumps and paste. Keep the
 // coarse rim vertices untouched so the curved metal and edge strip still fit.
@@ -25,16 +24,23 @@ export class SoftLoad {
       const x=i*h.w/nx,z=j*h.l/nz;
       geo.attributes.position.setXYZ(k,x-h.w/2,0,z);
       if(i<nx && j<nz)idx.push(k,k+nx+1,k+1,k+1,k+nx+1,k+nx+2);
-      // Use stable coordinates in the tool frame. A cut face of clay has
-      // shear folds, whereas snow banks are lower frequency and rounded.
-      const a=31*x+2*Math.sin(11*z+3*x),b=27*z+Math.cos(x*9);
-      this.relief[k]=.44*Math.sin(a*.65)+.33*Math.cos(b*.73)+.18*Math.sin(a+b)+.26*(noise(k)-.5);
-      this.fold[k]=.54*Math.sin(a*.72+b*.46)+.31*Math.cos(b)+.29*(noise(k)-.5);
     }
     geo.setIndex(idx);
     this.mesh=new T.Mesh(geo,h.mesh.material);this.mesh.name='Cohesive surface';
     this.mesh.castShadow=this.mesh.receiveShadow=true;this.mesh.frustumCulled=false;
     h.mesh.add(this.mesh);
+  }
+  reseed(h){
+    const seed=this.seed=h.seed, angle=6.28*noise(seed+109),cs=Math.cos(angle),sn=Math.sin(angle);
+    for(let j=0,k=0;j<=this.nz;j++)for(let i=0;i<=this.nx;i++,k++){
+      const x=i*h.w/this.nx,z=j*h.l/this.nz;
+      const u=cs*x+sn*z,v=cs*z-sn*x;
+      const warp=field(seed+5,u*3.1,v*3.1);
+      const rough=field(seed+11,11*u,11*v);
+      this.relief[k]=.83*warp+.33*field(seed+32,6*u,6*v)+.15*rough;
+      const shear=field(seed+18,3*u,8*v+warp*1.36);
+      this.fold[k]=.48*warp+.69*shear+.26*rough-.39*Math.exp(-28*shear*shear);
+    }
   }
   hit(x,z,v){
     this.x=x;this.z=z;this.strength=Math.min(.067,.038+Math.sqrt(v)*.24);this.age=.001;
@@ -61,7 +67,9 @@ export class SoftLoad {
       let top=a*cv[s]+b*cv[s+1]+c*cv[s+W]+d*cv[s+W+1];
       if(i>0 && j>0 && i<nx && j<nz && amount && h.h[q]>.002){
         const floor=a*h.foot[s]+b*h.foot[s+1]+c*h.foot[s+W]+d*h.foot[s+W+1];
-        const crest=g===KIND.snow?this.relief[k]:this.fold[k];
+        const crest=g===KIND.snow || g===KIND.sand || g===KIND.coarsesand?this.relief[k]:this.fold[k];
+        const tone=1+Math.min(.22,amount*3.4)*crest;
+        for(let t=0;t<3;t++)tint[k*3+t]*=tone;
         const fade=Math.min(1,i*.5,j*.5,(nx-i)*.5,(nz-j)*.5,h.h[q]*13);
         let detail=amount*crest;
         if(this.age && h.look[q*4+3]>.3){

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getGravelTex, getRockTex, getSoilTex } from './terraintex.js';
 import { earthMaps } from './earthlook.js';
-import { GROUND } from './materials.js';
+import { GROUND, GRADES } from './materials.js';
 
 // Clod coverage, grain relief and surface texture strength. Keep the
 // simulation's colour, including the red/grey clays and the two rock types.
@@ -13,24 +13,22 @@ const profiles = {
   gravel:[.06,.86,1], 'road base':[.32,.56,.89], 'crushed stone':[.03,.92,1],
   cobbles:[0,1,1], rubble:[.38,1,1], rock:[.06,.81,.94], 'red rock':[.06,.81,.94]
 };
-// Stones per texture repeat, rounded relief, fibres and paste.
-const surface = {
-  gravel:[1.32,.5,0,0], cobbles:[.45,1,0,0], 'crushed stone':[1.03,0,0,0],
-  'road base':[1.86,0,0,0], rock:[.87,0,0,0], 'red rock':[.83,0,0,0],
-  rubble:[.72,0,0,0], peat:[1,0,1,0], soil:[1,0,.18,0], grass:[1,0,.18,0],
-  asphalt:[2.3,0,0,0], mud:[1,0,0,.64], concrete:[1.6,0,0,.84], 'asphalt emulsion':[1,0,0,1]
-};
-export const cargoTypes = GROUND.map(g => [
+// Texture repeats follow the same physical spacing as the pieces. The
+// atlases have 14 gravel cells and eight fractured faces across each tile.
+export const cargoTypes = GROUND.map((g,i) => [
   ...(profiles[g.name] || profiles.soil), +(g.texture===2),
   +(g.texture===6 || g.texture===7), +(g.texture===9 && g.name!=='asphalt emulsion'),
-  ...(surface[g.name] || [1,0,0,0])
+  GRADES[i].frequency, g.texture===2?GRADES[i].round:0,
+  g.name==='peat'?1:g.name==='soil'||g.name==='grass'?.18:0, GRADES[i].yieldShare
 ]);
 
 export function cargoMaterial(heap=null) {
   const m = new THREE.MeshPhongMaterial({vertexColors:true, specular:0x8a8278, shininess:28});
   m.userData.shade={value:null};
+  m.userData.origin={value:new THREE.Vector2()};
   m.onBeforeCompile = shader => {
     shader.uniforms.uContact=m.userData.shade;
+    shader.uniforms.uOrigin=m.userData.origin;
     shader.uniforms.uBedSize={value:heap ? new THREE.Vector2(heap.w,heap.l) : new THREE.Vector2()};
     Object.assign(shader.uniforms, earthMaps(), {
       uGravelTex:{value:getGravelTex()}, uRockTex:{value:getRockTex()}, uSoilTex:{value:getSoilTex()}
@@ -43,34 +41,36 @@ export function cargoMaterial(heap=null) {
       `);
     shader.fragmentShader = links + `
       uniform sampler2D uGravelTex, uRockTex, uSoilTex, uContact;
-      uniform vec2 uBedSize;
+      uniform vec2 uBedSize,uOrigin;
       uniform float uScanLevel, uScansReady;
       uniform sampler2D uSandPhoto, uClodPhoto, uSandNormal, uClodNormal;
     ` + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
-      vec2 sandUV = vBed / 2.55;
-      vec2 soilUV = mat2(.8,.6,-.6,.8)*vBed*.5;
-      vec2 gradX = dFdx(vBed), gradY = dFdy(vBed);
+      vec2 warp=texture2D(uSoilTex,vBed*.16+uOrigin).rg-.5;
+      vec2 bed=vBed+uOrigin+.062*warp;
+      vec2 sandUV = bed / 2.55;
+      vec2 soilUV = mat2(.8,.6,-.6,.8)*bed*.5;
+      vec2 gradX = dFdx(bed), gradY = dFdy(bed);
       float nearBed = 1.-smoothstep(.025,.095,max(length(gradX),length(gradY)));
       float detail = nearBed * uScansReady * vCargo.z * (1.-.74*vFamily.y-vFamily.z);
-      vec4 sl=texture2D(uSoilTex,vBed*.38);
+      vec4 sl=texture2D(uSoilTex,bed*.38);
       float freq=max(.3,vSurface.x);
-      vec4 gv=texture2D(uGravelTex,vBed*freq);
-      vec4 fleck=texture2D(uSoilTex,vBed*1.95);
-      vec4 fibre=texture2D(uSoilTex,mat2(.43,.9,-.9,.43)*vBed*vec2(.61,4.2));
-      vec4 rk=texture2D(uRockTex,vBed*.78*freq);
+      vec4 gv=texture2D(uGravelTex,vBed*freq+uOrigin+.045*warp);
+      vec4 fleck=texture2D(uSoilTex,bed*1.95);
+      vec4 fibre=texture2D(uSoilTex,mat2(.43,.9,-.9,.43)*bed*vec2(.61,4.2));
+      vec4 rk=texture2D(uRockTex,vBed*freq+uOrigin+.04*warp);
       // Same stone IDs, pores and grain spacing as the terrain, anchored to the tool.
       vec3 stTone=gv.g<.25 ? vec3(.80,.87,.98) : gv.g<.55 ? vec3(1.13,1.07,.94) :
                   gv.g<.8 ? vec3(.72,.72,.76) : vec3(1.20,1.17,1.12);
       vec3 tint=mix(vec3(.68,.66,.64),stTone,gv.r)*mix(.55,1.,gv.r);
       vec3 rock=mix(vec3(.84,.86,.90),vec3(1.14,1.09,1.03),rk.g)*mix(.45,1.,rk.r);
       // Fragments of different masonry tones in mixed demolition spoil.
-      float debris=vFamily.y*(1.-smoothstep(.73,.82,freq));
+      float debris=vFamily.y*(1.-smoothstep(.565,.63,freq));
       vec3 masonry=rk.g<.27 ? vec3(1.28,.69,.52) : rk.g<.58 ? vec3(.62,.69,.76) : vec3(1.36,1.31,1.19);
       diffuseColor.rgb*=mix(vec3(1.),masonry,nearBed*debris);
       float fine=sl.g-.5;
       // Tiny grains and the aggregate in paste stay below a centimetre.
-      vec4 chipsFine=texture2D(uGravelTex,vBed*3.65);
+      vec4 chipsFine=texture2D(uGravelTex,bed*3.65);
       float sandOrPaste=clamp(1.-vFamily.x-vFamily.y-vFamily.z-vCargo.x,0.,1.);
       diffuseColor.rgb*=1.+sandOrPaste*nearBed*(.54*(fleck.g-.5)+.23*(chipsFine.r-.78))*(1.-smoothstep(.86,1.,vSurface.w));
       diffuseColor.rgb *= 1. + nearBed*(vFamily.x*(tint-1.) + vFamily.y*(rock-1.) +
@@ -87,7 +87,7 @@ export function cargoMaterial(heap=null) {
       relief += (gv.ba-.5)*chips*.68;
       relief += (chipsFine.ba-.5)*.38*sandOrPaste*(1.-paste);
       // Rounded pebbles have softened shoulders and shadow between pieces.
-      vec2 pebble = vBed*freq*14.;
+      vec2 pebble = (vBed*freq+uOrigin+.045*warp)*14.;
       vec2 baseCell=floor(pebble), cell=fract(pebble), offset=vec2(0.);
       float best=4., second=4., stoneID=0.;
       if (vSurface.y>.01 && nearBed>.01) {
@@ -138,7 +138,7 @@ export function cargoMaterial(heap=null) {
       }
     `);
   };
-  m.customProgramCacheKey = () => 'excavate-cargo-regions';
+  m.customProgramCacheKey = () => 'excavate-graded';
   return m;
 }
 

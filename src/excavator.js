@@ -27,15 +27,7 @@ import { aroundFixed, clearOfFixed } from './crane.js';
 import { feet, frameNo, settle, settled, takenBy, overlapAt, blocked, traffic, bump, backOff, sideStep, clearOf, askAside, takeGiveWay, passGiveWay, standoff, moved as movedNow } from './contact.js';
 
 const YELLOW = 0xf2b705, YELLOW_DK = 0xd99a00, DARK = 0x3a3e45, BLACK = 0x1f2124, STEEL = 0xd7dce3, RED = 0xc8452f;
-// count what goes into the bucket by kind of ground (call before adding vol to o.load); the load is whatever most of it is
-function loadKind(o, k, vol) {
-  const heap = o.hheap || o.heap;
-  if (heap && vol > 0) heap.inbound = k;
-  const t = o.loadK || (o.loadK = new Float32Array(GROUND.length));
-  if (!(o.load > 1e-6)) { t.fill(0); o.loadMat = k; }
-  t[k] += vol;
-  if (t[k] > t[o.loadMat | 0]) o.loadMat = k;
-}
+import { loadKind, beginBite, collectBite } from './materials.js';
 
 const L1 = 2.7;   // boom pin to pin
 const L2 = 1.7;   // stick pin to bucket pin
@@ -1548,7 +1540,7 @@ export class Excavator {
         load = 1;
         this.applyPose(false);
         const cutter = this.pointOnBucket(CUTTER), tip = this.pointOnBucket(TEETH);
-        let got = 0, mw = 0, gk = 0, km = 0;
+        const parts=beginBite(this); let got = 0, mw = 0;
         const mo = { v: 0 };
         const mid = tip.clone().lerp(cutter, 0.5);
         // what the teeth take this frame: no more than the bucket fills by in a frame, nor than it still has room for
@@ -1558,18 +1550,17 @@ export class Excavator {
         this.topOff = left < CAPACITY * bt.fill;
         const room = Math.min(Math.min(CAPACITY * bt.fill, left) - this.load - (this.incoming || 0), CAPACITY * dt / FILL_T);
         for (const q of [tip, mid, cutter]) {
-          const g = this.sand.cutBelow(q.x, q.z, 0.52, Math.max(0, cutFloor(this, q.x, q.z, q.y)), room - got, mo);
-          if (g > 0) { got += g; mw += g * mo.v; if (g > gk) { gk = g; km = mo.mat; } }
+          const g = this.sand.cutBelow(q.x, q.z, 0.52, Math.max(0, cutFloor(this, q.x, q.z, q.y)), room - got, mo, {parts});
+          if (g > 0) { got += g; mw += g * mo.v; }
         }
         if (got > 0) {
           // part of the bite rolls up over the teeth into the bucket as grains (caught there: takeGrain), the rest is in
           const C = this.pointOnBucket(LOAD_C), m = mw / got;
           const base = this.root.position;
-          got = this.sand.spillEdges(mid.x,mid.z,base.x-mid.x,base.z-mid.z,.52,got,m,km);
+          for(let k=0;k<parts.length;k++)if(parts[k]>0)
+            parts[k]=this.sand.spillEdges(mid.x,mid.z,base.x-mid.x,base.z-mid.z,.52,parts[k],m,k);
           const ty = Math.max(tip.y, this.sand.heightAt(tip.x, tip.z)) + 0.04;   // the teeth are in the ground: from its top
-          const up = this.particles.grains.toss(got * (this.particles.grains.share ? this.particles.grains.share(this, TOSS) : TOSS), tip.x, ty, tip.z, C.x, C.y + 0.1, C.z, m, km, this);
-          const rest = got - up;
-          if (rest > 0) { this.loadMoist = (this.loadMoist * this.load + m * rest) / (this.load + rest); loadKind(this, km, rest); this.load += rest; }
+          collectBite(this,parts,m,(amount,kind)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, TOSS) : TOSS), tip.x, ty, tip.z, C.x, C.y + 0.1, C.z, m, kind, this));
         }
         // row 67: what the teeth could not take (a full bucket, a bite the frame had no room for) is not dragged
         // through: the bucket rides up over it, no deeper in the ground than a cut
@@ -1581,7 +1572,8 @@ export class Excavator {
           p.y += lift; this.applyPose(false);
         }
         this.audio.setScrape(Math.min(1, got / (dt * 40)));
-        const grain = GROUND[km];
+        const km=parts.indexOf(Math.max(...parts));
+        const grain=GROUND[km];
         this.strain = Math.min(1, got / (dt*60) * (.42+.58*grain.density/1600));
         if (got > .03 && !(this.contactClock > 0)) {
           const state = this.sand.groundFeel(tip.x,tip.z).state;

@@ -2,7 +2,8 @@
 // Deterministic world-space hash lattice prevents popping across Nature Preserve chunk slides,
 // with incremental block-throttled updates (< 0.4 ms/frame) and shared material profiles.
 import * as THREE from 'three';
-import { Fragments, grains, mineral } from './granular.js';
+import { Fragments, grains, mineral, pieceScale, noise } from './granular.js';
+import { gradeRadius } from './materials.js';
 import { BLOCK, GROUND } from './sim.js';
 
 const MAX_GRASS = 3200;
@@ -140,7 +141,7 @@ export class SurfaceScatter {
     else if ((q===0 || q===12) && s.pack[k] < 75) kind=1;
     else if (q === 2 || q === 15 || q === 16) kind = 1;
     else if (q === 6 || q === 7 || q === 14 || q === 18) kind = 2;
-    else if (q === 1 || q === 3 || q === 10 || q === 13) kind = 3;
+    else if (q === 1 || q === 3 || q === 10 || q === 13 || (grains[q].cover>0 && s.pack[k]<70)) kind = 3;
 
     // Cluster exposed fragments around rough patches, remove them after packing.
     if (kind && kind!==4 && (s.pack[k]>208 || (s.pack[k]>115 && hash2(gx,gz,421) > .15+s.rough[k]/375))) kind=0;
@@ -247,8 +248,9 @@ export class SurfaceScatter {
       const rCol = hash2(gx, gz, 83);
 
       const matIdx=this._gmat[slot], grade=grains[matIdx];
-      const size=grade[0]*(.71+.77*rSize)*(.79+.42*Math.max(0,1-s.pack[k]/160));
-      let sx=size*(.84+.38*rAsp), sy=size*grade[4], sz=size*(1.13-.42*rAsp);
+      const size=gradeRadius(matIdx,rSize), id=Math.floor(rCol*999983);
+      pieceScale(scl,matIdx,size,id);
+      let sx=scl.x,sy=scl.y,sz=scl.z;
       if (kind===4) {
         sx=sz=.2+rAsp*.23;
         sy=(.078+.19*rSize)*(.58+s.rough[k]/235)*Math.min(1,(190-s.pack[k])/54);
@@ -266,7 +268,7 @@ export class SurfaceScatter {
         col.multiplyScalar(.84+.30*rCol);
       }else{
         mineral(col,matIdx,this._gmo[slot],Math.floor(rCol*999983));
-        mesh.geometry.attributes.nature.setXYZ(outIdx,rCol,grade[1],1);
+        mesh.geometry.attributes.nature.setXYZ(outIdx,rCol,grade.round,1);
       }
       mesh.setColorAt(outIdx, col);
       outIdx++;
@@ -282,6 +284,71 @@ export class SurfaceScatter {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
+
+  // Close view of freshly worked ground. Draw the same graded pieces as
+  // the bucket. Keep sample positions in world cells through window shifts.
+  closePieces(cam,tier){
+    const s=this.sand, n=s.n, dx=s.dx;
+    const span=cam.perspective?9:cam.span;
+    const end=tier===0?12:21;
+    if(span>=end){
+      if(this.close)this.close.mesh.visible=false;
+      return;
+    }
+    const batch=this.close??=new Fragments(6000,0);
+    if(!batch.mesh.parent)this.group.add(batch.mesh);
+    const dist=Math.min(tier===0?4:7.8,span*.78+1.45);
+    const ci=Math.floor((cam.target.x-s.ox+s.size*.5)/dx),cj=Math.floor((cam.target.z-s.oz+s.size*.5)/dx);
+    const r=Math.ceil(dist/dx),fade=Math.min(1,(end-span)/4);
+    let dirty=false;
+    const nb=s.nb, B=BLOCK;
+    for(let j=Math.max(0,(cj-r)/B|0);j<=Math.min(nb-1,(cj+r)/B|0)&&!dirty;j++)
+      for(let i=Math.max(0,(ci-r)/B|0);i<=Math.min(nb-1,(ci+r)/B|0);i++)
+        if(s.dirty[j*nb+i]){dirty=true;break;}
+    this.closeDirty||=dirty;
+    const move=ci!==this.lastI||cj!==this.lastJ||this.lastR!==r||this.lastFade!==fade||
+      this.lastX!==s.ox||this.lastZ!==s.oz||!batch.mesh.visible;
+    if(!move && (!this.closeDirty || (s.frame&1)))return;
+    this.closeDirty=false;this.lastI=ci;this.lastJ=cj;this.lastR=r;this.lastFade=fade;
+    this.lastX=s.ox;this.lastZ=s.oz;batch.mesh.visible=true;
+    const budget=tier===0?1300:tier===1?3300:6000;
+    const x0=s.ox-s.size*.5,z0=s.oz-s.size*.5;
+    // Traverse from the focus point outwards. Low tiers lose peripheral
+    // coverage first. A given cell always draws the same sequence.
+    for(let ring=0;ring<=r && batch.count<budget;ring++){
+      for(let a=-ring;a<=ring;a++){
+        const row=Math.abs(a)===ring;
+        for(let b=-ring;b<=ring;b+=row?1:2*ring){
+          const i=ci+b,j=cj+a;
+          if(i<1 || j<1 || i>=n-1 || j>=n-1)continue;
+          const k=j*n+i, g=s.mat[k], p=grains[g], pk=s.pack[k];
+          if(pk>=110 || s.w[k]>.026 || !p.cover || g===8 || s.h[k]<.06)continue;
+          const radial=Math.max(0,Math.min(1,2.6*(1-(a*a+b*b)/(r*r))));
+          const exposed=fade*radial*Math.min(1,(110-pk)/55);
+          if(exposed<=0)continue;
+          const wx=x0+i*dx,wz=z0+j*dx;
+          const key=Math.imul(Math.round(wx/dx),73856093)^Math.imul(Math.round(wz/dx),19349663)^Math.imul(g+3,83492791);
+          const count=Math.min(12,Math.floor(dx*dx*p.cover/((p.radius>.07?1.96:2.72)*p.radius*p.radius)+noise(key+49)));
+          if(!count)continue;
+          const ax=(s.h[k+1]-s.h[k-1])/(2*dx),az=(s.h[k+n]-s.h[k-n])/(2*dx);
+          for(let t=0;t<count && batch.count<budget;t++){
+            // Bury individual pieces at staggered depths. A dig exposes
+            // new faces without rerolling the whole patch each time.
+            const anchor=key+Math.imul(t+1,0x9e3779b1);
+            const layer=Math.floor(s.h[k]/Math.max(.112,2.6*p.radius)+noise(anchor+55));
+            const id=anchor^Math.imul(layer,0x85ebca6b);
+            const x=wx+dx*((noise(key+5)+.754877*t+.16*noise(anchor+53))%1);
+            const z=wz+dx*((noise(key+19)+.56984*t+.16*noise(anchor+87))%1);
+            const size=gradeRadius(g,noise(id+31)),depth=size*p.thick;
+            const y=s.drawnAt(x,z)+depth*(exposed*(.98+.45*noise(id+71))-(p.cover<.3?1.49:1.09));
+            batch.put(id,g,s.m[k],x,y,z,size,-Math.atan(az)*.72,noise(id+318)*6.28,Math.atan(ax)*.72,.84+.16*noise(id+344));
+          }
+        }
+      }
+    }
+    batch.finish();
+  }
+
 
   update(force = false) {
     const s = this.sand, n = s.n, dx = s.dx;

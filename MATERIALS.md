@@ -72,3 +72,7 @@ A parcel now keeps its accepted volume, local impact point, recipe and moisture 
 - The new comparison repeats all 20 pours and five container checks. The initial charge is centred for the rebuilt truck samples. Field lighting and capture phase can differ slightly. The strongest change is visible on the gravel, cobbles and rubble. Fine sand can still look like a rope, and the organic recipes need better fibres.
 
 Run `node --test tests/cargo.mjs` on Node 24 for the volume, impact, topology, rest, reset and hose checks. For a manual check, follow a loaded tool through a tilt and zoom change. Watch the inside corners, the lip and the space behind the tool as it moves. After unloading, no surface or suspended cluster should remain.
+
+## Build 19 · Shared grading and digging
+
+[Read the soil science, game equations, source notes and calibration table](SOIL-SCIENCE.md). Material identity now carries through mixed cuts, shovel loads and partial dumps. A blade places each type in the windrow. A new fill receives a fresh stable surface pattern. The ground and the carriers share the same colour table, loose pieces and physical texture spacing. Freshly exposed contacts have less colour blending. The earlier comparison above describes the previous release.

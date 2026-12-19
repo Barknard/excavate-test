@@ -208,3 +208,100 @@ export function packEase(g, wet) {
   const u = wet >= G.mMax ? 1 : wet <= 0 ? 0 : wet / G.mMax, p = G.mPeak;
   return u <= p ? P[0] + (P[1] - P[0]) * u / p : P[1] + (P[2] - P[1]) * (u - p) / (1 - p);
 }
+
+// Keep older tools, thumbnails and dust on the same seasonal palette.
+for(const g of GROUND)g.gcol=g.col;
+
+// One grading per material for exposed ground, falling parcels and cargo.
+// Game metres. The radii describe visible pieces (clumps for fine powders).
+// radius, low/high multipliers, roundness, coverage, rolling resistance,
+// thickness, loose relief, footprint anisotropy, break resistance, wall yield.
+const grading = {
+  sand:             [.010,.45,1.6,.65,.012,.65,.52,.008,.18,.05,0],
+  'coarse sand':    [.016,.42,1.8,.52,.10,.64,.66,.015,.24,.13,0],
+  silt:             [.012,.30,1.7,.72,0,.72,.38,.008,.16,.04,0],
+  soil:             [.041,.32,1.85,.47,.52,.74,.72,.037,.39,.17,0],
+  grass:            [.041,.32,1.85,.47,.52,.74,.72,.037,.39,.24,0],
+  peat:             [.045,.42,1.75,.29,.44,.79,.47,.056,.55,.10,0],
+  snow:             [.055,.38,1.68,.89,.047,.67,.43,.065,.40,.03,0],
+  clay:             [.068,.44,1.62,.61,.22,.87,.43,.063,.52,.31,0],
+  'grey clay':      [.058,.52,1.65,.55,.10,.88,.44,.049,.58,.33,0],
+  mud:              [.048,.36,1.66,.83,.038,.81,.38,.032,.28,.08,.64],
+  gravel:           [.034,.43,1.6,.48,.99,.42,.78,.027,.24,.30,0],
+  cobbles:          [.09,.64,1.46,.98,.98,.29,.76,.045,.28,.58,0],
+  'crushed stone':  [.043,.39,1.68,.08,1,.66,.62,.035,.36,.42,0],
+  'road base':      [.031,.28,1.86,.20,.65,.59,.61,.026,.29,.36,0],
+  rock:             [.097,.44,1.58,.12,1,.60,.79,.068,.4,.92,0],
+  'red rock':       [.089,.33,1.79,.09,.92,.63,.52,.052,.46,.83,0],
+  rubble:           [.112,.33,1.72,.02,.91,.70,.54,.072,.56,.65,0],
+  asphalt:          [.024,.40,1.6,.23,.44,.75,.58,.021,.32,.50,0],
+  concrete:         [.021,.40,1.6,.72,0,.8,.43,.009,.11,.06,.84],
+  'asphalt emulsion':[0,1,1,1,0,.1,.1,.001,0,0,1]
+};
+export const GRADES=Object.freeze(GROUND.map(g=>{
+  const [radius,min,max,round,cover,friction,thick,relief,spread,hard,yieldShare]=grading[g.name];
+  const frequency=g.texture===2 ? 1/(28*radius) : g.texture===6||g.texture===7 ? 1/(16*radius) : 1;
+  return Object.freeze({radius,min,max,round,cover,friction,thick,relief,spread,hard,yieldShare,frequency});
+}));
+
+export function gradeRadius(g,u){
+  const p=GRADES[g];
+  return p.radius*(p.min+(p.max-p.min)*Math.min(1,Math.max(0,u)));
+}
+
+// Interpolate dry, optimum and saturated strengths in the material's
+// moisture range. Reuse the existing repose, friction and cohesion tables.
+export function strengthAt(g,values,moist){
+  const m=GROUND[g], peak=m.mPeak*m.mMax;
+  if(moist<=peak)return values[0]+(values[1]-values[0])*Math.max(0,moist)/peak;
+  return values[1]+(values[2]-values[1])*Math.min(1,(moist-peak)/Math.max(.001,m.mMax-peak));
+}
+
+// Normalised specific cutting effort. hc is an equivalent standing height,
+// not measured cohesion. The constants tune bucket response in game units.
+export function cuttingEffort(g,depth,wet,pack){
+  const m=GROUND[g],p=GRADES[g];
+  const t=Math.tan(strengthAt(g,m.phi,wet)*Math.PI/180);
+  const c=strengthAt(g,m.hc,wet)*(.12+1.76*Math.min(.5,pack));
+  const normal=(m.density/1600)*Math.min(1.5,Math.max(0,depth))*(.55+.9*pack);
+  const shear=c+normal*t;
+  return p.hard*(.55+.9*pack)+shear*.62;
+}
+
+// The display and route planner can use the leading material, but transfers
+// debit the actual inventory. Never round a minority layer into another kind.
+export function loadKind(o,k,vol){
+  if(!(vol>0))return;
+  if(!(k>=0 && k<GROUND.length))k=0;
+  const h=o.hheap||o.heap;
+  if(h)h.inbound=k;
+  const t=o.loadK??=new Float64Array(GROUND.length);
+  if(!(o.load>1e-7)){t.fill(0);o.loadMat=k;}
+  t[k]+=vol;
+  if(t[k]>t[o.loadMat|0])o.loadMat=k;
+}
+
+// Accumulate the actual layers intersected by all teeth this step.
+export function beginBite(o){
+  const parts=o.cutParts??=new Float64Array(GROUND.length);
+  parts.fill(0);
+  return parts;
+}
+export function collectBite(o,parts,wet,toss){
+  const h=o.hheap||o.heap;
+  let kinds=0;
+  for(const v of parts)if(v>1e-10)kinds++;
+  for(let k=0;k<parts.length;k++){
+    if(!(parts[k]>1e-10))continue;
+    const rest=parts[k]-toss(parts[k],k);
+    if(!(rest>0))continue;
+    o.loadMoist=(o.loadMoist*o.load+wet*rest)/(o.load+rest);
+    loadKind(o,k,rest);
+    if(kinds>1 && h){
+      // Place the sampled strata along the bite without changing the ledger.
+      h.hit((h.rnd()-.5)*h.w*.67,h.l*(.28+.44*h.rnd()));
+      h.accepted(rest,wet,k);
+    }
+    o.load+=rest;
+  }
+}

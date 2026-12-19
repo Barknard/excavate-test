@@ -94,7 +94,7 @@ export class Mpm {
     for (let i = 0; i < N; i++) { this.mesh.setMatrixAt(i, HIDE); this.mesh.setColorAt(i, c); }
     this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0; this.mesh.visible = false;   // (an empty mesh is no draw call)
-    this.gcol = GROUND.map((g,i) => (i===8 ? GROUND[1] : g).gcol.map((h) => new THREE.Color(h)));
+    this.gcol = GROUND.map((g,i) => (i===8 ? GROUND[1] : g).col.map((h) => new THREE.Color(h)));
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
     this._c = new THREE.Color();
     // the skin: one smooth surface over the packed points (the board's filled body), one draw call; lone points stay lumps

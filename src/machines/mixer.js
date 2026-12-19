@@ -353,13 +353,12 @@ export class MixerTruck extends TruckBase {
     for (let pass = 0; pass < 3 && got < vol - 0.01; pass++) {
       const per = (vol - got) / pts.length;
       for (const [x, z] of pts) {
-        const g = this.sand.cutBelow(x, z, 0.3, Math.max(0.03, this.ground(x, z) - 0.06), per, mo);
-        got += g; mw += g * mo.v; kv[mo.mat] += g;
+        const g = this.sand.cutBelow(x, z, 0.3, Math.max(0.03, this.ground(x, z) - 0.06), per, mo, {parts:kv});
+        got += g; mw += g * mo.v;
       }
     }
     this.loadMoist = (this.loadMoist * this.load + mw) / Math.max(1e-6, this.load + got);
-    if (got > 0) loadKind(this, kv.indexOf(Math.max(...kv)), got);
-    this.load += got;
+    for(let k=0;k<kv.length;k++)if(kv[k]>0){loadKind(this,k,kv[k]);this.load+=kv[k];}
     return got;
   }
 

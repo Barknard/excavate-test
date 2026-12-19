@@ -18,7 +18,7 @@
 // (row 106: on a slope the load feels the bed's angle to level, not to the truck: slideStep takes tilt + nose too, so a
 // truck tipping with its tail downhill lets its load go sooner, and one tail uphill holds it longer)
 // Data: SLIDE below (one place; a truck may override parts in its spec.slide).
-import { GROUND } from '../materials.js';
+import { GROUND, strengthAt } from '../materials.js';
 const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
 
 export const SLIDE = {
@@ -33,14 +33,10 @@ export const SLIDE = {
   gate: { freq: 1.1, damp: 0.4, push: 0.35, max: 1.45 },   // the tailgate: swing (Hz), damping, kicked open by a rush (radians), most it opens
 };
 
-const byWet = (g, k, m) => {
-  const a = g[k], p = g.mPeak || 0.5;
-  m = Math.min(1,m/g.mMax);
-  return m <= p ? a[0] + (a[1] - a[0]) * (m / p) : a[1] + (a[2] - a[1]) * Math.min(1, (m - p) / Math.max(1e-3, 1 - p));
-};
 export function breakAngle(mat, moist, K = SLIDE) {
   const g = GROUND[mat | 0] || GROUND[0];
-  const phi = byWet(g, 'phi', clamp(moist || 0, 0, 1)) * Math.PI / 180, hc = byWet(g, 'hc', clamp(moist || 0, 0, 1));
+  const id=GROUND[mat|0] ? mat|0 : 0;
+  const phi=strengthAt(id,g.phi,moist||0)*Math.PI/180,hc=strengthAt(id,g.hc,moist||0);
   return Math.min(K.maxBreak, Math.atan(K.steel * Math.tan(phi)) + K.stick * hc);
 }
 

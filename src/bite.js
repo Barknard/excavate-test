@@ -5,15 +5,7 @@
 // grains lay in the bucket (loadheap.js) comes out different every time.
 // The dice is the machine's own (the game's Math.random order stays as it was).
 
-// sim.js ground kinds: 0 sand, 1 soil, 2 gravel, 3 clay, 10 grey clay; others (cement, poured rock...) dig as gravel
-const KIND = {
-  // depth, drag, entry, curl, fill: the middle of each (the dice spreads them)
-  0: { depth: 1.12, drag: 1.1, entry: 0.0, curl: 0.0, fill: 0.93, wetFill: 0.07 },    // sand: runs off dry, heaps damp
-  1: { depth: 1.0, drag: 1.0, entry: 0.05, curl: 0.05, fill: 0.97, wetFill: 0.03 },  // soil
-  2: { depth: 0.7, drag: 0.85, entry: 0.12, curl: -0.08, fill: 0.86, wetFill: 0 },   // gravel: chunky, gaps between stones
-  3: { depth: 0.8, drag: 0.8, entry: 0.1, curl: 0.06, fill: 0.98, wetFill: -0.03 },  // clay: short sticky bites, heaped
-  10: { depth: 0.85, drag: 0.78, entry: 0.09, curl: 0.07, fill: 0.98, wetFill: -0.04 }, // grey clay: sticky gley clay bites
-};
+import { GROUND, GRADES, cuttingEffort, strengthAt } from './materials.js';
 let SEED = 0x2545f491;
 export function biteDice() {
   let a = (SEED = (SEED * 1103515245 + 12345) >>> 0);
@@ -23,12 +15,20 @@ export function biteDice() {
 //   depth, drag (scales on the machine's own), entry, curl (radians added), fill (share of the bucket), mat, wet
 export function biteShape(o, sand, x, z, out = {}) {
   const d = o.biteDice || (o.biteDice = biteDice());
-  let mat = 0, wet = 0;
+  let mat = 0, wet = 0, pack=.5;
   if (sand) {
     const k = sand.cellAt ? sand.cellAt(x, z) : -1;
-    if (k >= 0) { mat = sand.mat[k]; wet = sand.m ? sand.m[k] : 0; if (sand.w && sand.w[k] > 0.02) wet = 1; }
+    if (k >= 0) { pack=(sand.pack?.[k]??128)/255;mat = sand.mat[k]; wet = sand.m ? sand.m[k] : 0; if (sand.w && sand.w[k] > 0.02) wet = 1; }
   }
-  const K = KIND[mat] || KIND[2];
+  // Plan the tooth path at a representative depth. Actual removal is
+  // evaluated per cell at its own depth, including layered banks.
+  const g=GROUND[mat], p=GRADES[mat], effort=cuttingEffort(mat,.31,wet,pack);
+  const sticky=Math.min(1,strengthAt(mat,g.hc,wet));
+  const coarse=Math.min(1,p.radius*p.cover*11);
+  const K={depth:1.17/(1+.51*effort+.32*coarse),drag:1.12/(1+.24*effort+.14*sticky),
+    entry:.13*Math.min(1,effort+.66*coarse),curl:.11*sticky-.12*coarse,
+    fill:.95+.04*sticky-.14*coarse-.08*g.roll,wetFill:.06-.12*sticky};
+  out.effort=effort;
   const u = d() * 2 - 1, v = d() * 2 - 1, w = d() * 2 - 1, s = d() * 2 - 1, f = d();
   // now and then a different kind of bite: a long shallow skim off the top, or a short deep plunge
   const r = d(), skim = r < 0.1, plunge = !skim && r < 0.2;
