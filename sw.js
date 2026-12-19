@@ -1,5 +1,5 @@
 // Keeps Excavate playable offline once it has been opened from the website.
-const CACHE = 'excavate-test-18';
+const CACHE = 'excavate-test-18.1';
 const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/earthlook.js',

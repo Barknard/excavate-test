@@ -672,7 +672,13 @@ class Drift {
           vec4 mv = modelViewMatrix * vec4(uC.x + x, y, uC.z + z, 1.0);
           gl_Position = projectionMatrix * mv;
           // uDen: the share of them out now (the rest wait off screen)
-          if (fract(seed.w * 7.13 + seed.z) < uDen) gl_PointSize = max(1.5, ${D.size.toFixed(3)} * (0.7 + 0.6 * seed.w) * projectionMatrix[1][1] * uPx * 0.5);
+          // Perspective point sprites need the same depth divide as the position.
+          // Bound the apparent size near the lens so the machine stays visible.
+          float distanceScale = isOrthographic ? 1.0 : max(1.0,-mv.z);
+          float pixels = ${D.size.toFixed(3)} * (0.7 + 0.6 * seed.w) * projectionMatrix[1][1] * uPx * .5 / distanceScale;
+          float limitPx = uPx * ${D.kind===0 ? '0.009' : '0.022'};
+          if (fract(seed.w * 7.13 + seed.z) < uDen && -mv.z > 1.2)
+            gl_PointSize = clamp(pixels * ${D.kind===0 ? '0.61' : '1.0'}, 1.5, limitPx);
           else { gl_PointSize = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
         }`,
       fragmentShader: `uniform float uA; uniform vec3 uTint; varying float vK, vRot;
