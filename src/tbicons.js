@@ -165,9 +165,12 @@ export const TRAY = {
     <circle cx="45" cy="42" r="14" fill="#686d70" stroke-width="6" stroke-dasharray="5 4"/><circle cx="45" cy="42" r="6" fill="#ffd049"/>${wheel(15,48,9)}`),
   reclaimer: wrap(`<path fill="#ef852f" d="M4 42V23H30V9H49V24H60V42Z"/><path fill="#b7e2ec" d="M33 22V12H46V22Z"/>
     <circle cx="32" cy="48" r="9" fill="#868b90" stroke-dasharray="3 2" stroke-width="5"/>${wheel(12,47,9)}${wheel(53,47,9)}`),
-  kestrel: wrap(`<path fill="#007e79" d="M31 20Q13 13 2 28L12 27L7 42L21 33L18 48L32 36L46 48L43 33L57 42L52 27L62 28Q49 14 31 20Z"/>
-    <path d="M32 5Q15 19 32 58Q49 19 32 5Z" fill="#fff2c9"/><path d="M32 14L38 24L32 37L26 24Z" fill="#fc6d22"/>
-    <circle cx="18" cy="26" r="6" fill="#59d7c9"/><circle cx="46" cy="26" r="6" fill="#59d7c9"/>`),
+  bramble: wrap(`<path d="M6 52L12 31L25 41M58 52L52 31L39 41M16 58L23 40M48 58L41 40" fill="none" stroke-width="7" stroke-linecap="round"/>
+    <path d="M14 33A18 22 0 0 1 50 33Z" fill="#a5f4e7"/>
+    <path d="M32 32Q14 26 22 17Q31 16 32 32Q32 12 44 15Q43 28 32 32" fill="#80c529"/>
+    <rect x="10" y="30" width="44" height="16" rx="8" fill="#ff8724"/>
+    <rect x="22" y="37" width="20" height="13" rx="6" fill="#293337"/>
+    <path d="M27 42h2m6 0h2" stroke="#94fada" stroke-width="4"/>`),
   strata: wrap(`<path d="M5 44H59V51H5Z" fill="#ffab32"/><path d="M16 43L9 29L24 33H41L55 29L48 43Z" fill="#783dc7"/>
     <path d="M32 6L42 16L37 29H26L21 16Z" fill="#ff9226"/><ellipse cx="32" cy="19" rx="21" ry="8" transform="rotate(-27 32 19)" stroke="#149eaa" stroke-width="3" fill="none"/>
     <ellipse cx="13" cy="36" rx="10" ry="6" fill="#4dfff3"/><ellipse cx="51" cy="36" rx="10" ry="6" fill="#4dfff3"/><path d="M8 55Q31 61 56 55" stroke="#823dcc" fill="none" stroke-width="3"/>`),

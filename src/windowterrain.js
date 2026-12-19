@@ -119,6 +119,7 @@ export class WindowTerrain {
       gmat: dyn(new Uint8Array(NV * 4), 4, true), gmat2: dyn(new Uint8Array(NV * 4), 4, true), gmat3: dyn(new Uint8Array(NV * 4), 4, true), gmat4: dyn(new Uint8Array(NV * 4), 4, true),
       uv: dyn(new Float32Array(NV * 2), 2),
       wpos: dyn(new Float32Array(GV * 3), 3), wdep: dyn(new Float32Array(GV), 1), wflow: dyn(new Float32Array(GV * 2), 2),
+      source: dyn(new Float32Array(GV*4),4), arrived: dyn(new Float32Array(GV),1),
       wsed: dyn(wsedArr, 4, true),
       widx: dyn(new Uint32Array(this.waterQidx.length), 1),
       wB: new Uint8Array(64), wBOn: new Uint8Array(64), wBDirty: false,
@@ -130,6 +131,8 @@ export class WindowTerrain {
     sl.mesh = new THREE.Mesh(geo, this.material);
     sl.mesh.receiveShadow = true; sl.mesh.castShadow = true; sl.mesh.visible = false; sl.mesh.matrixAutoUpdate = false;
     const wgeo = new THREE.BufferGeometry();
+    wgeo.setAttribute('sourceWater',sl.source);
+    wgeo.setAttribute('arrived',sl.arrived);
     wgeo.setIndex(sl.widx);
     wgeo.setDrawRange(0, 0);
     wgeo.setAttribute('position', sl.wpos); wgeo.setAttribute('depth', sl.wdep); wgeo.setAttribute('flow', sl.wflow); wgeo.setAttribute('wsed', sl.wsed);
@@ -180,6 +183,11 @@ export class WindowTerrain {
 
   // after the window slid (simwindow.js onShift): recycle the slots of the chunks that left
   onShift(ax, d) {
+    if(ax==='jump'){
+      this.clearMarks();this.assignAll();
+      this.pending.sort((a,b)=>Math.hypot(a.cx-this.win.cx0-1.5,a.cz-this.win.cz0-1.5)-Math.hypot(b.cx-this.win.cx0-1.5,b.cz-this.win.cz0-1.5));
+      return;
+    }
     const W = this.win, free = [], keep = new Map();
     for (const sl of this.slots) {
       const sx = sl.cx - W.cx0, sz = sl.cz - W.cz0;
@@ -397,6 +405,7 @@ export class WindowTerrain {
 
   // build one waiting chunk mesh from the sim
   build(sl) {
+    this.far?.capture(sl,this.waterUniforms.uTime.value);
     const t0 = now(), W = this.win, n = this.sand.n;
     const sx = sl.cx - W.cx0, sz = sl.cz - W.cz0;
     if (sx < 0 || sz < 0 || sx >= SLOTS || sz >= SLOTS) return;   // slid away again before its turn
@@ -413,7 +422,9 @@ export class WindowTerrain {
   }
 
   updateSlotWater(sl, force = false) {
-    if (!sl.wBDirty && !force) return;
+    const fading=sl.arrived.array[0]>0 && this.waterUniforms.uTime.value-sl.arrived.array[0]<.48;
+    if (!sl.wBDirty && !force && !(sl.fading && !fading)) return;
+    sl.fading=fading;
     sl.wBDirty = false;
     const wdep = sl.wdep.array, wB = sl.wB;
     wB.fill(0);
@@ -424,7 +435,7 @@ export class WindowTerrain {
         let has = 0;
         for (let b = b0; b <= b1 && !has; b++) {
           const row = b * V;
-          for (let a = a0; a <= a1; a++) if (wdep[row + a] > 0.004) { has = 1; break; }
+          for (let a = a0; a <= a1; a++) if (wdep[row + a] > 0.004 || fading && sl.source.array[(row+a)*4+1]>.004) { has = 1; break; }
         }
         wB[bz * 8 + bx] = has;
       }
@@ -481,10 +492,21 @@ export class WindowTerrain {
     }
     const d = s.dirty, wd = s.wdirty;
     const age = this.blockAge && this.blockAge.length === nb * nb ? this.blockAge : (this.blockAge = new Uint8Array(nb * nb));
-    for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
-      const bk = bj * nb + bi;
+    const offset=force ? 0 : this.cursor||0;
+    let written=0;
+    this.cursor=0;
+    for(let q=0;q<nb*nb;q++){
+      const bk=(q+offset)%(nb*nb),bi=bk%nb,bj=(bk/nb)|0;
       const sandToo = d[bk] || force;
       if (!sandToo && !(wd && wd[bk])) continue;
+      // A waiting tile gets a full write in build(). Avoid rebuilding the
+      // entire incoming strip twice on the very frame the window shifts.
+      const tile=this.grid[(bj>>3)*SLOTS+(bi>>3)];
+      if(!force && (!tile.built || tile.full)){
+        d[bk]=0;if(wd)wd[bk]=0;age[bk]=0;
+        continue;
+      }
+      if(!force && written>=96){this.cursor=bk;break;}
       // a block that has barely changed since it was drawn (a river's slow wear on its bed, its steady flow, ground
       // drying) waits, its flags left up, until the change shows or QUIET_FRAMES frames have gone by: a scan of its
       // cells instead of rewriting them every frame
@@ -495,11 +517,11 @@ export class WindowTerrain {
         if (!(mv & 1)) {
           // the sand waits (its flag left up); moving water alone is written now
           age[bk]++;
-          if (mv & 2) { if (wd) wd[bk] = 0; changed = true; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.writeCell(i, j, true); }
+          if (mv & 2) { written++; if (wd) wd[bk] = 0; changed = true; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.writeCell(i, j, true); }
           continue;
         }
       }
-      age[bk] = 0;
+      written++; age[bk] = 0;
       d[bk] = 0; if (wd) wd[bk] = 0;
       changed = true;
       if (sandToo) bendField(s.h, n, bi * B - 4, (bi + 1) * B + 3, bj * B - 4, (bj + 1) * B + 3, this.bend);
@@ -540,7 +562,7 @@ export class WindowTerrain {
       }
       this.updateSlotWater(sl, sl.full || sl.wfull);
       sl.r0 = sl.w0 = V; sl.r1 = sl.w1 = -1; sl.full = false; sl.wfull = false; sl.rows.fill(0); sl.wrows.fill(0);
-      sl.water.visible = sl.built && wet && sl.wet;
+      sl.water.visible = sl.built && (wet || sl.fading) && sl.wet;
     }
     return changed;
   }

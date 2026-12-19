@@ -662,9 +662,17 @@ float sandHash(vec2 p) {
       depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       vertexShader: `
+        uniform float uTime; attribute vec4 sourceWater; attribute float arrived;
         attribute float depth; attribute vec2 flow; attribute vec4 wsed;
         varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;
-        void main(){ vD = depth; vP = position; vF = flow; vSed = wsed; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
+        void main(){
+          float f=arrived>0.0?smoothstep(0.,.48,uTime-arrived):1.;
+          vP=position;
+          vP.y=mix(sourceWater.y>0.?sourceWater.x:position.y,position.y,f);
+          vD=mix(sourceWater.y,depth,f);
+          vF=mix(sourceWater.zw,flow,f);
+          vSed=wsed; vSed.a*=f;
+          vec4 mv = modelViewMatrix * vec4(vP,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
         uniform vec4 uWake[4]; uniform int uCount;
         uniform sampler2D uCrowns; uniform bool uWoodland; uniform vec4 uCrownBounds;
@@ -681,7 +689,7 @@ float sandHash(vec2 p) {
           float t0 = fract(uTime * 0.65), t1 = fract(uTime * 0.65 + 0.5);
           float k0 = 1.0 - abs(1.0 - 2.0 * t0), k1 = 1.0 - k0, kn = inversesqrt(k0 * k0 + k1 * k1);
           vec2 carry = vF * (1.28/max(1.,sp*1.8));
-          vec2 baseUv = vP.xz * 0.38 + uTime * (vec2(0.012,-0.008) - uWeather.xy * .021) * (1.0 - moving);
+          vec2 baseUv = vP.xz * 0.38 + uTime * vec2(0.012,-0.008) - uWeather.xy * .021 * sin(uTime*.55);
           vec2 a0 = baseUv - carry * t0;
           vec2 a1 = baseUv - carry * t1 + vec2(0.37, 0.71);
           vec4 w0 = texture2D(uWaterTex, a0);
@@ -731,6 +739,8 @@ float sandHash(vec2 p) {
           #include <colorspace_fragment>
         }`,
     });
+    wmat.defaultAttributeValues.sourceWater=[0,0,0,0];
+    wmat.defaultAttributeValues.arrived=[0];
     attachWaterOptics(wmat);
     this.water = new THREE.Mesh(wgeo, wmat);
     this.water.renderOrder = 2;

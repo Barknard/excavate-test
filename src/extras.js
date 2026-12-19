@@ -370,6 +370,7 @@ export class Extras {
       for (let tries = 0; tries < 80; tries++) {
         const a = Math.random() * TAU, d = n < 4 ? rnd(4.5, 9) : rnd(6, 23);
         const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+        if (s.far && Math.abs(x)<12 && z> -12 && z< -2) continue;
         if (Math.abs(x - bx) > lim || Math.abs(z - bz) > lim) continue;
         if (taken.some(([p, q]) => Math.hypot(p - x, q - z) < 3)) continue;
         if (this.fleet.some((m) => Math.hypot(m.root.position.x - x, m.root.position.z - z) < (m.radius || 2) + 2.2)) continue;
@@ -424,6 +425,7 @@ export class Extras {
       const spec = TOYS[k];
       for (let tries = 0; tries < 60; tries++) {
         const x = rnd(minX, maxX), z = rnd(minZ, maxZ);
+        if(s.far && Math.abs(x)<12 && z> -12 && z< -2)continue;
         if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 7)) continue;
         if (this.fleet.some((m) => Math.hypot(m.root.position.x - x, m.root.position.z - z) < 5)) continue;
         const g = s.heightAt(x, z), y = g - spec.h - rnd(0.3, 0.75);

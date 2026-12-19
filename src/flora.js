@@ -18,8 +18,8 @@
 //      .revive()  every plant back as the world made it   .kinds[name].mesh.geometry (fell.js draws a falling tree with it)
 import * as THREE from 'three';
 import { toon, OUTLINE_COLOR } from './toon.js';
-import { B, G, hash2, smooth } from './biomes.js';
-import { CHUNK, NCX, NCZ, MAP_X0, MAP_Z0, MAP_X1, MAP_Z1, YARD, WATER } from './chunks.js';
+import { B, G, hash2, vnoise, smooth } from './biomes.js';
+import { basin, CHUNK, NCX, NCZ, MAP_X0, MAP_Z0, MAP_X1, MAP_Z1, YARD, WATER } from './chunks.js';
 import { season } from './season.js';
 
 // Row 55: the plants follow the season, picked once at load (season.js; summer is the look they always had). Winter:
@@ -318,7 +318,7 @@ export class Flora {
     const SP = 1.6, w = new Float64Array(8);
     const geo = st.geo && st.geo.on ? st.geo : null;
     const rate = {};
-    for (let gz = MAP_Z0 + SP / 2; gz < MAP_Z1; gz += SP) for (let gx = MAP_X0 + SP / 2; gx < MAP_X1; gx += SP) {
+    for (let gz = basin.MAP_Z0 + SP / 2; gz < basin.MAP_Z1; gz += SP) for (let gx = basin.MAP_X0 + SP / 2; gx < basin.MAP_X1; gx += SP) {
       const h1 = hash2(gx * 7.1, gz * 7.3, seed + 301), h2 = hash2(gx * 5.3, gz * 9.1, seed + 303);
       const x = gx + (h1 - 0.5) * SP * 0.9, z = gz + (h2 - 0.5) * SP * 0.9;
       if (x < MAP_X0 + 1.5 || x > MAP_X1 - 1.5 || z < MAP_Z0 + 1.5 || z > MAP_Z1 - 1.5) continue;
@@ -332,7 +332,7 @@ export class Flora {
       if (slope > 0.9) continue;
 
       const g = st.kindAt(x, z);
-      const soilWet = st.M[st.cellOf(x, z)] / 255;
+      const soilWet = st.moisture(x,z);
       Wd.weights(x, z, w);
       const cl = Wd.climate(x, z);
 
@@ -452,6 +452,16 @@ export class Flora {
       if (SEASON === 'autumn' && pick === 'leafy') { const t = hash2(gx * 4.1, gz * 1.9, seed + 317); if (t < 0.33) { c[1] = 0.78; c[2] = 0.8; } else if (t > 0.66) { c[0] = 1.02; c[1] = 1.12; c[2] = 0.9; } }
       lists[pick].push({ x, z, y: st.heightAt(x, z), s, yaw: h4 * TAU * 7, c: [c[0] * v, c[1] * v, c[2] * (0.94 + (v - 0.92))] });
     }
+    // Broad stands outside the densely planted headwaters.
+    for(let j=MAP_Z0+4;j<MAP_Z1;j+=8)for(let i=MAP_X0+4;i<MAP_X1;i+=8){
+      const v=hash2(i,j,seed+811), u=hash2(i,j,seed+813);
+      const x=i+6*(v-.5),z=j+6*(u-.5);
+      if(st.regionAt(x,z)!==st || st.waterAt(x,z)>.01) continue;
+      const y=st.heightAt(x,z);
+      if(hash2(i,j,seed+819)>.78*vnoise(x/44,z/44,seed+823)) continue;
+      const name=y>13||y<3.45||v<.12?'boulder':y>7||v>.47?'pine':'leafy';
+      lists[name].push({x,z,y,s:.68+.82*u,yaw:v*TAU,c:[.93,.98,.94]});
+    }
     return lists;
   }
 
@@ -507,7 +517,7 @@ export class Flora {
   // these along the reflected ray so panning does not move the treeline.
   crownMap() {
     if (this.crowns && !this.crownDirty) return this.crowns;
-    const scale=4, w=NCX*CHUNK*scale, h=NCZ*CHUNK*scale;
+    const scale=1, w=NCX*CHUNK*scale, h=NCZ*CHUNK*scale;
     if (!this.crowns) {
       this.crowns=new THREE.DataTexture(new Uint8Array(w*h*2),w,h,THREE.RGFormat);
       this.crowns.magFilter=this.crowns.minFilter=THREE.LinearFilter;

@@ -63,7 +63,11 @@ export class Worksites {
     s.far = {store, sample:(arr,x,z) => arr===s.h ? main.heightAt(x,z) :
       arr===s.w ? main.sample(main.w,x,z) : arr===s.m ? main.sample(main.m,x,z) : 0};
     // The route map is read-only. Keep local query scratch and cell data.
-    if (main.ground.store) s.ground.world(main.ground);
+    if(main.ground.store){
+      const g=main.ground;
+      if(!g.plants)g.buildPlants();
+      for(const key of ['store','flora','bound','yard','track','tx0','tz0','tnx','tnz','plants'])s.ground[key]=g[key];
+    }
     s.layers.buried = main.layers.buried;
     s.layers.pours = main.layers.pours;
     s.layers.films = main.layers.films;

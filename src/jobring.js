@@ -47,7 +47,7 @@ const JOBS = {
   bulldozer: ['move', 'work'],
   grader: ['move', 'work'],
   roller: ['move', 'work'],
-  padfoot: ['move','work'], reclaimer: ['move','work'], spreader: ['move','work'], strata: ['move','work'], kestrel: ['move','work'],
+  padfoot: ['move','work'], reclaimer: ['move','work'], spreader: ['move','work'], strata: ['move','work'], bramble: ['move','work'],
   watertruck: ['move', 'work'],
   snowplow: ['move', 'work'],
   rockbreaker: ['move', 'work'],
@@ -347,7 +347,7 @@ PICS.work = wrap(`<circle cx="32" cy="32" r="18" fill="#ffe08a"/><path d="M22 32
 const WORK_META = {
   padfoot: {label:'Knead',tip:'Compact damp soil and clay',colors:['#ffe08a','#d48d18'],svg:TRAY.padfoot},
   reclaimer: {label:'Mill',tip:'Break up and remix a road surface',colors:['#ffb789','#ca6025'],svg:TRAY.reclaimer},
-  kestrel: {label:'Bloom',tip:'Drag over bare earth to grow a meadow',colors:['#aee562','#136f58'],svg:TRAY.kestrel},
+  bramble: {label:'Bloom',tip:'Drag over bare earth to grow a meadow',colors:['#aee562','#136f58'],svg:TRAY.bramble},
   strata: {label:'Pave',tip:'Drag to grade, seal and pave dry ground',colors:['#75ffed','#12566f'],svg:TRAY.strata},
   spreader: {label:'Spread',tip:'Lay crushed stone or collect loose gravel',colors:['#92e7d9','#138e86'],svg:TRAY.spreader},
   bulldozer: { label: 'Push', tip: 'Push: drag to push dirt across the patch', colors: ['#ffe08a', '#d48d18'],

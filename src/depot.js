@@ -53,3 +53,35 @@ export function paintDepot(scene,sand,fleet){
     if(changed)p.needsUpdate=a.needsUpdate=true;
   };
 }
+
+import {CB,box,rbox,mats} from './machines/kit.js';
+import {BASE} from './chunks.js';
+
+export function buildBins(scene,piles){
+  const b=new CB(),root=new THREE.Group();
+  root.name='Aggregate bunkers';
+  root.position.y=BASE;
+  for(let i=0;i<5;i++){
+    const x=-10+5*i;
+    for(let j=0;j<4;j++)for(let k=0;k<3;k++){
+      b.add(rbox(.46,.74,1.32,.024),[0xa7a59b,0xbcb9ac,0xd1cfc0][k],x,.36+.74*k,-9.62+j*1.32);
+    }
+    b.add(box(.5,.09,5.33),0xf3e6c5,x,2.24,-7.64);
+    b.add(box(.51,2.28,.32),0x35383b,x,1.14,-5);
+    for(let k=0;k<5;k++)b.add(box(.525,.21,.34),0xffb523,x,.31+k*.44,-5);
+  }
+  for(const [i,p] of piles.entries()){
+    for(let k=0;k<3;k++)b.add(rbox(4.55,.74,.48,.02),[0x969687,0xb4b4aa,0xd3cfbc][k],p.x,.36+.74*k,-10);
+    b.add(box(4.55,.11,.5),0xe4decb,p.x,2.24,-10);
+    const c=document.createElement('canvas');c.width=512;c.height=100;
+    const g=c.getContext('2d');g.fillStyle='#243238';g.fillRect(0,0,512,100);
+    g.fillStyle='#ffbd25';g.fillRect(4,4,98,92);
+    g.font='bold 64px Arial';g.textAlign='center';g.fillStyle='#21272a';g.fillText('0'+(i+1),53,73);
+    g.fillStyle='#fff5dc';g.fillText(p.name.toUpperCase(),305,73);
+    const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
+    b.add(box(4,.8,.15),0x303436,p.x,2.64,-10);
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.95,.77),new THREE.MeshBasicMaterial({map}));
+    sign.position.set(p.x,2.64,-9.91);root.add(sign);
+  }
+  b.build(root);scene.add(root);
+}

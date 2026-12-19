@@ -122,18 +122,16 @@ const TRACK_KEYS = [
   { to: 'jungle', pts: [[-15, 15], [-28, 26], [-42, 38], [-54, 48]] },
   { to: 'forest', pts: [[-16, -2], [-32, -6], [-46, -10], [-58, -12]] },
 ];
-// the yard's stockpiles (row 62, Eddie: "lets have the starting spot contain a few piles of material. that way, we can
-// collect stuff there and then go build road"): real heaps of loose ground, in a row along the yard's west side and
-// round its north west corner, inside the parked fleet (its front ends stop about 11 from the middle) and clear of
-// the tower crane (3, -3), so the dump trucks parked on the west side face them. Each one's sides stand a little under
-// its kind's loose angle of repose (materials.js), so it rests as it loads instead of sliding at the start. r: its
-// foot's reach (world units)
-const PILES = [
-  { kind: G.SAND, name: 'sand', x: -7, z: 4.5, r: 2.2 },
-  { kind: G.SOIL, name: 'soil', x: -7, z: -1.5, r: 2.2 },
-  { kind: G.GRAVEL, name: 'gravel', x: -7, z: -7, r: 2.5 },   // road base: the big one
-  { kind: G.ROCK, name: 'rock', x: -1.5, z: -7, r: 2.2 },
-];
+// Four loose stockpiles on a common slab north of the crane. Each bay is
+// five units wide. The exposed face follows its material's loose slope.
+export const PILES = ['sand','soil','gravel','rock'].map((name,i)=>({
+  kind:KIND[name],name,x:-7.5+i*5,z:-7.5,r:2.5
+}));
+// The concrete toes occupy two 12.5 cm cells. The open face points south.
+export function binWall(x,z){
+  return z>=-10.125 && z<-5 && Math.abs(x)<10.125 &&
+    (z< -9.875 || Math.abs(x-5*Math.round(x/5))<.125);
+}
 const PILE_STEEP = 0.88;   // its sides' slope, of its kind's loose (dry) angle's
 const TRACK_HW = 2.6, TRACK_FADE = 4.2, PAD_R = 5.5, MAX_GRADE = 0.13;
 // the eight neighbours on a grid, and how far each is
@@ -766,18 +764,16 @@ export class World {
   // the yard's stockpile at (x, z), if any: its height above the yard there in out.h, its kind in out.p (null: none)
   pileAt(x, z, out) {
     for (const p of this.piles) {
-      const dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz;
-      if (d2 >= p.r * p.r * 1.3) continue;
-      // a slightly lumpy foot (no perfect circle) and a rounded top, like a heap dumped load by load
-      const a = Math.atan2(dz, dx), R = p.r * (1 + 0.07 * Math.sin(a * 3 + p.x) + 0.04 * Math.sin(a * 5 + p.z));
-      const c = p.slope * (R - Math.sqrt(d2));
-      if (c <= 0) continue;
-      const k = p.top * 0.18;   // the rounded top: the last bit of the cone eased flat
-      out.h = c > p.top - k ? p.top - k + k * (1 - Math.exp(-(c - p.top + k) / k)) : c;
+      const dx=x-p.x, dz=z-p.z;
+      if(Math.abs(dx)>=2.48 || dz<=-2.49 || dz>=2.5)continue;
+      const crown=1.78-.13*(dx-.23*Math.sin(dz*2))**2-.16*(dz+.78)**2;
+      const face=p.slope*(2.47-dz)-.065*dx*dx;
+      out.h=Math.max(0,Math.min(crown,face)+.05*Math.sin(3*dx+dz)*Math.cos(2*dz));
+      if(!out.h)continue;
       out.p = p;
       return out;
     }
-    out.p = null;
+    out.h=0; out.p = null;
     return out;
   }
 

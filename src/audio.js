@@ -997,7 +997,6 @@ export class Audio {
   }
 
   machineVoice({ pitch = 1, gain = 0.5, kind = 'diesel', id = null, at = null } = {}) {
-    if (id === "kestrel") return this.liftVoice(at,true);
     if (id === "strata") return this.liftVoice(at);
     const A = this;
     gain = Math.max(0, Math.min(1, gain));

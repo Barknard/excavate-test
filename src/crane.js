@@ -342,7 +342,8 @@ export class TowerCrane {
     this.idle = 0; this.t = 0; this.brakeT = 0; this.lights = 0; this.litFor = 0; this.quiet = false;
     this.props = null; this.held = null; this.attach = 0; this.attachFrom = new THREE.Vector3();
     // jib angle (the jib points along (sin, cos) on x, z), trolley reach, cable length
-    this.slew = { x: Math.PI * 0.75, v: 0, goal: Math.PI * 0.75, vmax: 0.4, acc: 0.2 };
+    const restAngle=sand.far ? -.63 : Math.PI*.75; // keep the bin labels in view
+    this.slew = { x: restAngle, v: 0, goal: restAngle, vmax: 0.4, acc: 0.2 };
     this.reach = { x: 9, v: 0, goal: 9, vmax: 3.0, acc: 0.95 };
     this.cable = { x: SHEAVE - HB - TRAVEL, v: 0, goal: SHEAVE - HB - TRAVEL, vmax: 2.0, acc: 1.6 };
     // the hook's sway on its cable: angles toward +x and +z, and how fast they change

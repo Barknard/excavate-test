@@ -1,5 +1,5 @@
-// The Nature Preserve's far ground: every chunk of the map drawn from the coarse 0.5 unit grid (chunks.js), in one
-// mesh and one draw call, with the sandbox's own toon material and ground colours (a copy of terrain.js's). Chunks
+// The Nature Preserve's far ground: every chunk of the map drawn from the regional grid (chunks.js), in one
+// mesh and one draw call per region, with the sandbox's own toon material and ground colours (a copy of terrain.js's). Chunks
 // whose detailed mesh is up in the sim window (windowterrain.js) are left out of it.
 //
 // Level of detail is picked per chunk through the index buffer alone (the vertices never change for it): full
@@ -13,16 +13,17 @@
 // material (the same colours, glints and lacy shore), so it meets the sim's real water at the window's edge.
 import * as THREE from 'three';
 import { GROUND } from './materials.js';
-import { CHUNK, CS, CN, NCX, NCZ, LX, LZ, MAP_X0, MAP_Z0, WATER } from './chunks.js';
+import { CHUNK, FINE, domain, basin, BX, BZ, central, WATER } from './chunks.js';
 import { grainAt, queueRange } from './windowterrain.js';
 import { digByte } from './terrain.js';
 
+function gridMeshes({CS,CN,NCX,NCZ,LX,LZ,MAP_X0,MAP_Z0}) {
 const P = CN + 1;                // lattice points a chunk side (33)
 const CG = P * P, CV = CG + 4 * P;
 const NC = NCX * NCZ;
 const SKIRT = 3;
 
-export class FarTerrain {
+return class MeshGrid {
   constructor(store, material, waterMaterial = null) {
     this.store = store;
     const NV = NC * CV;
@@ -55,7 +56,7 @@ export class FarTerrain {
     this.built = new Int32Array(NC).fill(-1);   // the store version each chunk was built from
     this.hidden = new Uint8Array(NC);           // the window shows this chunk in detail
     this.step = new Uint8Array(NC);             // the detail each chunk is drawn at (1, 2, 4), as last indexed
-    this.want = new Uint8Array(NC);
+    this.want = new Uint8Array(NC).fill(1);
     this.showAll = false;                       // far views: every chunk, the window's too
     this.indexDirty = true;
     this.stats = { rebuilds: 0, indexed: 0, tris: 0, waterTris: 0 };
@@ -75,7 +76,27 @@ export class FarTerrain {
     this.wpos = new THREE.BufferAttribute(wpos, 3);   // (its height: each lattice point's water surface, see buildWater)
     wgeo.setAttribute('position', this.wpos);
     wgeo.setAttribute('depth', this.wdep);
-    wgeo.setAttribute('flow', new THREE.BufferAttribute(new Float32Array(WV * 2), 2));
+    this.wflow = new THREE.BufferAttribute(new Float32Array(WV * 2), 2);
+    wgeo.setAttribute('flow', this.wflow);
+    // Continue the river's direction beyond the solver. Leave ponds and lakes still.
+    if(!store.core) {
+      const river=store.world.river, pts=river.pts;
+      const axes=new Float32Array(store.H.length*2), best=new Float32Array(store.H.length).fill(Infinity);
+      for(let n=1;n<pts.length;n++){
+        const [x,z]=pts[n], dx=x-pts[n-1][0],dz=z-pts[n-1][1];
+        const scale=.065/Math.max(.001,Math.hypot(dx,dz)), r=river.hw[n]+.55;
+        for(let j=Math.max(0,Math.floor((z-r-MAP_Z0)/CS));j<=Math.min(LZ,(z+r-MAP_Z0)/CS);j++)
+          for(let i=Math.max(0,Math.floor((x-r-MAP_X0)/CS));i<=Math.min(LX,(x+r-MAP_X0)/CS);i++){
+            const d=(MAP_X0+i*CS-x)**2+(MAP_Z0+j*CS-z)**2,k=j*store.W+i;
+            if(d>=best[k]||d>r*r)continue;
+            best[k]=d;axes[2*k]=dx*scale;axes[2*k+1]=dz*scale;
+          }
+      }
+      for(let i=0;i<WV;i++){
+        const k=(wpos[i*3+2]-MAP_Z0)/CS*store.W+(wpos[i*3]-MAP_X0)/CS;
+        this.wflow.array[i*2]=axes[k*2]; this.wflow.array[i*2+1]=axes[k*2+1];
+      }
+    }
     const wsedArr = new Uint8Array(WV * 4);
     for (let k = 0; k < WV; k++) { wsedArr[k * 4] = 180; wsedArr[k * 4 + 1] = 120; wsedArr[k * 4 + 2] = 80; }
     wgeo.setAttribute('wsed', new THREE.BufferAttribute(wsedArr, 4, true));
@@ -89,6 +110,27 @@ export class FarTerrain {
     for (let c = 0; c < NC; c++) this.buildChunk(c);
     this.pos.needsUpdate = this.nrm.needsUpdate = this.col.needsUpdate = this.gmat.needsUpdate = this.gmat2.needsUpdate = this.gmat3.needsUpdate = this.gmat4.needsUpdate = true;
     this.wdep.needsUpdate = true; this.wpos.needsUpdate = true;
+  }
+
+  // Match the actual two triangles of each water quad, including signed shore depth.
+  capture(sl,time,x=sl.cx,z=sl.cz){
+    const c=z*NCX+x, base=c*CG, A=sl.source.array, H=this.wpos.array, D=this.wdep.array,F=this.wflow.array;
+    sl.arrived.array.fill(time+.0001);
+    sl.arrived.needsUpdate=true;
+    if(!this.wquads[c]){
+      A.fill(0);
+    }else for(let j=0;j<=FINE;j++)for(let i=0;i<=FINE;i++){
+      const u=i*CN/FINE,v=j*CN/FINE,q=Math.min(CN-1,u|0),r=Math.min(CN-1,v|0);
+      const a=u-q,b=v-r,k=base+r*P+q, flip=a+b>1;
+      const l=flip?k+P+1:k,m=k+1,n=k+P;
+      const f=flip?a+b-1:1-a-b,g=flip?1-b:a,h=flip?1-a:b;
+      const d=(j*(FINE+1)+i)*4;
+      A[d]=H[l*3+1]*f+H[m*3+1]*g+H[n*3+1]*h;
+      A[d+1]=D[l]*f+D[m]*g+D[n]*h;
+      A[d+2]=F[2*l]*f+F[2*m]*g+F[2*n]*h;
+      A[d+3]=F[2*l+1]*f+F[2*m+1]*g+F[2*n+1]*h;
+    }
+    sl.source.needsUpdate=true;
   }
 
   // far views: draw every chunk here (the window's detailed meshes are put away)
@@ -212,11 +254,14 @@ export class FarTerrain {
     }
     // detail: by the size of a coarse cell on screen, then coarser for chunks well off screen
     const px = CS * ppu, base = px >= 5 ? 1 : px >= 2.5 ? 2 : 4;
+    const binX=Math.floor(view.x/8),binZ=Math.floor(view.z/8),binR=Math.ceil(view.r/8);
+    if(!this.indexDirty && binX===this.binX && binZ===this.binZ && binR===this.binR && base===this.lod)return changed;
+    this.binX=binX;this.binZ=binZ;this.binR=binR;this.lod=base;
     for (let c = 0; c < NC; c++) {
       const cx = c % NCX, cz = (c / NCX) | 0;
       const mx = MAP_X0 + (cx + 0.5) * CHUNK, mz = MAP_Z0 + (cz + 0.5) * CHUNK;
-      const off = Math.hypot(mx - view.x, mz - view.z) - view.r - CHUNK * 0.71;
-      this.want[c] = off < CHUNK ? base : off < CHUNK * 3 ? Math.max(base, 2) : 4;
+      const off = Math.sqrt((mx-view.x)**2+(mz-view.z)**2) - view.r - CHUNK * 0.71;
+      this.want[c] = (off>48 || S.core && central(cx,cz)) ? 0 : off < CHUNK ? base : off < CHUNK * 3 ? Math.max(base, 2) : 4;
       if (this.want[c] !== this.step[c]) this.indexDirty = true;
     }
     if (this.indexDirty) { this.reindex(); changed = true; }
@@ -229,7 +274,7 @@ export class FarTerrain {
     for (let c = 0; c < NC; c++) {
       const st = this.want[c];
       this.step[c] = st;
-      if (this.hidden[c] && !this.showAll) continue;
+      if (!st || this.hidden[c] && !this.showAll) continue;
       const base = c * CV;
       for (let b = 0; b < CN; b += st) for (let a = 0; a < CN; a += st) {
         const p = base + b * P + a, q = p + st, r = p + st * P, s = r + st;
@@ -249,7 +294,7 @@ export class FarTerrain {
     let w = 0;
     for (let c = 0; c < NC; c++) {
       const L = this.wquads[c];
-      if (!L || (this.hidden[c] && !this.showAll)) continue;
+      if (!this.step[c] || !L || (this.hidden[c] && !this.showAll)) continue;
       for (let k = 0; k < L.length; k++) {
         const p = L[k], q = p + 1, r = p + P, t = r + 1;
         wi[w++] = p; wi[w++] = r; wi[w++] = q; wi[w++] = q; wi[w++] = r; wi[w++] = t;
@@ -267,4 +312,31 @@ export class FarTerrain {
 // lattice point t along edge side (0: low z row, 1: high z row, 2: low x column, 3: high x column)
 function edge(side, t) {
   return side === 0 ? t : side === 1 ? (P - 1) * P + t : side === 2 ? t * P : t * P + P - 1;
+}
+
+}
+
+const Central=gridMeshes(basin);
+export class FarTerrain extends gridMeshes(domain) {
+  constructor(store,material,water){
+    super(store,material,water);
+    this.core=new Central(store.core,material,water);
+  }
+  setHidden(x,z,on){
+    if(central(x,z))this.core.setHidden(x-BX,z-BZ,on);
+    else super.setHidden(x,z,on);
+  }
+  setShowAll(on){super.setShowAll(on);this.core.setShowAll(on);}
+  update(view,ppu){
+    const changed=this.core.update(view,ppu);
+    return super.update(view,ppu)||changed;
+  }
+  flush(){
+    if(this.indexDirty)super.reindex();
+    if(this.core.indexDirty)this.core.reindex();
+  }
+  capture(sl,time){
+    if(central(sl.cx,sl.cz))this.core.capture(sl,time,sl.cx-BX,sl.cz-BZ);
+    else super.capture(sl,time);
+  }
 }

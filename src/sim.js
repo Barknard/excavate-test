@@ -739,7 +739,7 @@ export class Sand {
   groundFeel(x, z, out = {}) {
     const k = this.cellAt(x, z);
     if (k<0 && this.far?.store) {
-      const st=this.far.store, c=st.cellOf(x,z);
+      const st=this.far.store.regionAt(x,z), c=st.cellOf(x,z);
       return feelOf(st.K[c],st.waterAt(x,z)>.02 ? 1 : st.M[c]/255,st.P[c],out);
     }
     let wet = k < 0 ? 0 : this.m[k];

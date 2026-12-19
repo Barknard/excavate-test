@@ -142,8 +142,8 @@ sand.onUserSpring = (x, z) => {
 };
 registerVehicle('excavator', { cls: Excavator, spec: { kind: 'excavator', steer: 'track' }, actions: ['drive','dig','carry','dump'] });
 registerVehicle('crane', { cls: TowerCrane, spec: { kind: 'crane' }, actions: ['lift'] });
-import { planDepot, paintDepot } from './depot.js';
-import { Meadow } from './machines/kestrel.js';
+import { planDepot, paintDepot, buildBins } from './depot.js';
+import { Meadow } from './machines/bramble.js';
 const piles=preserve?.store.world.piles || [];
 function centralSpot(radius,other) {
   for(let i=0;i<600;i++) {
@@ -151,6 +151,7 @@ function centralSpot(radius,other) {
     const x=Math.cos(a)*d,z=Math.sin(a)*d;
     if(other && Math.hypot(x-other.x,z-other.z)<6.8) continue;
     if(sand.keepOff?.(x,z,radius) || sand.sample(sand.w,x,z)>.012) continue;
+    if(piles.length && z<1.8 && Math.abs(x)<12)continue;
     if(piles.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+radius)) continue;
     return {x,z,heading:parkingRandom()*Math.PI*2};
   }
@@ -166,10 +167,11 @@ excavator.fleet = fleet;
 const crane = spawnVehicle('crane', { sand, audio, particles, fleet, dotTexture: particles.dotTexture, home: centralSpot(2.5,HOME) });
 fleet.push(crane);
 createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME, random:parkingRandom, piles, bays });
-const nursery=fleet.find(m=>m.kind==='kestrel');
+const nursery=fleet.find(m=>m.kind==='bramble');
 if(nursery) nursery.meadow=new Meadow(scene,sand);
 particles.grains.setFleet(fleet);   // row 67: flung grains bounce off machine bodies from the first dig, not only after the first pour
 if (preserve) preserve.setupFleet(fleet);
+if(preserve)buildBins(scene,piles);
 const refreshDepot=paintDepot(scene,sand,fleet);
 for (const m of fleet) m.startHome = { ...m.home };
 const marker = new Marker(sand);
@@ -294,7 +296,7 @@ function buildSelBox(m) {
   if (!m) { selBox.visible = false; return; }
   const hs = m.halfSize || { x: 1.3, y: 2.2, z: 2.2 }, pad = 0.22;
   // Leave the suspended core and the rotating rings clear in the close camera.
-  const hover = m.kind === 'strata' || m.kind === 'kestrel';
+  const hover = m.kind === 'strata';
   const outer = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, hover ? .06 : .09, hover), selMats[0]);
   const inner = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, hover ? .032 : .045, hover), selMats[1]);
   outer.renderOrder = 20; inner.renderOrder = 21;
@@ -334,12 +336,13 @@ const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _t = new THREE.Matrix4
 scene.add(selBox);
 
 // ---------------- camera ----------------
+const depotView=preserve && /[?&]depot=1/.test(location.search);
 const cam = {
   target: new THREE.Vector3(0, BED + 0.5, 0),
   vel: new THREE.Vector3(),
   ppu: 50,           // CSS pixels per world unit
-  view: store.data.view === 'whole' ? 'whole' : 'close',
-  span: THREE.MathUtils.clamp(+store.data.span || CLOSE_SPAN, MIN_SPAN, MAX_SPAN),
+  view: !depotView && store.data.view === 'whole' ? 'whole' : 'close',
+  span: depotView ? CLOSE_SPAN : THREE.MathUtils.clamp(+store.data.span || CLOSE_SPAN, MIN_SPAN, MAX_SPAN),
   elev: 0.7, perspective: false,
   follow: null,      // the machine the camera keeps in view, until someone looks around by hand
 };
@@ -541,17 +544,18 @@ function updateCamera(dt) {
   // screen-space offset in world units, with a calm dead zone in the middle of the screen
   const sx = d.dot(right), sy = d.dot(down) * Math.sin(cam.elev);
   const hx = (camera.right - camera.left) / 2, hy = (camera.top - camera.bottom) / 2;
-  const zx = hx * (cam.perspective ? .07 : .28), zy = hy * (cam.perspective ? .06 : .24);
+  const home=cam.follow?.depot;
+  const zx = home?0:hx * (cam.perspective ? .07 : .28), zy = home?0:hy * (cam.perspective ? .06 : .24);
   const ex = Math.sign(sx) * Math.max(0, Math.abs(sx) - zx);
   const ey = Math.sign(sy) * Math.max(0, Math.abs(sy) - zy) / Math.sin(cam.elev);
   const want = cam.target.clone().addScaledVector(right, ex).addScaledVector(down, ey);
   clampTarget(want);
   // slow, smooth follow (a critically damped spring): no snapping, nothing to make anyone dizzy.
   // A long trip (picking a far-away machine) is allowed to go a bit quicker.
-  const k = 1.6, dist = want.distanceTo(cam.target);
+  const k = home?5:1.6, dist = want.distanceTo(cam.target);
   const acc = want.clone().sub(cam.target).multiplyScalar(k * k).addScaledVector(cam.vel, -2 * k);
   cam.vel.addScaledVector(acc, dt);
-  const cap = THREE.MathUtils.clamp(dist * 0.9, 3, 16);
+  const cap = home ? Math.max(5,dist*3) : THREE.MathUtils.clamp(dist * 0.9, 3, 16);
   const sp = cam.vel.length();
   if (sp > cap) cam.vel.multiplyScalar(cap / sp);
   cam.target.addScaledVector(cam.vel, dt);
@@ -790,7 +794,7 @@ function frameBody(now) {
 
   const dtSim = Math.min(dt, world.dt * world.maxSteps);
   time += dtSim;
-  let busy = world.advance(dtSim);
+  let busy = world.advance(dtSim, preserve ? 8 : Infinity);
   busy = particles.update(dt) || busy;
   if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
 
@@ -838,6 +842,7 @@ function frameBody(now) {
   const tuft = scatter.grassMesh;
   tuft.visible = tuft.count>0 && cam.view!=='whole' && cam.span<46 && (tier()!==0 || cam.span<22);
   terrain.update();
+  preserve?.far.flush(); // swap coarse and detailed surfaces before this draw
   scene.background = daylight.bg;
   scene.fog.color.copy(daylight.bg);
   particles.uniforms.uTint.value.copy(daylight.tint);
@@ -908,9 +913,9 @@ if (cam.view==='close' && cam.span===CLOSE_SPAN) {
   cam.target.x=cam.target.z=extent*(1-usable)*.5;
   layoutCamera();
 }
-if (new URLSearchParams(location.search).get('reef')==='1') {
-  const reef=fleet.find(m=>m.kind==='kestrel');
-  if(reef){ select(reef,true); cam.target.copy(reef.root.position); cam.span=10; layoutCamera(); }
+if (new URLSearchParams(location.search).get('bramble')==='1') {
+  const bramble=fleet.find(m=>m.kind==='bramble');
+  if(bramble){ cam.view='close'; cam.follow=null; cam.target.copy(bramble.root.position); cam.target.x+=1;cam.target.z+=1; cam.span=8; layoutCamera(); }
 }
 terrain.updateAll();
 scatter.update(true);

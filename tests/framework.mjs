@@ -16,6 +16,15 @@ const flat = () => {
 const mass = s => s.h.reduce((total,h,k)=>total+h+s.sed[k],0) + s.sedOut;
 const near = (a,b,tol=.0002) => assert.ok(Math.abs(a-b)<tol, a+' versus '+b);
 
+test('a tight frame budget defers only complete ticks and bounds catch-up',()=>{
+  const w=new World(), calls=[];
+  w.use('first',()=>calls.push(1)).use('second',()=>calls.push(2));
+  for(let i=0;i<5;i++)w.advance(.1,0);
+  assert.deepEqual(calls,[1,2,1,2,1,2,1,2,1,2]);
+  w.advance(0);
+  assert.equal(w.tick,8);
+});
+
 test('bounded fixed clock, repeatable random stream, slower systems',()=>{
   const w=new World({seed:17});
   const v=w.random(); w.reset(17); assert.equal(w.random(),v);

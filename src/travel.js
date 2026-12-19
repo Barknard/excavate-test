@@ -29,7 +29,7 @@ import { MAP_X0, MAP_Z0, MAP_X1, MAP_Z1, WATER, YARD } from './chunks.js';
 import { settled, feet } from './contact.js';
 
 const NX = MAP_X1 - MAP_X0, NZ = MAP_Z1 - MAP_Z0, NC = NX * NZ;   // 1 unit cells
-const SLICE = 2500;            // search steps a frame (all plans together)
+const SLICE = 1200;            // search steps a frame (all plans together)
 const MAX_EXP = 60000;         // a plan gives up past this many (it takes the best part way)
 const STEEP = 0.62;            // steeper than this (rise over run) no machine drives
 const DEEP = 0.3;              // deeper water than this is out (the fords are about 0.1)
@@ -79,7 +79,7 @@ export class Travel {
     this.eff = new Float32Array(NC); this.effStamp = new Uint32Array(NC);
     this.obs = new Float32Array(NC); this.obsList = [];
     this.g = new Float32Array(NC); this.from = new Int32Array(NC); this.seen = new Uint32Array(NC);
-    this.heap = new Heap(NC * 2);
+    this.heap = new Heap(Math.min(NC * 2,MAX_EXP * 8));
     this.ep = 1;
     this.recs = new Map();
     this.budget = SLICE;
@@ -126,6 +126,12 @@ export class Travel {
     if (this.effStamp[k] === this.ep) return this.eff[k];
     this.effStamp[k] = this.ep;
     let c = this.rawCost(k) + this.obs[k];
+    const x=MAP_X0+k%NX+.5,z=MAP_Z0+Math.floor(k/NX)+.5;
+    // Outer forests are queried only where the search actually goes.
+    if(c<Infinity && (Math.abs(x)>98 || z< -82 || z>98)){
+      const plant=this.sand.ground.obstacleAt(x,z);
+      if(plant)c+=plant===2||this.spareTrees?Infinity:2.5;
+    }
     if (c < Infinity) {
       const i = k % NX, j = (k / NX) | 0;
       let near = 0;
@@ -160,15 +166,17 @@ export class Travel {
         this.obs[k] = Math.max(this.obs[k], d < r * 0.6 ? v : v * 0.4);
       }
     };
+    for(let x=-10;x<=10;x+=5)for(let z=-10;z<=-5;z++)add(x,z,.82,Infinity);
+    for(let x=-10;x<=10;x++)add(x,-10,.82,Infinity);
     const F = this.flora && this.flora.kinds;
-    if (F && F.boulder) { const it = F.boulder.items; for (let q = 0; q < it.n; q++) if (it.alive[q]) add(it.x[q], it.z[q], 0.7 + it.s[q] * 0.6, Infinity); }
+    if (F && F.boulder) { const it = F.boulder.items; for (let q = 0; q < it.n; q++) if (it.alive[q] && Math.abs(it.x[q])<=101 && it.z[q]>=-85 && it.z[q]<=101) add(it.x[q], it.z[q], 0.7 + it.s[q] * 0.6, Infinity); }
     const mr = m.radius || 1.8;
     const mw = Math.max(...feet(m).slice(0, m.nBody || 9).map((d) => Math.abs(d[2] || 0) + d[1])) + 0.25;   // the mover's half width and a little room
     // trees tip, but a way round is nicer; a machine too light for trees (the site pickup: spareTrees) only goes round
-    const spare = !!(m.spareTrees || (m.spec && m.spec.spareTrees));
+    const spare = this.spareTrees = !!(m.spareTrees || (m.spec && m.spec.spareTrees));
     for (const kd of ['bigtree', 'pine', 'leafy', 'palm', 'snowpine', 'cactus']) {
       const it = F && F[kd] && F[kd].items;
-      if (it) for (let q = 0; q < it.n; q++) if (it.alive[q]) { add(it.x[q], it.z[q], 1.2, 2.5); if (spare) add(it.x[q], it.z[q], 1.25, Infinity); }
+      if (it) for (let q = 0; q < it.n; q++) if (it.alive[q] && Math.abs(it.x[q])<=101 && it.z[q]>=-85 && it.z[q]<=101) { add(it.x[q], it.z[q], 1.2, 2.5); if (spare) add(it.x[q], it.z[q], 1.25, Infinity); }
     }
     for (const o of this.fleet) {
       if (o === m || !o.root) continue;
@@ -230,7 +238,7 @@ export class Travel {
     const tx = gk % NX, tz = (gk / NX) | 0;
     const H = this.heap;
     H.n = 0;
-    const hw = 0.5;   // a little greedy: long plans stay quick, and the tracks still win
+    const hw = Math.hypot(gx-p.x,gz-p.z)>125 ? 1.55 : .5;   // a little greedy: long plans stay quick, and the tracks still win
     const heur = (k) => { const dx = (k % NX) - tx, dz = ((k / NX) | 0) - tz; return Math.hypot(dx, dz) * hw; };
     this.g[sk] = 0; this.from[sk] = -1; this.seen[sk] = ep;
     H.push(sk, heur(sk));
@@ -670,7 +678,7 @@ export function areaFeel(m, dt) {
   let kind, wet;
   const k = s.cellAt(p.x, p.z);
   if (k >= 0) { kind = s.mat[k]; wet = s.w[k] > 0.02 ? 1 : s.m[k]; }
-  else { const st = s.far.store; kind = st ? st.kindAt(p.x, p.z) : 0; wet = st ? st.M[st.cellOf(p.x, p.z)] / 255 : 0; }
+  else { const st = s.far.store; kind = st ? st.kindAt(p.x, p.z) : 0; wet = st ? st.moisture(p.x,p.z) : 0; }
   const G = GROUND[kind] || GROUND[0];
   const t = clamp((wet - 0.3) / 0.5, 0, 1);
   const grip = G.grip + (G.wetGrip - G.grip) * t, firm = G.firm + (G.wetFirm - G.firm) * t;

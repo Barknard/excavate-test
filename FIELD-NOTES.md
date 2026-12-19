@@ -1,12 +1,26 @@
-# Build 19 · Kestrel Reef and the depot
+# Build 19 · Bramble and the expanded Preserve
 
-## Fly a meadow into existence
+## Start at the depot
 
-[Take off with Kestrel Reef](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&reef=1). This playtest link starts close to the aircraft. In the regular game look for the ivory and teal wing icon. Choose **Bloom** and drag on bare sand, soil, silt, peat or clay. Try both banks of a channel. Use **Move** for a flight without planting. The gravel depot is deliberately left clear.
+[Open the depot](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&depot=1). The house button returns to the central yard. Tap twice to call the fleet home. Picking a tray or map icon leaves the camera in place. Giving an order can still start follow mode.
 
-The idea is to make returning to a worked site rewarding. A planting pass turns bare ground into a meadow that can be cut again. Four battery-powered fan units counter-rotate in pairs and tilt for travel. Two articulated wings unfold above the launch bay. The orange pods swing out while seeding. The trailing boom carries a survey sensor in the design. [Joby’s tilting electric propulsion](https://www.jobyaviation.com/technology) and [AirSeed’s planting drones](https://www.airseedtech.com/our-technology) informed this fictional machine.
+In the Preserve, approach the numbered aggregate bins from the open side. The bins hold sand, soil, gravel and rock in that order. Dig into the toes of the heaps, or tip another load against the back. The dividers and floor are part of the height field. Overfilling can spill material over the edge. The wall model uses a fixed concrete face and rock support underneath. It does not model structural failure. [Open-front aggregate bays](https://tuffshel.co.uk/tuffshel-blok/) informed the layout.
 
-Kestrel follows the terrain on the fleet’s route planner. It shares obstacle and slope constraints with ground vehicles. It does not simulate free flight, downwash, battery drain or seed supply. Growth is accelerated. The most recent 420 flowers are decorative. Living turf stays in the terrain until disturbed. Rocks, gravel, paved surfaces, snow, mud, existing grass and standing water are excluded.
+## Plant a meadow
+
+[Meet Bramble](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&bramble=1). Look for the sprout under glass. Choose **Bloom** and drag over bare sand, soil, silt, peat or clay. Use **Move** to travel without planting. A planting pass turns bare ground into a meadow that can be cut again. Bramble replaces Kestrel Reef in both worlds.
+
+The walking nursery has six articulated legs, alternating sets of three feet and two folding seed dispensers. Its body follows the ground vehicle planner. Feet use animated joint positions without individual traction simulation. Growth is accelerated. The most recent 420 flower clusters are decorative. Living turf stays in the terrain until disturbed. Rocks, gravel, paved surfaces, snow, mud, existing grass and standing water are excluded.
+
+## Explore and test
+
+The Preserve measures 1,920 by 1,760 world units. The central 192 by 176 basin retains its fine river, wildlife and roads. Outlying hills, woods and lakes are generated at four-unit spacing. The local solver and active work sites run at 0.125-unit spacing. The distant terrain is an approximation. Machines use a conservative square travel limit within the rectangular map. Details of old inactive sites can be simplified when the cache fills.
+
+The [GPU Gems chapter on geometry clipmaps](https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-2-terrain-rendering-using-gpu-based-geometry) describes blending between resolutions. Here, the incoming mesh samples the outgoing triangle's water level, signed depth and current. The shader transitions over 0.48 seconds. The distant river uses a channel direction estimate. Work in distant patches continues independently. Fast sweeps avoid simulating every crossed strip.
+
+On seed 123, the 1280 by 800 desktop browser checked 3,220 detailed tile states across distant camera changes with no simultaneous coarse and fine surfaces. A separate ten-second test added 150 small water pours every twelve frames while following the river. Limiting catch-up and terrain writes reduced the measured 95th percentile from 96.9 ms to 47.8 ms. The second run processed 5,400 pours and still had a 96.4 ms worst frame. A normal fast sweep had four frames above 33 ms, the longest 137 ms. These are individual desktop trials. Heavy load can slow game time.
+
+Earlier research on [electric propulsion](https://www.jobyaviation.com/technology) and [drone planting](https://www.airseedtech.com/our-technology) informed the retired aircraft prototype in commit 365748d.
 
 ## Leave the depot
 

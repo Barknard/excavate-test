@@ -1,4 +1,4 @@
-// The Nature Preserve's ground, kept for the whole map: a coarse height grid (0.5 units a cell) that always exists,
+// The Nature Preserve's ground, kept for the whole map: a coarse height grid (0.5 units in the basin, 4 elsewhere) that always exists,
 // the kind of ground and its wetness per coarse cell, and the full 0.125 unit detail of every chunk that has been
 // played on (dug, driven over, poured on). Chunks never played on are rebuilt from the coarse grid when needed, so
 // the same seed always gives the same world (biomes.js lays the land out: the yard, the nine areas, the river, the
@@ -6,26 +6,30 @@
 // or the river's own where the river runs, which falls from its spring down to the lake). Beside the heights it keeps the rock under the loose ground (mountain and canyon: rock holds
 // any slope), the kind of ground on top and under it, how packed and how wet it is, and where the water lies.
 //
-// Map: x from -96 to 96, z from -80 to 96 (192 x 176 units), cut into 16 x 16 unit chunks (12 x 11 of them).
+// Central basin: x from -96 to 96, z from -80 to 96 (192 x 176 units), cut into 16 x 16 unit chunks (12 x 11 of them).
 // The yard sits round the world's middle (0, 0), which is a chunk corner, so a 64 x 64 sim window centred on the
 // yard lines up with whole chunks. North is -z, east is +x.
 
-import { World, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
+import { World, binWall, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
 import { RainDamp } from './damp.js';
 import { Geology } from './geology.js';
 import { season } from './season.js';
 
 export const CHUNK = 16;              // world units a chunk
 export const FINE = 128;              // fine cells a chunk side (0.125 units, the sandbox's own cell)
-export const CS = 0.5;                // coarse cell (world units)
-export const CN = CHUNK / CS;         // coarse cells a chunk side (32)
-export const MAP_X0 = -96, MAP_Z0 = -80, NCX = 12, NCZ = 11;
+export const CS = 4;                // coarse cell (world units)
+export const CN = CHUNK / CS;         // coarse cells a chunk side
+export const MAP_X0 = -960, MAP_Z0 = -880, NCX = 120, NCZ = 110;
 export const MAP_X1 = MAP_X0 + NCX * CHUNK, MAP_Z1 = MAP_Z0 + NCZ * CHUNK;
-export const LX = NCX * CN, LZ = NCZ * CN;   // coarse cells across the map (384 x 352)
+export const LX = NCX * CN, LZ = NCZ * CN;   // coarse cells across the map (480 x 440)
 export const BASE = 3.5;              // the ground level of the yard (the sandbox's fresh sand depth)
 export const YARD = 20;               // the gravel yard: super-ellipse half-width from (0, 0)
 export const PACK_MID = 128;
-const SUB = FINE / CN;                // fine cells a coarse cell side (4)
+export const domain = { CS,CN,MAP_X0,MAP_Z0,MAP_X1,MAP_Z1,NCX,NCZ,LX,LZ };
+export const basin = { CS:.5, CN:32, MAP_X0:-96, MAP_Z0:-80, MAP_X1:96, MAP_Z1:96, NCX:12, NCZ:11, LX:384, LZ:352 };
+export const BX=(basin.MAP_X0-MAP_X0)/CHUNK, BZ=(basin.MAP_Z0-MAP_Z0)/CHUNK;
+export const central=(x,z)=>x>=BX && x<BX+basin.NCX && z>=BZ && z<BZ+basin.NCZ;
+import { KIND } from './materials.js';
 const MAX_FINE = 48;                  // LRU cap on cached fine chunk details in RAM
 
 // ---------------- the world (biomes.js makes it from the seed) ----------------
@@ -37,7 +41,9 @@ const SNOW_T = 0.22, SNOW_M = 0.12;
 const GROUND_LAYER = 0.004;           // as in sim.js: thinner than this, a top layer is not there at all
 const STEEP = 0.6;                    // steeper than this (about 31 degrees) fresh ground is held by its rock
 
-// Catmull-Rom weights for the four fine cells inside a coarse cell (fractions 1/8, 3/8, 5/8, 7/8)
+// Both regions use identical simulation cells. Only the distant sampling interval changes.
+function lattice({ CS,CN,MAP_X0,MAP_Z0,MAP_X1,MAP_Z1,NCX,NCZ,LX,LZ }) {
+const SUB = FINE / CN, SHIFT = Math.log2(SUB);
 const CRW = [];
 for (let s = 0; s < SUB; s++) {
   const t = (s + 0.5) / SUB;
@@ -54,11 +60,12 @@ function crAt(A, W, q, rr, wx, wz, col) {
   return col[0] * wz[0] + col[1] * wz[1] + col[2] * wz[2] + col[3] * wz[3];
 }
 
-export class ChunkStore {
-  constructor(seed = 7) {
+return class Grid {
+  constructor(seed = 7,core=null) {
+    this.core=core;
     this.seed = seed;
     this.seaLevel = WATER;
-    this.world = new World(seed, { x0: MAP_X0, x1: MAP_X1, z0: MAP_Z0, z1: MAP_Z1 }, BASE, YARD);
+    this.world = core?.world || new World(seed, { x0: MAP_X0, x1: MAP_X1, z0: MAP_Z0, z1: MAP_Z1 }, BASE, YARD);
     // coarse lattice: heights and the rock's top at the corners of the coarse cells ((LX+1) x (LZ+1)); per cell: the
     // kind on top (K) and under it (U), wetness (M), how packed (P), the least wetness it keeps (S, 255: open water)
     // and whether it is under water (Wm)
@@ -202,10 +209,10 @@ export class ChunkStore {
   refInto(gi0, gj0, V, out) {
     const W = this.W, H = this.H0, col = new Float64Array(4), rr = [0, 0, 0, 0], geo = this.geo, ga = {}, dxf = CHUNK / FINE;
     for (let b = 0; b < V; b++) {
-      const gj = Math.min(LZ * SUB - 1, gj0 + b), r = gj >> 2, wz = CRW[gj & 3];
+      const gj = Math.min(LZ * SUB - 1, gj0 + b), r = gj >> SHIFT, wz = CRW[gj & (SUB-1)];
       rr[0] = Math.max(0, r - 1); rr[1] = r; rr[2] = Math.min(LZ, r + 1); rr[3] = Math.min(LZ, r + 2);
       for (let a = 0; a < V; a++) {
-        const gi = Math.min(LX * SUB - 1, gi0 + a), q = gi >> 2, wx = CRW[gi & 3];
+        const gi = Math.min(LX * SUB - 1, gi0 + a), q = gi >> SHIFT, wx = CRW[gi & (SUB-1)];
         let h = crAt(H, W, q, rr, wx, wz, col);
         // (row 60: the rock laid sharp, as fillInto lays it)
         const x = MAP_X0 + (gi + 0.5) * dxf, z = MAP_Z0 + (gj + 0.5) * dxf;
@@ -274,11 +281,11 @@ export class ChunkStore {
     const K = box ? this.K0 : this.K, U = box ? this.U0 : this.U, GA = this.GA, GR = this.GR, ga = {}, DXF = CHUNK / FINE;
     let wet = false;
     for (let j = 0; j < FINE; j++) {
-      const r = r0 + (j >> 2), wz = CRW[j & 3];
+      const r = r0 + (j >> SHIFT), wz = CRW[j & (SUB-1)];
       rr[0] = Math.max(0, r - 1); rr[1] = r; rr[2] = Math.min(LZ, r + 1); rr[3] = Math.min(LZ, r + 2);
       const gj = cz * FINE + j;
       for (let i = 0; i < FINE; i++) {
-        const q = q0 + (i >> 2), wx = CRW[i & 3];
+        const q = q0 + (i >> SHIFT), wx = CRW[i & (SUB-1)];
         const k = o + j * n + i, gi = cx * FINE + i;
         let h = crAt(H, W, q, rr, wx, wz, col);
         let rk = crAt(R, W, q, rr, wx, wz, col);
@@ -297,7 +304,7 @@ export class ChunkStore {
         // kind and wetness: the coarse cell's, nudged a cell or two at random so borders look ragged, not stepped
         const hj = hash2(gi, gj, seed + 21);
         const ji = ((hj * 5) | 0) - 2, jj = (((hj * 25) | 0) % 5) - 2;
-        const cq = Math.min(LX - 1, Math.max(0, (gi + ji) >> 2)), cr = Math.min(LZ - 1, Math.max(0, (gj + jj) >> 2));
+        const cq = Math.min(LX - 1, Math.max(0, (gi + ji) >> SHIFT)), cr = Math.min(LZ - 1, Math.max(0, (gj + jj) >> SHIFT));
         const c = cr * LX + cq;
         let g = K[c], u = U[c];
         if (gk >= 0) { g = gk; u = gk; }
@@ -336,6 +343,19 @@ export class ChunkStore {
         A.rock[k] = h;
         const u = A.under[k];
         if (u === G.ROCK || u === G.RED) { A.mat[k] = u; A.top[k] = 0; }
+      }
+    }
+    // Build the wall as a structural sill with actual depth and a continuous floor.
+    // Both water and loose material can overtop it. The mesh covers only the sill.
+    if(!this.core && X0<11 && X0+CHUNK>-11 && Z0< -5 && Z0+CHUNK> -11){
+      for(let j=0;j<FINE;j++)for(let i=0;i<FINE;i++){
+        const x=X0+(i+.5)*DXF,z=Z0+(j+.5)*DXF,k=o+j*n+i;
+        if(Math.abs(x)>10.5 || z< -10.5 || z> -4.5)continue;
+        const wall=binWall(x,z), heap=this.world.pileAt(x,z,ga);
+        A.h[k]=BASE+(wall?2.14:heap.h);
+        if(A.rock)A.rock[k]=wall?A.h[k]:BASE;
+        A.mat[k]=A.under[k]=wall?KIND.concrete:heap.p?.kind??G.GRAVEL;
+        A.top[k]=0; A.pack[k]=wall?255:heap.p?20:190;
       }
     }
     this.dampIn(A, n, o);
@@ -401,7 +421,7 @@ export class ChunkStore {
       if (nw) this.WS[(r0 + r) * W + q0 + q] = ws / nw;
     }
     for (let r = 0; r < CN; r++) for (let q = 0; q < CN; q++) {
-      const k = o + (r * SUB + 2) * n + q * SUB + 2, c = (r0 + r) * LX + q0 + q;
+      const k = o + (r * SUB + SUB/2) * n + q * SUB + SUB/2, c = (r0 + r) * LX + q0 + q;
       // (wetness the shower explains is left out, as in the saved detail: see dampOut)
       let mk = A.m[k];
       if (this.damp.any && A.w[k] <= 0) { const f = A.shore ? (A.shore[k] === 255 ? 1 : A.shore[k] / 254) : 0; if (mk > f && mk <= this.damp.at(A.mat[k], f) + 0.02) mk = f; }
@@ -411,5 +431,74 @@ export class ChunkStore {
       this.Wm[c] = A.w[k] > 0.005 || A.w[k - 1] > 0.005 || A.w[k - n - 1] > 0.005 || A.w[k - n] > 0.005 ? 1 : 0;
     }
     this.version[cz * NCX + cx]++;
+  }
+}
+
+}
+
+const Basin = lattice(basin);
+export class ChunkStore extends lattice(domain) {
+  constructor(seed=7) {
+    super(seed,new Basin(seed));
+    this.geo=this.core.geo;
+    this.core.damp=this.damp;
+    // Retain the two worked bin tiles even after a long trip exhausts the cache.
+    this.core.isChunkActive=(x,z)=>(z===4 && (x===5||x===6)) || this.isChunkActive?.(x+BX,z+BZ);
+  }
+  reset(){super.reset();this.core.reset();}
+  regionAt(x,z){return Basin.inMap(x,z)?this.core:this;}
+  moisture(x,z){const g=this.regionAt(x,z);return g.M[g.cellOf(x,z)]/255;}
+  heightAt(x,z){return Basin.inMap(x,z)?this.core.heightAt(x,z):super.heightAt(x,z);}
+  surfaceAt(x,z){return Basin.inMap(x,z)?this.core.surfaceAt(x,z):super.surfaceAt(x,z);}
+  kindAt(x,z){return Basin.inMap(x,z)?this.core.kindAt(x,z):super.kindAt(x,z);}
+  waterAt(x,z){return Basin.inMap(x,z)?this.core.waterAt(x,z):super.waterAt(x,z);}
+  slopeAt(x,z){return Basin.inMap(x,z)?this.core.slopeAt(x,z):super.slopeAt(x,z);}
+  fillInto(x,z,A,n,o){
+    return central(x,z)?this.core.fillInto(x-BX,z-BZ,A,n,o):super.fillInto(x,z,A,n,o);
+  }
+  saveFrom(x,z,A,n,o){
+    return central(x,z)?this.core.saveFrom(x-BX,z-BZ,A,n,o):super.saveFrom(x,z,A,n,o);
+  }
+  coarseFrom(x,z,A,n,o){
+    return central(x,z)?this.core.coarseFrom(x-BX,z-BZ,A,n,o):super.coarseFrom(x,z,A,n,o);
+  }
+  refInto(i,j,V,out){
+    if(central(i/FINE,j/FINE))return this.core.refInto(i-BX*FINE,j-BZ*FINE,V,out);
+    super.refInto(i,j,V,out);
+  }
+  generate(){
+    const seed=this.seed, inner=this.core, W=this.W;
+    this.top=inner.top;
+    const noise=(x,z,s,id)=>vnoise(x/s,z/s,seed+id);
+    // Bend and rotate the broad drainage bands to break up the noise grid.
+    const warp=(x,z,id)=>48*(noise(x,z,69,id)-.5)+12*(noise(x,z,23,id+1)-.5);
+    for(let j=0;j<=LZ;j++)for(let i=0;i<=LX;i++){
+      const x=MAP_X0+i*CS,z=MAP_Z0+j*CS,k=j*W+i;
+      const a=Math.max(-96,Math.min(96,x)), b=Math.max(-80,Math.min(96,z));
+      const t=Math.min(1,Math.hypot(x-a,z-b)/48), f=t*t*(3-2*t);
+      const u=.84*x+.54*z+warp(x,z,801), v=.84*z-.54*x+warp(x,z,803);
+      const wet=noise(u,v,163,711), ridge=1-Math.abs(noise(u,v,85,713)*2-1);
+      const hill=noise(u,v,270,717),stone=noise(x,z,18,719);
+      const y=Math.max(.4,.45+wet*5.9+stone*.74+15*hill*hill*ridge**2+noise(u,v,38,727)*1.25);
+      const h=this.H[k]=f===1?y:y*f+inner.heightAt(a,b)*(1-f);
+      this.WS[k]=f===1?WATER:WATER*f+inner.surfaceAt(a,b)*(1-f);
+      this.top=Math.max(this.top,h);
+      this.R[k]=Math.max(0,h-(h>12?.45:5));
+    }
+    for(let j=0;j<LZ;j++)for(let i=0;i<LX;i++){
+      const x=MAP_X0+(i+.5)*CS,z=MAP_Z0+(j+.5)*CS,c=j*LX+i,k=j*W+i;
+      const h=(this.H[k]+this.H[k+1]+this.H[k+W]+this.H[k+W+1])*.25;
+      const v=noise(x+warp(x,z,841),z+warp(x,z,843),55,743)*.82+.18*noise(x,z,16,845), wet=h<WATER, high=h>10+v*4;
+      const g=Basin.inMap(x,z)?inner.kindAt(x,z):
+        h<WATER+.55?(v<.36?KIND.peat:v>.68?KIND.cobbles:G.SAND):
+        h>15 || (season.now==='winter' && h>5+v*2)?G.SNOW:
+        high?(v<.45?G.ROCK:KIND.cobbles):v<.21?G.GRAVEL:v>.79?G.CLAY:G.GRASS;
+      this.K[c]=this.K0[c]=g;
+      this.U[c]=this.U0[c]=g===G.GRASS?G.SOIL:g===G.SNOW?G.GRAVEL:g;
+      this.Wm[c]=wet?1:0;
+      this.P[c]=g===G.GRAVEL?182:120;
+      this.M[c]=wet?255:g===G.SNOW?28:Math.max(14,Math.min(220,35+(4-h)*108+36*v));
+      this.S[c]=wet?255:this.M[c];
+    }
   }
 }

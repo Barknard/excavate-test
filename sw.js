@@ -1,5 +1,5 @@
 // Keeps Excavate playable offline once it has been opened from the website.
-const CACHE = 'excavate-test-19-reef2';
+const CACHE = 'excavate-test-19-bramble1';
 const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
@@ -16,7 +16,7 @@ const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.m
   './src/chunks.js', './src/simwindow.js', './src/worksites.js', './src/windowterrain.js', './src/farterrain.js', './src/preserve.js',
   './src/toon.js', './src/paint.js', './src/region.js', './src/team.js', './src/vehicles.js', './src/feller.js', './src/waterfx.js', './src/crew.js', './src/radio.js', './src/ambience.js', './src/weather.js', './src/foreman.js', './src/build.js', './src/buildplan.js', './src/buildjob.js', './src/sitecards.js',
   './src/materials.js', './src/version.js', './src/machines/kit.js', './src/machines/machine.js', './src/machines/actions.js', './src/machines/bulldozer.js', './src/machines/grader.js', './src/machines/loaderbase.js', './src/machines/wheelloader.js', './src/machines/skidsteer.js', './src/machines/backhoe.js', './src/machines/truckbase.js', './src/machines/dumptruck.js', './src/machines/mixer.js', './src/machines/watertruck.js', './src/machines/flatbed.js', './src/machines/roller.js', './src/machines/roadcrew.js', './src/machines/logtruck.js', './src/machines/rockbreaker.js', './src/machines/snowplow.js', './src/machines/pickup.js', './src/machines/driller.js', './src/scenes/kit.js', './src/scenes/index.js', './src/scenes/lake.js', './src/scenes/road.js', './src/scenes/hill.js', './src/scenes/nature.js', './src/scenes/castle.js', './src/scenes/quarry.js',
-  './src/depotplan.js', './src/depot.js', './src/machines/kestrel.js', './src/machines/strata.js', './src/fieldaudio.js', './src/cargolook.js',
+  './src/depotplan.js', './src/depot.js', './src/machines/bramble.js', './src/machines/strata.js', './src/fieldaudio.js', './src/cargolook.js',
   './sounds/f-valve.mp3', './sounds/f-cut.mp3', './sounds/f-river.mp3',
   './sounds/f-load.mp3', './sounds/f-splash.mp3', './sounds/f-mud.mp3',
   './sounds/m-backhoe.mp3',

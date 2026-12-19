@@ -41,7 +41,7 @@ export class SimWindow {
     this.touched = new Uint8Array(SLOTS * SLOTS);   // window chunks that changed since they came in (saved on leaving)
     this.sig = new Float64Array(SLOTS * SLOTS);     // each window chunk's ground signature as it came in (see signature)
     this.stage = [];
-    for (let k = 0; k < SLOTS; k++) {
+    for (let k = 0; k < SLOTS*SLOTS; k++) {
       const N = FINE * FINE;
       this.stage.push({ h: new Float32Array(N), m: new Float32Array(N), w: new Float32Array(N), mat: new Uint8Array(N), under: new Uint8Array(N),
         top: new Float32Array(N), fresh: new Float32Array(N), pack: new Uint8Array(N), rock: sand.rock ? new Float32Array(N) : null,
@@ -76,7 +76,7 @@ export class SimWindow {
     }
     if (arr === s.h) return st.heightAt(x, z);
     if (arr === s.w) return st.waterAt(x, z);
-    return arr === s.m ? st.M[st.cellOf(x,z)] / 255 : 0;
+    return arr === s.m ? st.moisture(x,z) : 0;
   }
 
   // fill the whole window from the store (the start, and a reset)
@@ -152,7 +152,15 @@ export class SimWindow {
       const sz = ez > SLIDE && this.cz0 + SLOTS < NCZ ? 1 : ez < -SLIDE && this.cz0 > 0 ? -1 : 0;
       let ax = null, d = 0;
       if (sx && (!sz || Math.abs(ex) >= Math.abs(ez))) { ax = 'x'; d = sx; } else if (sz) { ax = 'z'; d = sz; }
-      if (ax) {
+      // Disjoint windows can be prepared directly. Never run the solver on
+      // dozens of intermediate strips just to catch up to a distant camera.
+      const x0=Math.max(0,Math.min(NCX-SLOTS,Math.round((fx-MAP_X0)/CHUNK)-2));
+      const z0=Math.max(0,Math.min(NCZ-SLOTS,Math.round((fz-MAP_Z0)/CHUNK)-2));
+      if(Math.max(Math.abs(x0-this.cx0),Math.abs(z0-this.cz0))>=SLOTS+1){
+        const incoming=[];
+        for(let j=0;j<SLOTS;j++)for(let i=0;i<SLOTS;i++)incoming.push([x0+i,z0+j]);
+        this.job={ax:'jump',d:1,x0,z0,incoming,prepared:0};
+      } else if (ax) {
         const incoming = [];
         for (let k = 0; k < SLOTS; k++) {
           if (ax === 'x') incoming.push([d > 0 ? this.cx0 + SLOTS : this.cx0 - 1, this.cz0 + k]);
@@ -164,7 +172,7 @@ export class SimWindow {
     const J = this.job;
     if (!J) return false;
     const t0 = now();
-    if (J.prepared < SLOTS) {
+    if (J.prepared < J.incoming.length) {
       // one incoming chunk a frame
       const [cx, cz] = J.incoming[J.prepared];
       this.prepare(cx,cz,J.prepared);
@@ -191,9 +199,9 @@ export class SimWindow {
     // itself keeps flowing through the move (row 59)
     if (s.riverU) s.riverCurrent(null);
     // the chunks going out keep their detail if they were played on
-    const outgoing = [];
-    for (let k = 0; k < SLOTS; k++) {
-      const sx = ax === 'x' ? (d > 0 ? 0 : SLOTS - 1) : k, sz = ax === 'x' ? k : (d > 0 ? 0 : SLOTS - 1);
+    const outgoing = [], jump=ax==='jump';
+    for (let k=0;k<J.incoming.length;k++){
+      const sx = jump?k%SLOTS:ax === 'x' ? (d > 0 ? 0 : SLOTS - 1) : k, sz = jump?k>>2:ax === 'x' ? k : (d > 0 ? 0 : SLOTS - 1);
       const cx = this.cx0 + sx, cz = this.cz0 + sz;
       outgoing.push([cx, cz]);
       const q = sz * SLOTS + sx;
@@ -211,6 +219,10 @@ export class SimWindow {
       if (deposited || (this.touched[q] && this.signature(sx, sz) !== this.sig[q]))
         this.store.saveFrom(cx, cz, s, n, base);
     }
+    if(jump){
+      this.cx0=J.x0;this.cz0=J.z0;
+      for(const a of [s.awake,s.dirty,s.wdirty,s.rainAt,s.rbM,s.dryB,s.riverMark])a?.fill(0);
+    }else{
     // everything moves over by one chunk
     for (const name of CELL_ARRAYS) if (s[name]) shiftArray(s[name], ax, d, n, S);
     for (const name of FLOW_ARRAYS) shiftArray(s[name], ax, d, n, S);
@@ -220,16 +232,17 @@ export class SimWindow {
     for (const nm of ['rainAt', 'rbM']) if (s[nm]) shiftArray(s[nm], ax, d, nb, BS);
     if (s.dryB) shiftArray(s.dryB, ax, d, nb, BS);
     if (s.riverMark) shiftArray(s.riverMark, ax, d, n, S);
+    if (ax === 'x') this.cx0 += d; else this.cz0 += d;
+    }
     s.springs = null; s.bedFed = false; s.pushN = 0;
     if (s.wKey) s.wKey.fill(-1);   // the water rectangles are rebuilt for the new window
-    shiftArray(this.touched, ax, d, SLOTS, 1); shiftArray(this.sig, ax, d, SLOTS, 1);
-    if (ax === 'x') this.cx0 += d; else this.cz0 += d;
+    if(!jump){shiftArray(this.touched, ax, d, SLOTS, 1); shiftArray(this.sig, ax, d, SLOTS, 1);}
     if (s.ice) { s.iceStale = true; s.iceVer++; }   // (row 95: the ice's cells moved; sim.js iceCells finds them again)
     this.place();
     // the new chunks come in
     let wet = false;
-    for (let k = 0; k < SLOTS; k++) {
-      const sx = ax === 'x' ? (d > 0 ? SLOTS - 1 : 0) : k, sz = ax === 'x' ? k : (d > 0 ? SLOTS - 1 : 0);
+    for (let k=0;k<J.incoming.length;k++){
+      const sx = jump?k%SLOTS:ax === 'x' ? (d > 0 ? SLOTS - 1 : 0) : k, sz = jump?k>>2:ax === 'x' ? k : (d > 0 ? SLOTS - 1 : 0);
       const st = this.stage[k], o = sz * S * n + sx * S;
       for (let j = 0; j < S; j++) {
         const a = j * S, b = o + j * n;

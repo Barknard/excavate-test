@@ -1,6 +1,6 @@
 # Build 19 · Living landscapes
 
-[Build 19 field notes](FIELD-NOTES.md) cover Kestrel Reef, the central depot, the optional Strata Forge, vehicle circuits, material audit, sound design and remaining test limits.
+[Build 19 field notes](FIELD-NOTES.md) cover Bramble, the 100× Preserve, river blending, aggregate bins, the central depot, the optional Strata Forge, vehicle circuits, material audit, sound design and remaining test limits.
 
 ## Scope and research
 

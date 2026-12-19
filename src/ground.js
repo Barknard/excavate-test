@@ -75,7 +75,9 @@ export class GroundQuery {
     this.plants = null;
     // the dirt tracks and their turning pads, as 1 unit cells over the map
     const w = store.world || {}, T = w.tracks || [];
-    const x0 = Math.floor(-bound - 2), z0 = Math.floor(-bound - 2), nx = Math.ceil(2 * bound + 4), nz = nx;
+    // Tracks still belong to the central basin. Remote sites reuse this read-only lookup.
+    const reach=Math.min(bound,104);
+    const x0 = Math.floor(-reach - 2), z0 = Math.floor(-reach - 2), nx = Math.ceil(2 * reach + 4), nz = nx;
     this.tx0 = x0; this.tz0 = z0; this.tnx = nx; this.tnz = nz;
     const tr = this.track = new Uint8Array(nx * nz);
     const stamp = (x, z, r) => {
@@ -151,8 +153,8 @@ export class GroundQuery {
         wet = s.w[k] > 0.02 ? 1 : s.m[k];
       }
     } else {
-      const c = st.cellOf(x, z);
-      kind = st.K[c]; under = st.U[c]; wet = st.M[c] / 255; water = st.waterAt(x, z); pack = st.P[c];
+      const local = st.regionAt(x,z), c = local.cellOf(x, z);
+      kind = local.K[c]; under = local.U[c]; wet = local.M[c] / 255; water = st.waterAt(x, z); pack = local.P[c];
       if (water > 0.02) wet = 1;
     }
     out.kind = kind; out.under = under; out.water = water; out.wet = wet; out.pack = pack;
