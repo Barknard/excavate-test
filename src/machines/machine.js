@@ -1204,7 +1204,7 @@ export class Machine {
       if (this.sand.inside(x, z, 0.2)) this.particles.spill({ x, y: this.ground(x, z) + 0.12, z }, 0, Math.max(0.15, this.wet), 2 + ((this.slip * 4) | 0), 1.2 + this.slip * 2, 2.2, fx * back, fz * back);
     }
     // through water: a bow wave, drops flying and sand stirred up (and no dust off wet ground)
-    if (f && dist > 0 && wade(this.sand, this.particles, p.x, p.z, h, f.l, f.w, this.v < 0 ? -dist : dist)) return;
+    if (f && dist > 0 && wade(this.sand, this.particles, p.x, p.z, h, f.l, f.w, this.v < 0 ? -dist : dist, this)) return;
     if (dist > 0 && Math.random() < dist * 9) {
       const d = S.dust || [[0, -1]];
       const q = d[(Math.random() * d.length) | 0];

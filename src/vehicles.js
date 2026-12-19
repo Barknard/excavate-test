@@ -103,8 +103,9 @@ export { MIX_POURS } from './machines/mixer.js';
 
 // every machine's recipe (machines/*.js), for check.mjs and anything that wants to list the fleet
 import { registerVehicle, spawnVehicle } from './framework/fleet.js';
+import { Strata, STRATA } from './machines/strata.js';
 import { ROAD_CREW, Padfoot, Reclaimer, Spreader } from './machines/roadcrew.js';
-export const RECIPES = [...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
+export const RECIPES = [STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
 
 const recipeIds = new Map();
 for (const recipe of RECIPES) {
@@ -118,12 +119,12 @@ export const NEW_MACHINES = [LogTruck, RockBreaker, Snowplow];
 // ======================================================================================================================
 //                                                    The fleet
 // ======================================================================================================================
-export const MACHINE_CLASSES = { Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Padfoot, Reclaimer, Spreader };
+export const MACHINE_CLASSES = { Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Padfoot, Reclaimer, Spreader, Strata };
 // the machines that wake up in the sandbox (the excavator and the tower crane are made in main.js); four dump trucks,
 // one for each bed colour (yellow, red, blue, green: DUMP_TRUCKS in dumptruck.js), each its own machine with its own
 // orders, teamwork and tool bar button. The Nature Preserve's yard gets the same four (preserve.js parks them all).
 // The site manager's pickup comes first: it drives the site and plans the work before the rest start (foreman.js).
-export const SANDBOX_MACHINES = [PickupTruck, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, Spreader];
+export const SANDBOX_MACHINES = [PickupTruck, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : Strata];
 // the Nature Preserve's three machines join the fleet in the preserve (?preserve=1); in the sandbox only with the
 // hidden test address index.html?newmachines=1
 const newMachinesWanted = () => typeof location !== 'undefined' && /[?&](newmachines|preserve)=1\b/.test(location.search || '');
@@ -138,24 +139,21 @@ function discsOverlap(a, ah, ax, az, b, bh, bx, bz, margin) {
 
 // One of each machine (of `kinds`; the four painted dump trucks are four kinds of their own here), scattered round the sandbox well apart from each other and from `around` (the
 // excavator), each facing its own random way. A fresh layout every time the game loads.
-export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTexture, around = { x: 0, z: 0 }, kinds }) {
+export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTexture, around = { x: 0, z: 0 }, kinds, random = Math.random, piles = [] }) {
   if (!kinds) kinds = newMachinesWanted() ? [...SANDBOX_MACHINES, ...NEW_MACHINES] : SANDBOX_MACHINES;
   const H = sand.size / 2;
   const placed = [];
   // (patches: also keep off the ground patches; only the move off a patch asks this, see below)
-  const fits = (S, x, z, heading, gap, patches, also = []) => {
+  const fits = (S, x, z, heading, gap) => {
     for (const [zo, r] of S.discs) {
       const cx = x + Math.sin(heading) * zo, cz = z + Math.cos(heading) * zo;
       if (Math.abs(cx) > H - r - 1.6 || Math.abs(cz) > H - r - 1.6) return false;
       if (Math.hypot(cx - around.x, cz - around.z) < 3 + gap + r) return false;
-      // row 109: on a ground patch (the gravel, the clay hollow, the mud) the first pick takes no notice of the patch
-      // or of the mud's water, so it draws the same spots as plain sand would; the move off the patch keeps off it
-      const onPatch = sand.keepOff && sand.keepOff(cx, cz, r);
-      if (patches && onPatch) return false;
-      if (!onPatch && sand.sample(sand.w, cx, cz) > 0.02) return false;   // never start in the sea
+      if (sand.keepOff?.(cx,cz,r) || sand.sample(sand.w,cx,cz)>.012) return false;
+      if (piles.some(p=>Math.hypot(cx-p.x,cz-p.z)<r+p.r+.25)) return false;
     }
     for (const q of placed) if (discsOverlap(S.discs, heading, x, z, q.S.discs, q.heading, q.x, q.z, gap)) return false;
-    for (const q of also) if (discsOverlap(S.discs, heading, x, z, q.S.discs, q.heading, q.x, q.z, gap)) return false;
+
     for (const o of fleet) {
       if (!o.root) continue;
       const r = o.radius ?? 1.9;
@@ -163,43 +161,32 @@ export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTe
     }
     return true;
   };
-  const out = [], moved = [];
+  const out = [];
   // the biggest machines find room first
   const order = kinds.slice().sort((A, B) => (B.SPEC.radius || 2) - (A.SPEC.radius || 2));
   for (const C of order) {
     const S = C.SPEC;
     let spot = null;
-    // wide gaps first (about 6 units between machines), narrowing only if the box gets crowded
-    for (const gap of [6, 4.5, 3, 1.5, 0.45]) {
-      for (let k = 0; k < 400 && !spot; k++) {
-        const x = (Math.random() * 2 - 1) * (H - 3), z = (Math.random() * 2 - 1) * (H - 3);
-        const heading = Math.random() * Math.PI * 2;
-        if (fits(S, x, z, heading, gap)) spot = { x, z, heading };
+    // Prefer the central yard. Expand only when the footprint cannot fit.
+    for (const [radius,gap] of [[13,1.65],[15,1.32],[17,.94],[18,.6],[21,.46],[H-4,.35]]) {
+      for (let k=0;k<260 && !spot;k++) {
+        const a=random()*Math.PI*2, d=radius*Math.sqrt(random());
+        const x=Math.cos(a)*d,z=Math.sin(a)*d,heading=random()*Math.PI*2;
+        if (fits(S,x,z,heading,gap)) spot={x,z,heading};
       }
-      if (spot) break;
+      if(spot) break;
     }
-    if (!spot) spot = { x: clamp(around.x + 10, -H + 4, H - 4), z: clamp(around.z + 10, -H + 4, H - 4), heading: Math.random() * Math.PI * 2 };
-    placed.push({ S, x: spot.x, z: spot.z, heading: spot.heading });
-    // row 109: a machine that landed on a ground patch (the gravel, the clay hollow, the mud), or on a machine moved off
-    // one, moves to the nearest free plain ground, with dice of its own. Its first spot stays taken in `placed`, moved
-    // spots are kept apart in `moved` and Math.random is not drawn, so every other machine starts exactly where it would
-    // with no patches (the crew tests keep their layouts as the ground changes)
-    const onPatch = sand.keepOff && S.discs.some(([zo, r]) => sand.keepOff(spot.x + Math.sin(spot.heading) * zo, spot.z + Math.cos(spot.heading) * zo, r));
-    if (onPatch || moved.some((q) => discsOverlap(S.discs, spot.heading, spot.x, spot.z, q.S.discs, q.heading, q.x, q.z, 1.5))) {
-      let d = ((Math.round(spot.x * 97) ^ Math.round(spot.z * 131)) | 0) || 1;
-      const dice = () => { d ^= d << 13; d ^= d >>> 17; d ^= d << 5; return (d >>> 0) / 4294967296; };
-      // out toward the sandbox's edge first (away from the middle, where the work goes on), then any way
-      let off = null;
-      const out0 = Math.atan2(spot.x - around.x, spot.z - around.z);
-      for (const [gap, fan] of [[3, 0.5], [1.5, 0.5], [3, 1], [1.5, 1], [0.45, 1]]) {
-        for (let k = 0; k < 300 && !off; k++) {
-          const a = out0 + (dice() * 2 - 1) * Math.PI * fan, rr = 2 + k * 0.06, x = spot.x + Math.sin(a) * rr, z = spot.z + Math.cos(a) * rr;
-          if (fits(S, x, z, spot.heading, gap, true, moved)) off = { x, z, heading: spot.heading };
+    // Random rejection can miss a perfectly usable slot in a crowded yard.
+    if (!spot) {
+      search: for (let d=2;d<H-2;d++) for (let j=0;j<7*d;j++) {
+        const a=j*2*Math.PI/(7*d), x=d*Math.cos(a), z=d*Math.sin(a);
+        for (const heading of [a,a+Math.PI/2,a+Math.PI,a-Math.PI/2]) {
+          if (fits(S,x,z,heading,.25)) { spot={x,z,heading}; break search; }
         }
-        if (off) break;
       }
-      if (off) { spot = off; moved.push({ S, x: spot.x, z: spot.z, heading: spot.heading }); }
     }
+    if(!spot) throw new Error('No clear start for '+S.kind);
+    placed.push({S,...spot});
     const context = { sand, audio, particles, terrain, home: { x: spot.x, z: spot.z, heading: spot.heading }, fleet, dotTexture };
     let id = recipeIds.get(C);
     if (!id) {

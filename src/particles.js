@@ -43,8 +43,9 @@ const DEAD = 0, GRAIN = 1, DUST = 2, SMOKE = 3, DROP = 4, SETTLE = 5, MIST = 6, 
 const C_SAND = [0.86, 0.72, 0.47], C_SAND_WET = [0.62, 0.48, 0.3];
 // fine specks per kind of ground (sand, soil, gravel, clay), dry and wet
 // sand, soil, gravel, clay, snow, mud, rock, red rock, grass
-const C_FINE = [C_SAND, [0.55, 0.4, 0.28], [0.68, 0.66, 0.62], [0.82, 0.55, 0.37], [0.93, 0.95, 0.98], [0.42, 0.31, 0.22], [0.58, 0.58, 0.6], [0.72, 0.4, 0.28], [0.47, 0.56, 0.3]];
-const C_FINE_WET = [C_SAND_WET, [0.4, 0.28, 0.19], [0.52, 0.5, 0.47], [0.6, 0.38, 0.24], [0.8, 0.84, 0.9], [0.3, 0.22, 0.15], [0.44, 0.44, 0.46], [0.55, 0.3, 0.2], [0.34, 0.42, 0.22]];
+// Derive the entire palette from the registry, including later materials.
+const finePalette = i => GROUND.map(g => new THREE.Color(g.gcol[i]).convertLinearToSRGB().toArray());
+const C_FINE = finePalette(0), C_FINE_WET = finePalette(2);
 const C_DUST = [0.9, 0.82, 0.66], C_DUST_LIGHT = [0.97, 0.92, 0.8];
 const C_SMOKE_LIGHT = [0.84, 0.83, 0.82];
 // dust per kind of ground: the plain dust mixed halfway to the kind's own speck colour (row 69)
@@ -52,7 +53,7 @@ const C_DUSTK = C_FINE.map((c) => c.map((v, q) => (C_DUST[q] + v) * 0.5));
 const C_DUSTK_LIGHT = C_FINE.map((c) => c.map((v, q) => (C_DUST_LIGHT[q] * 2 + v) / 3));
 const C_SNOW = [0.97, 0.98, 1.0], C_WOOD = [0.86, 0.72, 0.5], C_BARK = [0.45, 0.33, 0.22], C_SAWDUST = [0.93, 0.85, 0.68];
 const C_TURF = [0.38, 0.55, 0.24];
-const TOUCH_NAME = GROUND.map((g) => g.name.replace(/ /g, ''));   // audio.touch's names ('red rock': 'redrock')
+const TOUCH_NAME = GROUND.map(g => g.name);
 const SAND_K = 0, SOIL_K = 1, GRAVEL_K = 2, CLAY_K = 3, SNOW_K = 4, MUD_K = 5, ROCK_K = 6, RED_K = 7, GRASS_K = 8;
 const C_WATER = [0.62, 0.86, 0.95], C_WATER_LIGHT = [0.8, 0.94, 1.0], C_MIST = [0.9, 0.97, 1.0];
 // a gentle breeze toward the right of the screen, slowly breathing in strength
@@ -200,11 +201,11 @@ export class Particles {
   fineColour(p, g, wet) { if (g < 0) g = this.sand.materialAt(p.x, p.z); return (wet ? C_FINE_WET : C_FINE)[g] || C_SAND; }
 
   spray(p, n, mat) {
-    const g = this.kindOf(p, mat), c = this.fineColour(p, g, false);
-    this.grains.chips(p.x, p.y + 0.05, p.z, Math.max(1, Math.round(n * 0.7)), 0.2, 1.7, g);
-    const fine = Math.round(n * 0.35);
-    for (let k = 0; k < fine; k++) this.spawn(GRAIN, p.x, p.y + 0.05, p.z, this.rnd(1.6), 1 + Math.random() * 1.4, this.rnd(1.6), 0.1 + Math.random() * 0.06, 1.2, c, 0, 1, 0.05);
-    this.worked(p, n, g);
+    // The actual cut already travels into the bucket. Add only local
+    // contact feedback, never a second ball of simulated cargo.
+    if(this.time < this.nextCut) return;
+    this.nextCut=this.time+.11;
+    this.worked(p, Math.min(4,n), this.kindOf(p,mat));
   }
   trickle(p, n, mat) {
     const g = this.kindOf(p, mat);
@@ -228,18 +229,26 @@ export class Particles {
   spill(p, vol, moist, n, speed = 2, up = 3, dirx = 0, dirz = 0, mat, to = null) { this.grains.fling(p.x, p.y, p.z, vol, moist, n, speed, up, dirx, dirz, this.kindOf(p, mat), to); }
   drop(p, vol, moist, n, spread = 0.4, mat, to = null) { this.grains.drop(p.x, p.y, p.z, vol, moist, n, spread, this.kindOf(p, mat), to); }
   fines(p, n, wet = 0, mat) {
-    const g = this.kindOf(p, mat), c = this.fineColour(p, g, wet > 0.4);
-    for (let k = 0; k < n; k++) this.spawn(GRAIN, p.x + this.rnd(0.5), p.y + this.rnd(0.15), p.z + this.rnd(0.5), this.rnd(0.3), -0.5 - Math.random(), this.rnd(0.3), 0.11 + Math.random() * 0.07, 2, c, 0, 1, 0.05);
+    if(wet>.44 || this.time<this.nextFine || !GROUND[mat]?.delivery.ballistic) return;
+    this.nextFine=this.time+.085;
+    const c=this.fineColour(p,mat,false);
+    this.spawn(GRAIN,p.x+this.rnd(.21),p.y,p.z+this.rnd(.15),this.rnd(.12),-.72,this.rnd(.12),.033,.53,c,0,.65,.02);
   }
 
   // Layered billows: a wide faint base puff that hugs the ground, and often a brighter one that rises over it.
   // g (optional): the kind of ground it rises from, which tints it (row 69)
   dust(p, n, g = -1) {
+    const s=this.sand;
+    if(!s.inside(p.x,p.z) || s.sample(s.w,p.x,p.z)>.006 || s.sample(s.m,p.x,p.z)>.34) return;
+    if(g<0) g=s.materialAt(p.x,p.z);
+    if(!GROUND[g]?.delivery.ballistic || g===SNOW_K || g===9 || g===14) return;
+    if(this.time<this.nextDust) return;
+    this.nextDust=this.time+.075;
     const c0 = g >= 0 && g < C_DUSTK.length ? C_DUSTK[g] : C_DUST, c1 = g >= 0 && g < C_DUSTK.length ? C_DUSTK_LIGHT[g] : C_DUST_LIGHT;
     for (let k = 0; k < n; k++) {
       const x = p.x + this.rnd(0.3), y = p.y + 0.05, z = p.z + this.rnd(0.3);
-      this.spawn(DUST, x, y, z, this.rnd(0.5), 0.1 + Math.random() * 0.12, this.rnd(0.5), 0.3 + Math.random() * 0.12, 2.0 + Math.random() * 0.6, c0, 0.4, 0.24, 0.05);
-      if (Math.random() < 0.55) this.spawn(DUST, x + this.rnd(0.18), y + 0.1, z + this.rnd(0.18), this.rnd(0.35), 0.28 + Math.random() * 0.2, this.rnd(0.35), 0.18 + Math.random() * 0.08, 1.5 + Math.random() * 0.5, c1, 0.34, 0.3, 0.04);
+      this.spawn(DUST, x, y, z, this.rnd(0.5), 0.1 + Math.random() * 0.12, this.rnd(0.5), 0.16 + Math.random() * 0.08, .84 + Math.random() * .36, c0, .24, .15, 0.05);
+      if (Math.random() < 0.55) this.spawn(DUST, x + this.rnd(0.18), y + 0.1, z + this.rnd(0.18), this.rnd(0.35), 0.28 + Math.random() * 0.2, this.rnd(0.35), 0.11 + Math.random() * 0.06, .75 + Math.random() * .4, c1, .19, .16, 0.04);
     }
   }
   // snow kicked up: a bright powder puff that bursts out low and settles quickly
@@ -264,16 +273,17 @@ export class Particles {
     if (water > 0.03) {   // working in standing water: it splashes, whatever is under it
       this.splash({ x: p.x, y: s.heightAt(p.x, p.z) + water, z: p.z }, Math.min(8, 2 + q));
       if (this.waterfx) this.waterfx.ring(p.x, p.z, 0.08);
+      return;
     }
-    if (g === SNOW_K) { this.powder({ x: p.x, y, z: p.z }, Math.min(3, q)); return; }
+    if (g === SNOW_K) { if(st!=='dry') return; this.powder({ x: p.x, y, z: p.z }, Math.min(3, q)); return; }
     if (g === GRAVEL_K) {
-      this.grains.chips(p.x, y + 0.05, p.z, Math.min(4, q), 0.2, 1.4, GRAVEL_K);
+      this.grains.chips(p.x, y + 0.015, p.z, 1, 0.2, .43, GRAVEL_K);
       if (st === 'dry' && Math.random() < 0.25) this.dust({ x: p.x, y, z: p.z }, 1, GRAVEL_K);
       return;
     }
     if (g === ROCK_K || g === RED_K) {
       const c = C_FINE[g];
-      for (let k = 0; k < Math.min(5, q + 1); k++) this.spawn(GRAIN, p.x, y + 0.05, p.z, this.rnd(2.2), 1.4 + Math.random() * 1.4, this.rnd(2.2), 0.06 + Math.random() * 0.04, 1.2, c, 0, 1, 0.08);
+      for (let k = 0; k < Math.min(5, q + 1); k++) this.spawn(GRAIN, p.x, y + 0.05, p.z, this.rnd(.91), .62 + Math.random() * .48, this.rnd(.91), .031 + Math.random() * .016, 1.2, c, 0, 1, 0.08);
       if (st !== 'flooded' && water <= 0.03) this.dust({ x: p.x, y, z: p.z }, 1, g);
       return;
     }
@@ -284,7 +294,7 @@ export class Particles {
     }
     if (g === MUD_K || st === 'soupy' || st === 'mud' || st === 'slick') {   // wet clods, thrown up heavy, no dust
       const c = C_FINE_WET[g] || C_SAND_WET;
-      for (let k = 0; k < Math.min(5, q + 1); k++) this.spawn(GRAIN, p.x + this.rnd(0.2), y + 0.06, p.z + this.rnd(0.2), this.rnd(1.3), 1.3 + Math.random() * 1.1, this.rnd(1.3), 0.13 + Math.random() * 0.06, 1.4, c, 0, 1, 0.04);
+      for (let k = 0; k < Math.min(5, q + 1); k++) this.spawn(GRAIN, p.x + this.rnd(0.2), y + 0.06, p.z + this.rnd(0.2), this.rnd(.56), .4 + Math.random() * .36, this.rnd(.56), .043 + Math.random() * .03, 1.4, c, 0, 1, 0.04);
       return;
     }
     // dry ground of a dusty kind gives a puff in its own colour; damp ground holds together and gives none

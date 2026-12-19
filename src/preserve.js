@@ -2,7 +2,7 @@
 // sliding over it as a 64 x 64 window (simwindow.js), drawn in detail inside the window (windowterrain.js) and from
 // the coarse grid everywhere else (farterrain.js). The machines, hand tools and camera are the sandbox's own; this
 // file only sets the world up and does the few things the bigger world needs:
-//   - the fleet parks in two neat rows in the gravel yard, facing the camera, the tower crane between them
+//   - vehicles start scattered around the yard
 //   - the window follows the followed machine, a picked machine at work, or else the middle of the screen
 //   - real work beyond the main window runs on additional fine ground (worksites.js)
 //   - zoomed far out, machines show as big friendly icons; the whole view shows the whole map
@@ -91,35 +91,10 @@ export class Preserve {
   }
 
   // ---------------- the fleet ----------------
-  // all machines park round the edge of the yard, evenly spaced along a square well inside the gravel, each facing
-  // the yard's middle (Eddie: "space out the vehicles along the perimeter of the starting square"); the tower crane
-  // (already standing at 3, -3) stays in the middle
+  // Keep the seeded parking spots assigned by createFleet.
   setupFleet(fleet) {
     this.fleet = fleet;
     fleet.depot = this.depot;   // row 62: the crew finds the yard's piles as fleet.depot (lane C)
-    const order = ['excavator', 'bulldozer', 'loader', 'backhoe', 'skidsteer', 'dumptruck', 'grader', 'roller', 'watertruck', 'mixer', 'flatbed'];
-    const ms = fleet.filter((m) => m.kind !== 'crane' && m.root);
-    ms.sort((a, b) => (order.includes(a.kind) ? order.indexOf(a.kind) : 99) - (order.includes(b.kind) ? order.indexOf(b.kind) : 99));
-    const S = YARD - 6, per = 8 * S, gap = per / Math.max(1, ms.length);
-    // where the first one starts: the shift (less than a gap) that keeps every machine furthest from a corner, so
-    // nobody sits on a corner facing the middle askew (half a gap alone lands one on a corner for some counts)
-    let u0 = gap / 2, best = -1;
-    for (let q = 0; q < 32; q++) {
-      const s = (q + 0.5) / 32 * gap;
-      let near = Infinity;
-      for (let k = 0; k < ms.length; k++) { const c = (s + k * gap) % (2 * S); near = Math.min(near, c, 2 * S - c); }
-      if (near > best + 1e-6) { best = near; u0 = s; }
-    }
-    ms.forEach((m, k) => {
-      // walk the square from its corner nearest the camera (+x, +z)
-      let u = u0 + k * gap, x, z;
-      const side = Math.floor(u / (2 * S)), f = u - side * 2 * S - S;
-      if (side === 0) { x = -f; z = S; }
-      else if (side === 1) { x = -S; z = -f; }
-      else if (side === 2) { x = f; z = -S; }
-      else { x = S; z = f; }
-      this.park(m, x, z, Math.atan2(-x, -z));
-    });
     // Keep every machine on the same clock, even when only its map icon is drawn.
     for (const m of fleet) {
       if (m.preserveWait) continue;

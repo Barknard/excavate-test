@@ -1,5 +1,7 @@
 # Build 19 · Living landscapes
 
+[Build 19 field notes](FIELD-NOTES.md) cover the new default Strata Forge, vehicle circuits, material audit, sound design and remaining test limits.
+
 ## Scope and research
 
 The test history records material art and clay in Sprint 1, piling and geology in Sprint 2, climate transitions in Sprint 3, then shadows, the hose, wells, scanned terrain, water and machine controls through Sprint 4D. Keep those mechanics and the [Build 18 research](REALISM.md). This pass builds on those published milestones.

@@ -441,19 +441,29 @@ export class Foreman {
     const first = C.actives[0];
     if (first && this.inReach(d, first)) {
       // how fast the digger fills a bed here (sand a second, while a truck stands in reach), smoothed
-      const L = first.load || 0, was = C.rateAt && C.rateAt.t === first ? C.rateAt.load : L;
-      if (L > was) C.rate = C.rate ? C.rate * 0.9 + 0.1 * ((L - was) / TICK) : (L - was) / TICK;
-      C.rateAt = { t: first, load: L };
-    }
-    const nextOk = !first || (!oneMate && first.state === 'ready' && this.inReach(d, first) && this.fillLeft(C, first) <= this.pullIn(C, d, C.line[0]));
-    const leaving = C.trucks.some((t) => t.v && Math.abs(t.v) > 0.05 && this.role(C, t) === 'haul' && Math.hypot(t.root.position.x - p.x, t.root.position.z - p.z) < 9);
+      const load = first.load || 0;
+      if (C.rateAt?.t !== first || load < C.rateAt.load) {
+        C.rateAt = { t:first, load, start:this.now };
+      } else {
+        // Count the whole scoop cycle including curl, swing and return,
+        // rather than extrapolating a burst of grains to a full second.
+        const seconds = this.now-C.rateAt.start;
+        if (seconds>=4 && load>C.rateAt.load) {
+          const observed=(load-C.rateAt.load)/seconds;
+          C.rate=.8*(C.rate || first.fillAt()/LOAD_T)+.2*observed;
+        }
+      }
+    } else C.rateAt=null;
+    const nextOk = !first || (!oneMate && first.state === 'ready' && this.inReach(d, first) && first.load>=first.fillAt()*.55 && this.fillLeft(C, first) <= this.pullIn(C, d, C.line[0]));
+    const leaving = C.trucks.some((t) => (Math.abs(t.v) > .12*(t.dt || 1/60) || t.steps?.[0]?.loop === 'haul') && this.role(C, t) === 'haul' && Math.hypot(t.root.position.x - p.x, t.root.position.z - p.z) < 9);
     C.leaveT = leaving ? (C.leaveT || 0) + TICK : 0;
     if (C.actives.length < (oneMate ? 1 : 2) && nextOk && (!leaving || C.leaveT > 6) && (!arriving || C.arriveT > 5)) {
       // (the truck that has waited longest: first come, first served, so a truck parked by the digger is never passed over
       // for ones that came after it; trucks that joined together, as at the start, nearest first)
       let best = null, bw = Infinity, bd = Infinity;
       for (const t of C.line) {
-        if (t.parked || asleep(t) || t.load >= t.fillAt() * 0.95 || this.now < (t._fmBench || 0)) continue;
+        if (t._loop?.stage==='back' && t.steps?.length>1) continue;
+        if (t.parked || asleep(t) || this.full(t) || this.now < (t._fmBench || 0)) continue;
         const q = t.root.position, dd = Math.hypot(q.x - p.x, q.z - p.z), w = t._lineAt ?? this.now;
         if (w < bw - 0.5 || (Math.abs(w - bw) <= 0.5 && dd < bd)) { bw = Math.min(bw, w); bd = dd; best = t; }
       }
@@ -827,9 +837,16 @@ export class Foreman {
         if (t.steps && t.steps.length) return true;
         // at the road's end: another truck still backing up to the tip, tipping or pulling away from it close by waits
         // its turn here, engine on (a short while at most)
-        const D = L.D, other = D && C.trucks.some((o) => o !== t && o._loop && o._loop.crew === C && o._loop.stage === 'tip'
-          && Math.hypot(o.root.position.x - D.x, o.root.position.z - D.z) < 9);
-        if (other && (L.waitT = (L.waitT || 0) + 1) <= 12) { t.idle = 0; return true; }
+        const D = L.D, other = D && C.trucks.some(o => {
+          const leg=o._loop;
+          if(o===t || leg?.crew!==C || o.parked) return false;
+          if(leg.stage==='tip' && Math.hypot(leg.D.x-D.x,leg.D.z-D.z)<5.5) return true;
+          return leg.stage==='back' && Math.hypot(o.root.position.x-D.x,o.root.position.z-D.z)<5;
+        });
+        if (other) {
+          L.waitSince ??= this.now;
+          if (this.now-L.waitSince<18) { t.idle=0; return true; }
+        }
         // then the truck's own back-up to the tip (a load that settled a little under full still goes)
         L.stage = 'tip'; t.atHelper = null;
         if (t.load >= t.fillAt() || !t.haulNext || !t.job) return null;
@@ -839,11 +856,28 @@ export class Foreman {
       }
       if (L && L.stage === 'tip') return null;
       if (L || (t.hauling && t.hauling()) || t.incoming > 0.01 || !(t.atHelper === C.dig || this.inReach(C.dig, t)) || !t.dumpZone || !t.dumpZone.length) return null;
+      // Reserve a free alternative in the shared tip zone. Never reorder
+      // another driver's array or the cells of a scripted build.
+      if (!t.job?.build && t.dumpZone.length>1) {
+        const n=t.dumpZone.length;
+        for(let i=0;i<n;i++) {
+          const index=(t.dumpNext+i)%n, candidate=t.dumpZone[index];
+          const busy=C.trucks.some(o=>{
+            if(o===t || o.parked) return false;
+            const dest=o.target?.haul ? o.target :
+              o._loop?.crew===C && o._loop.stage!=='back' ? o._loop.D : null;
+            return dest && Math.hypot(dest.x-candidate.x,dest.z-candidate.z)<5.5;
+          });
+          if(!busy) { t.dumpNext=index; break; }
+        }
+      }
       const D = t.dumpZone[t.dumpNext % t.dumpZone.length];
       const R = haulRoad(t, { x: q.x, z: q.z, h: t.heading || 0 }, D, this.keepOff(C, t));
       if (!R || !R.pts.length) {
         // the tip right there, or no road out that keeps clear of the digger: it goes by its own route (a load just
         // under its mark goes as well)
+        const dx=D.x-q.x, dz=D.z-q.z, len=Math.hypot(dx,dz);
+        if(len>8) t._loop={stage:'tip',crew:C,D,n:{x:dz/len,z:-dx/len}};
         if (t.load >= t.fillAt() || !t.haulNext || !t.job) return null;
         t.atHelper = C.dig; t.haulNext();
         if (t.state === 'ready' && t.nextOrder) t.nextOrder();
@@ -867,12 +901,16 @@ export class Foreman {
       else if (C.slots.length) { const k = Math.max(0, (C.line || []).indexOf(t)); to = C.slots[Math.min(k, C.slots.length - 1)]; }
       const pts = to ? backRoad(t, q, to, L.n, this.keepOff(C, t)) : [];
       if (!pts.length) { t._loop = null; return null; }
+      this.stats.returns=(this.stats.returns || 0)+1;
       L.stage = 'back';
       t.state = 'driving'; t.idle = 0; t.atHelper = null;
       t.steps = pts.map((p) => ({ k: 'drive', x: p.x, z: p.z, tol: 1.2, loop: 'back' }));
       return true;
     }
-    if (L.stage === 'back' && !(t.steps && t.steps.length)) t._loop = null;
+    if (L.stage === 'back' && !t.steps?.length) {
+      this.stats.circuits=(this.stats.circuits || 0)+1;
+      t._loop = null;
+    }
     return null;
   }
   // row 91: what the haul loop's lanes keep clear of: the digger where it stands and where it will stand next, its circle

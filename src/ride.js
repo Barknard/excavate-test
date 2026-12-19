@@ -233,19 +233,22 @@ export function jolt(ride, dy, dp, dr) {
 // Driving through water: each wheel or track corner that is in water pushes a bow wave out to its side, throws up a
 // few drops, and stirs a pinch of sand into the water (which the flow carries off and drops where it slows).
 // x, z: machine centre; h: heading; hl, hw: half length and half width of the footprint; dist: distance moved (signed).
-export function wade(sand, particles, x, z, h, hl, hw, dist) {
-  if (!sand.waterOn && !sand.waterTotal) return false;
+export function wade(sand, particles, x, z, h, hl, hw, dist, machine) {
   const d = Math.abs(dist);
   if (d < 1e-4) return false;
+  if (!sand.waterOn && !sand.waterTotal) {
+    machine?.audio?.travelContact?.(machine, d, 0);
+    return false;
+  }
   const fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h), dir = dist > 0 ? 1 : -1;
-  let wet = false;
+  let depth = 0;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const lx = sx * hw, lz = sz * hl * 0.85;
     const px = x + fx * lz + rx * lx, pz = z + fz * lz + rz * lx;
     if (!sand.inside(px, pz, 0.3)) continue;
     const wd = sand.sample(sand.w, px, pz);
     if (wd < 0.008) continue;
-    wet = true;
+    depth = Math.max(depth, wd);
     // the leading corners shove water forward and out to their own side
     if (sz === dir) {
       const tx = px + fx * dir * 0.55 + rx * sx * 0.55, tz = pz + fz * dir * 0.55 + rz * sx * 0.55;
@@ -256,7 +259,8 @@ export function wade(sand, particles, x, z, h, hl, hw, dist) {
     }
     sand.churn(px, pz, 0.28, d * 0.06 * Math.min(1, wd * 8));
   }
-  return wet;
+  machine?.audio?.travelContact?.(machine, d, depth);
+  return depth > 0;
 }
 
 // A track's bottom run: how far it sags below the frame at SAG_N points from front (z = A) to back (z = -A), for the

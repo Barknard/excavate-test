@@ -29,6 +29,8 @@ import { feet, frameNo, settle, settled, takenBy, overlapAt, blocked, traffic, b
 const YELLOW = 0xf2b705, YELLOW_DK = 0xd99a00, DARK = 0x3a3e45, BLACK = 0x1f2124, STEEL = 0xd7dce3, RED = 0xc8452f;
 // count what goes into the bucket by kind of ground (call before adding vol to o.load); the load is whatever most of it is
 function loadKind(o, k, vol) {
+  const heap = o.hheap || o.heap;
+  if (heap && vol > 0) heap.inbound = k;
   const t = o.loadK || (o.loadK = new Float32Array(GROUND.length));
   if (!(o.load > 1e-6)) { t.fill(0); o.loadMat = k; }
   t[k] += vol;
@@ -1361,7 +1363,7 @@ export class Excavator {
   prints(dl, dr) {
     if (!this.terrain) return;
     const pos = this.root.position, h = this.heading;
-    wade(this.sand, this.particles, pos.x, pos.z, h, TRACK_A + 0.25, TRACK_X, (dl + dr) / 2 || Math.abs(dl) * 0.5);
+    wade(this.sand, this.particles, pos.x, pos.z, h, TRACK_A + 0.25, TRACK_X, (dl + dr) / 2 || Math.abs(dl) * 0.5, this);
     const fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
     const SP = 0.22; // shoe pitch
     [dl, dr].forEach((d, t) => {
@@ -1537,7 +1539,7 @@ export class Excavator {
         break;
       case 1: // drop the teeth into the sand
         p.r = lerp(f.r, pl.r + 0.6, k); p.y = lerp(f.y, pl.g + B - 0.18 * bt.depth, k); p.th = lerp(f.th, -1.35 + bt.entry, k);
-        if (!this.bitten && k > 0.85) { this.bitten = true; this.audio.clunk(0.7); this.haptic(15); this.particles.spray(this.pointOnBucket(TEETH), 8); }
+        if (!this.bitten && k > 0.85) { this.bitten = true; this.audio.clunk(0.7); this.haptic(15); }
         break;
       case 2: { // drag toward the machine while curling: the bucket fills
         p.r = lerp(f.r, Math.max(1.3, pl.r + 0.6 - 1.35 * bt.drag), k);
@@ -1582,7 +1584,10 @@ export class Excavator {
         const grain = GROUND[km];
         this.strain = Math.min(1, got / (dt*60) * (.42+.58*grain.density/1600));
         if (got > .03 && !(this.contactClock > 0)) {
-          this.audio.touch(grain.name,tip.x,tip.z,this.strain,this.sand.groundFeel(tip.x,tip.z).state);
+          const state = this.sand.groundFeel(tip.x,tip.z).state;
+          this.audio.touch(grain.name,tip.x,tip.z,this.strain,state);
+          if (state !== 'flooded' && ['gravel','cobbles','crushed stone','road base','rubble'].includes(grain.name))
+            this.audio.field.play('cut', this.strain, this.audio.mainBus);
           this.contactClock = .24;
         }
         this.contactClock = Math.max(0,(this.contactClock || 0)-dt);
@@ -1593,7 +1598,7 @@ export class Excavator {
         this.audio.setScrape(0);
         this.strain = 0;
         p.r = lerp(f.r, pl.r - 0.2, k); p.y = lerp(f.y, Math.max(pl.g, this.dumpGround()) + B + 1.3, k); p.th = lerp(f.th, -2.6, k);
-        if (this.load > 1 && Math.random() < dt * 20) this.particles.trickle(this.pointOnBucket(TEETH), 1, this.loadMat);
+        // Actual lip losses are emitted by stepBucket.
         break;
       case 4: // swing round to the dump side
         p.swing = this.swingAt(f.swing, this.dump.sw, k, p, dt);
@@ -1613,7 +1618,7 @@ export class Excavator {
           // bed catches them and its heap grows as they land), else onto the ground, where they build the heap
           this.pourOut(CAPACITY * dt / (d * 0.85), lip, c, tr);   // (row 86: a slow, steady stream over most of the tip)
           this.particles.fines(lip, 2, this.loadMoist, this.loadMat);
-          if (!tr && this.loadMat !== 2 && Math.random() < dt * 10) this.particles.dust({ x: gx, y: this.ground(gx, gz) + 0.1, z: gz }, 2);
+          if (!tr && this.loadMoist < .32 && this.loadMat !== 2 && Math.random() < dt * 4) this.particles.dust({ x: gx, y: this.ground(gx, gz) + 0.1, z: gz }, 1, this.loadMat);
           this.audio.setPour(1);
         } else if (this.load <= 0) this.audio.setPour(0);
         break;

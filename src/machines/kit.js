@@ -77,6 +77,8 @@ export function loadLook(k) {
 }
 // count what goes into a load by kind (call before adding vol to o.load); the load is whatever most of it is
 export function loadKind(o, k, vol) {
+  const heap = o.hheap || o.heap;
+  if (heap && vol > 0) heap.inbound = k;
   const t = o.loadK || (o.loadK = new Float32Array(GROUND.length));
   if (!(o.load > 1e-6)) { t.fill(0); o.loadMat = k; }
   t[k] += vol;
@@ -345,6 +347,7 @@ export const HEFT = {
     shift: { p: 0.028, tool: 0.143, y: 0.01, reach: 2.7, max: 0.04 } },
   padfoot: { mass:2.2, spread:1.45, bounce:.22, lean:.04, freq:2.5, damp:.78 },
   reclaimer: { mass:2.05, spread:1.25, bounce:.45, lean:.07, freq:2.32, damp:.55, ruts:true },
+  strata: { mass:.85, spread:2, bounce:.1, lean:.02, freq:2.4, damp:.86 },
   spreader: { mass:1.42, spread:1.2, bounce:.58, lean:.11, freq:2.5, damp:.40, ruts:true },
   roller: { mass: 1.9, spread: 1.5, bounce: 0.25, lean: 0.04, freq: 2.3, damp: 0.75 },
 };
@@ -363,6 +366,7 @@ export function steerWheel(root, name, x, r, w, z, sx, rim, opts = {}) {
 // an axle: both wheels in one spinning group named `name`
 export function axle(root, name, xs, r, w, z, rim, opts = {}) {
   const g = new THREE.Group(); g.name = name; g.position.set(0, r, z);
+  g.rotation.order = 'ZXY'; // suspension roll outside wheel spin
   g.userData.contact = { r, xs: [Math.max(...xs), Math.min(...xs)] };
   const b = new CB();
   for (const x of xs) wheel(b, r, w, Math.sign(x), rim, { ...opts, x });

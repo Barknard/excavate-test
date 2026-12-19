@@ -1,5 +1,5 @@
 // The sounds of the place itself, under the machines: wind, running water, the sea, and birds in the trees.
-// Everything is made in code with Web Audio (no recordings) and kept very quiet: a bed the children barely notice,
+// Web Audio blends synthesis with irregular stream takes at low levels: a bed the children barely notice,
 // never a tune and never a reward. What plays follows where the camera looks, a couple of times a second:
 //   wind   always a little; stronger up high (the peaks, the snowfield, the canyon rims) and when zoomed far out
 //   water  a babbling brook where water moves near the middle of the view (the river, a hose trench, a breach)
@@ -89,6 +89,7 @@ export class Ambience {
     this.windBP.frequency.setTargetAtTime(260 + L.wind * 260 + Math.random() * 160, now, 2.5);
     this.whBP.frequency.setTargetAtTime(1100 + Math.random() * 700, now, 3);
     this.brookG.gain.setTargetAtTime(L.brook * 0.035, now, TC);
+    if (L.brook > .12) A.field.play('river', 1, this.brookG);
     this.seaG.gain.setTargetAtTime(L.sea * 0.05, now, TC);
   }
 

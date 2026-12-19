@@ -27,10 +27,10 @@
 //   heap.draw()                               rebuilds the mesh if the sand moved (call after sync and slosh)
 
 import * as THREE from 'three';
-import { toonGradient } from './toon.js';
+import { cargoMaterial, cargoTypes } from './cargolook.js';
 import { GROUND } from './materials.js';
 
-const _c = new THREE.Color(), _hv = new THREE.Vector3();
+const _c = new THREE.Color(), _wet = new THREE.Color(), _hv = new THREE.Vector3();
 // slosh: a lean (push over g) under SLOSH_HOLD spills nothing; past it, this share of an edge's sand over the wall per
 // frame per unit of lean past the most it has already slumped to goes over (tools/world/loadheap.mjs: a full bucket's
 // swing loses under 5%, a hard stop dumps, a truck's ordinary haul loses a little once)
@@ -53,6 +53,8 @@ export class LoadHeap {
     // a column of h (metres) holds h * per of load
     this.per = this.cap / (this.fullH * N);
     this.h = new Float32Array(N); this.fl = new Float32Array(N);
+    this.texture = new Float32Array(N * 3);
+    this.families = new Float32Array(N * 3);
     this.col = new Float32Array(N * 3); this.wet = new Float32Array(N); this.lump = new Float32Array(N); this.tn = new Float32Array(N).fill(0.75); this.ch = new Float32Array(N);
     this.tmp = new Float32Array(N); this.top = new Float32Array(N); this.kd = new Float32Array(8); this.kt = new Float32Array(8);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) this.fl[j * nx + i] = this.floorFn ? this.floorFn(this.cx(i), this.cz(j)) : 0;
@@ -65,6 +67,8 @@ export class LoadHeap {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('families', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('cargo', new THREE.BufferAttribute(new Float32Array(V * 4), 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     const idx = new Uint16Array(nx * nz * 6);
     let m = 0;
@@ -73,7 +77,7 @@ export class LoadHeap {
       idx[m++] = a; idx[m++] = c; idx[m++] = b; idx[m++] = b; idx[m++] = c; idx[m++] = d;
     }
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    if (!MTL) MTL = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: toonGradient() });
+    if (!MTL) MTL = cargoMaterial();
     this.mesh = new THREE.Mesh(g, MTL);
     this.mesh.name = 'loadHeap'; this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.visible = false;
     this.mesh.frustumCulled = false;
@@ -99,8 +103,9 @@ export class LoadHeap {
   add(vol, x, z, moist, mat) {
     if (!(vol > 0)) return;
     const nx = this.nx, nz = this.nz, g = GROUND[mat] || GROUND[0];
-    const gc = g.gcol, h = moist < 0.35 ? gc[0] : moist < 0.75 ? gc[1] : gc[2];
-    _c.set(h);
+    const gc = g.gcol, type = cargoTypes[mat] || cargoTypes[0];
+    const blend = Math.min(2, Math.max(0, moist * 2)), loIndex = blend < 1 ? 0 : 1;
+    _c.set(gc[loIndex]).lerp(_wet.set(gc[loIndex+1]), blend-loIndex);
     const tn = 0.9 + this.rnd() * 0.2;
     // its kind's angle of repose for a fresh heap: dry, damp (steepest), soaked (slumps)
     const lo = g.loose || [34, 44, 30], ang = moist < 0.5 ? lo[0] + (lo[1] - lo[0]) * moist * 2 : lo[1] + (lo[2] - lo[1]) * Math.min(1, (moist - 0.5) * 2);
@@ -128,6 +133,8 @@ export class LoadHeap {
       this.h[q] = h0 + a;
       // the top takes the colour of what fell on it
       const c3 = q * 3;
+      for (let j=0; j<3; j++) this.families[c3+j] += (type[j+3]-this.families[c3+j])*k;
+      for (let j=0; j<3; j++) this.texture[c3+j] += (type[j]-this.texture[c3+j])*k;
       this.col[c3] += (_c.r * tn - this.col[c3]) * k; this.col[c3 + 1] += (_c.g * tn - this.col[c3 + 1]) * k; this.col[c3 + 2] += (_c.b * tn - this.col[c3 + 2]) * k;
       this.wet[q] += (moist - this.wet[q]) * k;
       this.tn[q] += (tA - this.tn[q]) * k; this.ch[q] += (cA - this.ch[q]) * k;
@@ -158,6 +165,13 @@ export class LoadHeap {
 
   // follow the machine's load: in at the last hit, out at the lip; tilt slides the heap toward the lip
   sync(load, moist, mat, tilt = 0) {
+    // Use the incoming scoop for the new surface, even when a different
+    // material still accounts for most of the load.
+    if (this.inbound != null && load > this.total) {
+      mat = this.inbound;
+      moist = this.inboundWet ?? moist;
+    }
+    this.inbound = this.inboundWet = null;
     if (this.owe > load) this.owe = load;
     const d = load - this.owe - this.total;
     if (d > 1e-4) {
@@ -199,6 +213,11 @@ export class LoadHeap {
       if (this.l < 1.5 || (this.nc > 1 && !this.hasHit)) {   // (in a bucket, even one heap lands off to its own side; in a bed, sand lies where its grain landed)
         const c = ((this.fr++ / 4) | 0) % this.nc; x = Math.max(-this.w * 0.3, Math.min(this.w * 0.3, x + this.co[c * 2])); z = Math.max(this.l * 0.15, Math.min(this.l * 0.85, z + this.co[c * 2 + 1])); }   // (kept off the walls: a heap moved to a wall would go over it at the first swing)
       this.add(d, x, z, moist, mat | 0);
+      // Large transfers (including a prefilled hopper) must settle before
+      // their first visible frame. Ordinary grains still use just two passes.
+      if (d > this.cap*.12) {
+        for (let i=0;i<20;i++) { this.relax(); if (!this.settling) break; }
+      }
       this.hasHit = false;
     } else { this.idle++; if (d < -1e-4) this.take(-d); }
     if (this.total <= 0) { this.mesh.visible = false; return; }
@@ -219,7 +238,7 @@ export class LoadHeap {
     const nx = this.nx, nz = this.nz, H = this.h, F = this.fl;
     const gz = sz0 + lz, gx = lx;
     // still, and leaning no more than when it last settled: nothing to do
-    if (!this.dirty && Math.abs(gz - this.gz0) < 0.01 && Math.abs(gx - this.gx0) < 0.01) return;
+    if (!this.dirty && !this.settling && Math.abs(gz - this.gz0) < 0.01 && Math.abs(gx - this.gx0) < 0.01) return;
     this.gx0 = gx; this.gz0 = gz;
     let moved = 0;
     const KD = this.kd, KT = this.kt, T = this.top, L = this.lump, C = this.col, W = this.wet, TN = this.tn, CH = this.ch;
@@ -241,11 +260,14 @@ export class LoadHeap {
           H[q] -= m; H[p] += m; T[q] -= m; T[p] += m; moved += m;
           const kq = m / (H[p] + 1e-6), q3 = q * 3, p3 = p * 3;
           C[p3] += (C[q3] - C[p3]) * kq; C[p3 + 1] += (C[q3 + 1] - C[p3 + 1]) * kq; C[p3 + 2] += (C[q3 + 2] - C[p3 + 2]) * kq;
+          for (let i=0; i<3; i++) this.families[p3+i] += (this.families[q3+i]-this.families[p3+i])*kq;
+          for (let i=0; i<3; i++) this.texture[p3+i] += (this.texture[q3+i]-this.texture[p3+i])*kq;
           W[p] += (W[q] - W[p]) * kq; TN[p] += (TN[q] - TN[p]) * kq; CH[p] += (CH[q] - CH[p]) * kq;
           if (H[q] <= 0) break;
         }
       }
     }
+    this.settling = moved > .0005;
     if (moved > 1e-4) this.dirty = true;
   }
 
@@ -323,19 +345,31 @@ export class LoadHeap {
     this.dirty = false;
     const nx = this.nx, nz = this.nz, H = this.h, F = this.fl, L = this.lump, cv = this.cv;
     const g = this.mesh.geometry, pos = g.attributes.position.array, nor = g.attributes.normal.array, col = g.attributes.color.array;
+    const cargo = g.attributes.cargo.array;
     let any = false;
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
       // the corner: mean of the sand round it; bare corners sit a little under the floor
-      let s = 0, c = 0, f = 0, r = 0, gg = 0, b = 0, k = 0;
+      let s = 0, c = 0, f = 0, r = 0, gg = 0, b = 0, k = 0, soil=0, grit=0, detail=0, wet=0, gravel=0, rock=0, asphalt=0;
       for (let b2 = -1; b2 <= 0; b2++) for (let a2 = -1; a2 <= 0; a2++) {
         const ii = i + a2, jj = j + b2; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
         const q = jj * nx + ii; f += F[q]; k++;
-        if (H[q] > 1e-4) { s += H[q] + L[q] * (0.5 + 0.5 * Math.sin(q * 12.9898 + this.lph)); c++; r += this.col[q * 3]; gg += this.col[q * 3 + 1]; b += this.col[q * 3 + 2]; }
+        if (H[q] > 1e-4) {
+          gravel+=this.families[q*3]; rock+=this.families[q*3+1]; asphalt+=this.families[q*3+2];
+          soil+=this.texture[q*3]; grit+=this.texture[q*3+1]; detail+=this.texture[q*3+2]; wet+=this.wet[q];
+          s += H[q] + L[q] * (0.5 + 0.5 * Math.sin(q * 12.9898 + this.lph)); c++; r += this.col[q * 3]; gg += this.col[q * 3 + 1]; b += this.col[q * 3 + 2]; }
       }
       const v = j * (nx + 1) + i, fl = f / k;
       // a corner on the heap's edge (some neighbours bare) sits lower, so the heap's rim slopes to the floor
       cv[v] = c ? fl + s / k : fl - 0.03;
-      if (c) any = true;
+      if (c) {
+        any = true;
+        g.attributes.families.setXYZ(v,gravel/c,rock/c,asphalt/c);
+        const a = v*4;
+        cargo[a]=soil/c; cargo[a+1]=grit/c; cargo[a+2]=detail/c; cargo[a+3]=wet/c;
+        // Stable sub-cell relief. Only affect the display, never the load balance.
+        const scale = Math.min(.023, s/k*.18) * (grit+.32*soil)/c;
+        cv[v] += scale * Math.sin(47.36*v+this.lph);
+      }
       pos[v * 3] = -this.w / 2 + i * this.dx; pos[v * 3 + 1] = cv[v]; pos[v * 3 + 2] = j * this.dz;
       if (c) { col[v * 3] = r / c; col[v * 3 + 1] = gg / c; col[v * 3 + 2] = b / c; }
     }
@@ -345,6 +379,8 @@ export class LoadHeap {
       const ax = hl - hr, az = hd - hu, ay = 2 * Math.min(this.dx, this.dz), l = Math.hypot(ax, ay, az);
       nor[v * 3] = ax / l; nor[v * 3 + 1] = ay / l; nor[v * 3 + 2] = az / l;
     }
+    g.attributes.families.needsUpdate = true;
+    g.attributes.cargo.needsUpdate = true;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.color.needsUpdate = true;
     this.mesh.visible = any;
   }

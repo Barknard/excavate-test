@@ -2,8 +2,9 @@
 // solver. Tools are sampled by distance so throughput is independent of FPS.
 import * as THREE from 'three';
 import { RoadRoller } from './roller.js';
+import { LoadHeap } from '../loadheap.js';
 import { KIND } from '../materials.js';
-import { CB, BK, DK, ST, WH, OR, Y, TAU, HEFT, box, rbox, cyl, axle, cab, marker, lamp, lampMarker, tailLamps, stack, mats } from './kit.js';
+import { CB, BK, DK, ST, WH, OR, Y, TAU, HEFT, box, rbox, cyl, steerWheel, cab, marker, lamp, lampMarker, tailLamps, stack, mats } from './kit.js';
 
 function spec(kind,label,speed,pitch) {
   return {...RoadRoller.SPEC, kind,label,speed,voice:{kind:'diesel',pitch,gain:.42}};
@@ -80,12 +81,6 @@ class StripMachine extends RoadRoller {
         b.add(box(1.79,.73,.085),paint,0,1.47,.88+sign*.605,sign*.13,0,0);
       }
       b.addT(box(1.84,.14,.05),mats().hazard,0,1.48,1.56);
-      const stones=new THREE.Group(); stones.name='chips';
-      const g=new CB();
-      for(let i=0;i<8;i++) for(let j=0;j<5;j++)
-        g.add(new THREE.DodecahedronGeometry(.165),[0x777776,0x9c927f,0x5b574d][(i+j)%3],
-          (i-3.5)*.21,.05+.10*Math.cos(i*3+j),(.22*(j-2)),i,j,.3,false);
-      g.build(stones); stones.position.set(0,1.62,.88); root.add(stones);
     } else {
       for(const sign of [-1,1]) {
         b.add(rbox(.17,.63,1.08),paint,sign*.97,.43,0);
@@ -96,19 +91,40 @@ class StripMachine extends RoadRoller {
       b.addT(box(1.43,.15,.04),mats().hazard,0,.78,1.61);
     }
     b.build(root);
-    axle(root,'rear',[-.82,.82],.49,.36,-1.13,Y);
-    axle(root,'nose',[-.82,.82],.49,.36,1.13,Y);
+    for (const z of [-1.13,1.13]) for (const x of [-.82,.82])
+      steerWheel(root, (z>0?'nose':'rear')+(x>0?'R':'L'), x,.49,.36,z,Math.sign(x),Y);
     return root;
   }
   rig() {
-    this.nose=this.part('nose'); this.rear=this.part('rear');
-    this.rotor=this.part('toolRotor'); this.chips=this.part('chips');
+    this.wheels=['noseL','noseR','rearL','rearR'].map(name=>({
+      hub:this.part(name), spin:this.part(name+'Spin')
+    }));
+    this.rotor=this.part('toolRotor');
+    if (this.spec.kind==='spreader') {
+      this.chips=new LoadHeap({w:1.61,l:1.01,nx:13,nz:9,cap:CHIPS,fullH:.45,wallH:.61});
+      this.loadMesh=this.chips.mesh;
+      this.loadMesh.name='loadMesh';
+      this.loadMesh.position.set(0,1.22,.375);
+      this.root.add(this.loadMesh);
+    }
   }
   animate(dt) {
-    this.nose.rotation.x=this.rear.rotation.x=this.travel/.49;
-    this.nose.rotation.y=THREE.MathUtils.clamp(this.kappa*1.2,-.4,.4);
+    // The chassis turns about its centre. Each tyre steers round its
+    // own kingpin, with the inside tyre tracing the shorter arc.
+    const k=THREE.MathUtils.clamp(this.kappa,-1/this.spec.turnR,1/this.spec.turnR);
+    this.steerVis+=(k-this.steerVis)*(1-Math.exp(-dt*9));
+    const delta=this.travel-(this.lastTravel || 0);
+    this.lastTravel=this.travel;
+    for (const {hub,spin} of this.wheels) {
+      const a=1-hub.position.x*this.steerVis, b=hub.position.z*this.steerVis;
+      hub.rotation.y=Math.atan2(b,a);
+      spin.rotation.x+=delta*Math.hypot(a,b)/.49;
+    }
     this.rotor.rotation.x+=dt*this.work*(this.chips?7:18);
-    if(this.chips) this.chips.position.y=1.12+.50*this.aggregate/CHIPS;
+    if(this.chips) {
+      this.chips.sync(this.aggregate || 0,.04,KIND.crushedstone);
+      this.chips.draw();
+    }
     else this.rotor.position.y=.41-.12*this.work;
   }
   rollTool(dt,v) {
@@ -133,6 +149,7 @@ export class Reclaimer extends StripMachine {
     const got=s.cutBelow(x,z,.175,s.heightAt(x,z)-.075,.32,this.mo,{steep:true,bevel:0});
     if(!got) return;
     const mix=[KIND.asphalt,KIND.gravel,KIND.cobbles,KIND.crushedstone,KIND.rubble].includes(this.mo.mat);
+    if (mix) this.audio?.touch('gravel',x,z,.38);
     s.addMound(x,z,.225,got,this.mo.v,mix?KIND.roadbase:this.mo.mat,true);
     if(Math.random()<.07) this.particles?.dust({x,y:s.heightAt(x,z)+.04,z},1);
   }
@@ -155,6 +172,7 @@ export class Spreader extends StripMachine {
     const amount=Math.min(.092,this.aggregate);
     s.addMound(x,z,.178,amount,.04,KIND.crushedstone,true);
     this.aggregate-=amount;
+    this.audio?.touch('gravel',x,z,.23);
   }
 }
 

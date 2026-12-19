@@ -474,13 +474,13 @@ export class MixerTruck extends TruckBase {
       H.x += (x - H.x) * e; H.z += (z - H.z) * e;
       this.easeBoom(this.poseFor(H.x, H.z, this._pose), Math.min(1, dt * 12));
       this.drumSpeed = P.water ? 1.2 : -2.5;
-      this.pourFx(P, dt, x, z);
+      this.pourFx(P, dt, x, z, o.build ? this.loadMat : KIND.concrete);
       return 0.8;
     } };
   }
   // what comes out of the hose's mouth: grains of the pour falling (just for show; the pour itself is laid above), or
   // a stream of water
-  pourFx(P, dt, x, z) {
+  pourFx(P, dt, x, z, material) {
     const M = this.hoseL;
     M.updateWorldMatrix(true, false);
     const T = _v.set(0, -1, 0).applyMatrix4(M.matrixWorld);
@@ -490,7 +490,7 @@ export class MixerTruck extends TruckBase {
       if (Math.random() < dt * 4) this.particles.splash({ x, z }, 2);
       return;
     }
-    if (Math.random() < 0.6) this.particles.pour(T, g, 2, P.mat >= 0 ? P.moist : PUMP_WET, P.mat >= 0 ? P.mat : this.loadMat);
+    if (Math.random() < 0.6) this.particles.pour(T, g, 2, P.mat >= 0 ? P.moist : PUMP_WET, P.mat >= 0 ? P.mat : material);
   }
   // the stop sign or a drive (making way for a friend) while the boom is out: it folds up first
   update(dt, time) {

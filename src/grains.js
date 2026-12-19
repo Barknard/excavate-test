@@ -310,7 +310,7 @@ export class Grains {
     this.ax[i3] = a.x; this.ax[i3 + 1] = a.y; this.ax[i3 + 2] = a.z;
     this.ang[i] = Math.random() * 6.283;
     this.spin[i] = 4 + Math.random() * 8;
-    this.r[i] = r; this.vol[i] = vol; this.moist[i] = moist;
+    this.r[i] = vol>0 ? r : r*.33; this.vol[i] = vol; this.moist[i] = moist;
     this.bounced[i] = 0;
     this.t[i] = state === ROLL ? 0.5 + Math.random() * 0.6 : 3;
     this.gm[i] = mat >= 0 && mat < GROUND.length ? mat : -1;
@@ -395,10 +395,15 @@ export class Grains {
   // small for a whole grain goes now and then, on average all of it) up into the bucket (`to`, which catches them: its takeGrain puts them in the load), aimed to reach (tx, ty, tz) in
   // about T seconds. Returns the sand thrown; the caller puts the rest straight into the load.
   toss(vol, x, y, z, tx, ty, tz, moist, mat, to, each = 0.3, T = 0.22) {
+    // The rest stays against the cutting edge and is credited directly
+    // to the load by the caller. Damp cohesive cuts rarely scatter.
+    vol *= (.15 + .85*(GROUND[mat]?.delivery.ballistic ?? .4))*(1-.64*Math.min(1,moist));
+    if (this.sand.sample(this.sand.w,x,z)>.02) return 0;
+    T *= .78;
     const n = Math.min(3, Math.floor(vol / each + Math.random()));   // on average vol / each grains
     if (n < 1 || !(vol > 0)) return 0;
     const v = vol, vx = (tx - x) / T, vy = (ty - y) / T + 0.5 * GRAV * T, vz = (tz - z) / T;
-    for (let k = 0; k < n; k++) this.spawn(x + this.rnd(0.25), y + 0.04, z + this.rnd(0.25), vx + this.rnd(0.5), vy + this.rnd(0.4), vz + this.rnd(0.5), this.size(moist) * 0.85, v / n, moist, FLY, mat, to);
+    for (let k = 0; k < n; k++) this.spawn(x + this.rnd(.09), y + .015, z + this.rnd(.09), vx + this.rnd(.14), vy + this.rnd(.1), vz + this.rnd(.14), this.size(moist) * .46, v / n, moist, FLY, mat, to);
     return v;
   }
 
@@ -422,7 +427,7 @@ export class Grains {
     return vol;
   }
 
-  chips(x, y, z, n, moist = 0.2, speed = 1.6, mat = -1) { this.fling(x, y, z, 0, moist, n, speed, 2.6, 0, 0, mat); }
+  chips(x, y, z, n, moist = 0.2, speed = 1.6, mat = -1) { this.fling(x, y, z, 0, moist, n, speed, .78, 0, 0, mat); }
 
   roll(x, z, dirx, dirz, moist = 0.2, mat = -1) {
     const s = this.sand;
@@ -460,7 +465,7 @@ export class Grains {
     const wet = s.inside(x, z) ? s.sample(s.w, x, z) : 0;
     if (this.hybrid && wet <= 0.02) {
       // (the hybrid: it lies as a grain, its sand still in it, until it melts in: see update's PILE)
-      if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1);
+      if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);
       this.st[i] = PILE; this.still[i] = 0; this.age[i] = 0; this.p[i3 + 1] = g + this.r[i] * CR;
       return;
     }
@@ -472,7 +477,7 @@ export class Grains {
       this.st[i] = REST; this.t[i] = 0.25; this.p[i3 + 1] = g;
       return;
     }
-    if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1);
+    if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);
     this.st[i] = ROLL;
     this.t[i] = 0.2 + Math.random() * 0.4 + (1 - Math.min(1, this.moist[i] * 1.5)) * 0.3;   // dry grains roll further
     this.p[i3 + 1] = g + this.r[i] * 0.7;

@@ -98,6 +98,7 @@ export class TruckBase extends Machine {
     if (a <= 0) return 0;
     this.loadMoist = (this.loadMoist * this.load + moist * a) / (this.load + a);
     loadKind(this, mat >= 0 && mat < GROUND.length ? mat | 0 : 0, a);
+    if (this.heap) this.heap.inboundWet = moist;
     this.load += a;
     this.idle = 0;
     return a;

@@ -58,7 +58,11 @@ const newRandSeed = () => {
 };
 const SEED = URL_SEED || newRandSeed();
 const H = SIZE / 2;
-const HOME = { x: -4, z: -4, heading: Math.random() * Math.PI * 2 };   // near the middle, facing a random way
+let parkingSeed=SEED;
+function parkingRandom() {
+  parkingSeed=(Math.imul(1664525,parkingSeed)+1013904223)>>>0;
+  return parkingSeed/4294967296;
+}
 const CLOSE_SPAN = 16;     // world units across the shorter side of the screen in close-up view (zoom changes it)
 const MIN_SPAN = 6, MAX_SPAN = PRESERVE ? PRESERVE_SPAN : SIZE * 1.5;
 const LAYOUT = 5;          // bump when the world changes size, so old saved zoom and sand are left behind
@@ -138,16 +142,29 @@ sand.onUserSpring = (x, z) => {
 };
 registerVehicle('excavator', { cls: Excavator, spec: { kind: 'excavator', steer: 'track' }, actions: ['drive','dig','carry','dump'] });
 registerVehicle('crane', { cls: TowerCrane, spec: { kind: 'crane' }, actions: ['lift'] });
+const piles=preserve?.store.world.piles || [];
+function centralSpot(radius,other) {
+  for(let i=0;i<600;i++) {
+    const a=parkingRandom()*Math.PI*2,d=2.8+parkingRandom()*(i<100?3.3:9);
+    const x=Math.cos(a)*d,z=Math.sin(a)*d;
+    if(other && Math.hypot(x-other.x,z-other.z)<6.8) continue;
+    if(sand.keepOff?.(x,z,radius) || sand.sample(sand.w,x,z)>.012) continue;
+    if(piles.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+radius)) continue;
+    return {x,z,heading:parkingRandom()*Math.PI*2};
+  }
+  return {x:other?4:-4,z:0,heading:0};
+}
+const HOME=centralSpot(3);
 const excavator = spawnVehicle('excavator', { sand, audio, particles, terrain, home: { ...HOME } });
 const fleet = [excavator];
 excavator.fleet = fleet;
 // the tower crane stands in the middle of the sandbox (second in the tray); placed first so the others park clear of it.
-// It sits a little to screen right of the excavator's home, so its mast never hides the excavator from the camera.
-const crane = spawnVehicle('crane', { sand, audio, particles, fleet, dotTexture: particles.dotTexture, home: { x: 3, z: -3 } });
+// Each start reserves separate clear sites for the mast and digging arm.
+const crane = spawnVehicle('crane', { sand, audio, particles, fleet, dotTexture: particles.dotTexture, home: centralSpot(2.5,HOME) });
 fleet.push(crane);
-createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME });
+createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME, random:parkingRandom, piles });
 particles.grains.setFleet(fleet);   // row 67: flung grains bounce off machine bodies from the first dig, not only after the first pour
-if (preserve) preserve.setupFleet(fleet);   // the preserve parks them all in rows in its yard
+if (preserve) preserve.setupFleet(fleet);
 for (const m of fleet) m.startHome = { ...m.home };
 const marker = new Marker(sand);
 fleet.onTeam = (a, b) => { marker.link(a, b); wakeRender(); };
@@ -243,7 +260,7 @@ const selMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true
 const selMats = [selMat(0x2a2118), selMat(0xfff3c4)];
 let selFor = null, selT = 0;
 const selLocal = new THREE.Matrix4(), selQ = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
-function bracketGeometry(hx, hy, hz, t) {
+function bracketGeometry(hx, hy, hz, t, floorOnly = false) {
   // 8 corners, each with three arms running along the box edges
   const pos = [];
   const bar = (x0, y0, z0, x1, y1, z1) => {
@@ -255,7 +272,7 @@ function bracketGeometry(hx, hy, hz, t) {
     }
   };
   const L = Math.min(hx, hz) * 0.55, Ly = hy * 0.3;
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const top of [0, 1]) {
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const top of floorOnly ? [0] : [0, 1]) {
     const x = sx * hx, z = sz * hz, y = top ? hy : 0.1, dy = top ? -Ly : Ly;   // the bottom ones sit on the ground, not in it
     bar(x, y, z, x - sx * L, y, z);
     bar(x, y, z, x, y, z - sz * L);
@@ -270,8 +287,10 @@ function buildSelBox(m) {
   selFor = m; selT = 0;
   if (!m) { selBox.visible = false; return; }
   const hs = m.halfSize || { x: 1.3, y: 2.2, z: 2.2 }, pad = 0.22;
-  const outer = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, 0.09), selMats[0]);
-  const inner = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, 0.045), selMats[1]);
+  // Leave the suspended core and the rotating rings clear in the close camera.
+  const hover = m.kind === 'strata';
+  const outer = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, hover ? .06 : .09, hover), selMats[0]);
+  const inner = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, hover ? .032 : .045, hover), selMats[1]);
   outer.renderOrder = 20; inner.renderOrder = 21;
   for (const o of [outer, inner]) { o.frustumCulled = false; selBox.add(o); }
   selBox.visible = true;
@@ -310,7 +329,7 @@ scene.add(selBox);
 
 // ---------------- camera ----------------
 const cam = {
-  target: new THREE.Vector3(HOME.x + 3, BED + 0.5, HOME.z + 3),
+  target: new THREE.Vector3(0, BED + 0.5, 0),
   vel: new THREE.Vector3(),
   ppu: 50,           // CSS pixels per world unit
   view: store.data.view === 'whole' ? 'whole' : 'close',
@@ -535,7 +554,7 @@ function updateCamera(dt) {
 }
 
 // ---------------- what the finger does: a hand tool or a machine ----------------
-function select(s) {
+function select(s, keepView = false) {
   // (row 93) null puts down the picked machine or tool: nothing picked, the machine's running orders carry on
   if (s === null) {
     if (input.sel === null) return;
@@ -554,7 +573,8 @@ function select(s) {
   else {
     buildSelBox(s);
     if (!s.isAwake() && !input.asleep) s.tapOnMachine();
-    cam.follow = s;
+    if (keepView) { cam.follow = null; cam.vel.set(0, 0, 0); }
+    else cam.follow = s;
     extras.onSelect(s);
   }
   toolbar.show(s, input.brushR);
@@ -695,7 +715,7 @@ input.setBrush(store.data.brush || 'L');
 scene.add(input.load, input.hand);
 const toolbar = new Toolbar({
   onTool(id) { audio.unlock(); select(id); },
-  onMachine(m) { audio.unlock(); if (!started) { started = true; daylight.start(); } select(m); },
+  onMachine(m) { audio.unlock(); if (!started) { started = true; daylight.start(); } select(m, true); },
   onSize(v) { input.hooks.setBrush(v); },
   onReset() { audio.unlock(); resetSandbox(); if (audio.ready) audio.tock(); },
   tucked: !!store.data.trayTucked,

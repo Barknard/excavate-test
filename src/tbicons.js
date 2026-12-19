@@ -165,6 +165,9 @@ export const TRAY = {
     <circle cx="45" cy="42" r="14" fill="#686d70" stroke-width="6" stroke-dasharray="5 4"/><circle cx="45" cy="42" r="6" fill="#ffd049"/>${wheel(15,48,9)}`),
   reclaimer: wrap(`<path fill="#ef852f" d="M4 42V23H30V9H49V24H60V42Z"/><path fill="#b7e2ec" d="M33 22V12H46V22Z"/>
     <circle cx="32" cy="48" r="9" fill="#868b90" stroke-dasharray="3 2" stroke-width="5"/>${wheel(12,47,9)}${wheel(53,47,9)}`),
+  strata: wrap(`<path d="M5 44H59V51H5Z" fill="#ffab32"/><path d="M16 43L9 29L24 33H41L55 29L48 43Z" fill="#783dc7"/>
+    <path d="M32 6L42 16L37 29H26L21 16Z" fill="#ff9226"/><ellipse cx="32" cy="19" rx="21" ry="8" transform="rotate(-27 32 19)" stroke="#149eaa" stroke-width="3" fill="none"/>
+    <ellipse cx="13" cy="36" rx="10" ry="6" fill="#4dfff3"/><ellipse cx="51" cy="36" rx="10" ry="6" fill="#4dfff3"/><path d="M8 55Q31 61 56 55" stroke="#823dcc" fill="none" stroke-width="3"/>`),
   spreader: wrap(`<path fill="#159b92" d="M4 43V26H9V10H28V25H32L39 37H53V43Z"/><path fill="#b7e2ec" d="M12 23V13H25V23Z"/>
     <path fill="#8e8a7a" d="M33 20L42 12L54 15L60 21Z"/><path fill="#36bcaa" d="M30 20H61L54 36H38Z"/>${wheel(13,47,10)}${wheel(48,47,8)}`),
   roller: wrap(`

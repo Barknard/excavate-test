@@ -1,11 +1,10 @@
-// Every sound in Excavate is made in code with Web Audio: six-cylinder diesel, hydraulic pump whine, track clank,
-// bucket scrape and clunk, pouring sand, hose water. Real machine sounds only: no music, no voices (the one exception
-// is the machines' walkie-talkie babble, radioTalk, which has no real words), no reward chimes. Everything runs through
-// a gentle limiter and a low overall volume.
+// Original Web Audio synthesis, machine recordings and event-driven accents.
+import { FieldAudio, fieldFiles } from './fieldaudio.js';
 
 export class Audio {
   constructor() {
     this.ctx = null;
+    this.field = new FieldAudio(this);
     this.volume = 0.55;   // parent setting, 0..1 (always well under the device maximum)
     this.muted = false;
     this.ready = false;
@@ -40,7 +39,7 @@ export class Audio {
     this.master = c.createGain();
     this.master.gain.value = 0;
     this.master.connect(this.limiter).connect(c.destination);
-    this.master.gain.setTargetAtTime(this.volume * 0.6, c.currentTime, 0.3);
+    this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.6, c.currentTime, 0.3);
     // row 85: the excavator's own sounds go through mainBus, which fades and pans with where it is on screen
     [this.mainBus, this.mainPan] = this.spatialBus();
     this.outBus = this.mainBus;
@@ -59,7 +58,8 @@ export class Audio {
     // A six-cylinder diesel recorded into a loop in code: one exhaust pulse per firing with a little
     // cylinder-to-cylinder unevenness, a ringing engine block, and the injector clatter diesels are known for.
     // Playback speed is engine speed, so the whole sound rises and falls together like a real engine.
-    const [bodyBuf, clatBuf] = this.makeEngineBuffers();
+    this._voiceBufs = this.makeEngineBuffers();
+    const [bodyBuf, clatBuf] = this._voiceBufs;
     this.eng = c.createGain(); this.eng.gain.value = 0;
     this.engBody = c.createBufferSource(); this.engBody.buffer = bodyBuf; this.engBody.loop = true;
     this.engClat = c.createBufferSource(); this.engClat.buffer = clatBuf; this.engClat.loop = true;
@@ -91,18 +91,9 @@ export class Audio {
     const g2 = c.createGain(); g2.gain.value = 0.25;
     this.hydOsc.connect(hydBP); this.hydOsc2.connect(g2).connect(hydBP);
     hydBP.connect(this.hyd);
-    const hydN = c.createBufferSource(); hydN.buffer = this.noise; hydN.loop = true;
-    const hydHP = c.createBiquadFilter(); hydHP.type = 'highpass'; hydHP.frequency.value = 3800;
-    const hydNG = c.createGain(); hydNG.gain.value = 0;
-    hydN.connect(hydHP).connect(hydNG).connect(this.hyd);
     this.hyd.connect(this.dst());
-    // (row 88: the old relief-valve squeal under strain is gone; strain now only leans the pump note down a little)
-    this.strainOsc = c.createOscillator(); this.strainOsc.type = 'triangle'; this.strainOsc.frequency.value = 1250;
-    const sv = c.createOscillator(); sv.frequency.value = 7; const svg = c.createGain(); svg.gain.value = 18;
-    sv.connect(svg).connect(this.strainOsc.frequency);
-    this.strainG = c.createGain(); this.strainG.gain.value = 0;
-    this.strainOsc.connect(this.strainG).connect(this.dst());
-    for (const s of [this.hydOsc, this.hydOsc2, hydN, this.strainOsc, sv]) s.start();
+    this.hydOsc.start();
+    this.hydOsc2.start();
     this.hydV = 0;
     this.lugS = 0; this.loadX = 0; this.strainX = 0; this.lugArmed = true; this.chuffT = -9; this.surgeT = -9;   // row 101
     this.chuffs = [];   // row 101: when the last chuffs sounded, fleet wide (at most CHUFF_PER_S a second)
@@ -270,7 +261,7 @@ export class Audio {
     if (this.hydRec) { this.set(this.hydRecG.gain, pv * 0.2 * this.hydRecL, pv > 0 ? 0.3 : 0.45); this.set(this.hydRec.playbackRate, (0.9 + pv * 0.14 - strain * 0.04) * this.hydJit, 0.4); }
     this.set(this.hyd.gain, pv * 0.04 * (this.hydRec ? 0.3 : 1), 0.3);
     this.set(this.hydBP.frequency, (300 + pv * 220 - strain * 40) * this.rate, 0.3);
-    this.set(this.strainG.gain, 0, 0.12);
+    this.field.pressure(this, v, this.mainBus);
     this.strainX = strain || 0;
     return this.mainLug();   // row 101: true on the frame the excavator chuffs
   }
@@ -308,6 +299,7 @@ export class Audio {
   // one exhaust chuff: the diesel's breath out when the load comes on: a soft low puff of air, a little breath on top
   // and a faint low knock of the stack. Short and gentle, well under the engine. v about 1; pitch per machine.
   chuff(t, v = 1, pitch = 1) {
+    this.field.play('load', v, this.dst(), pitch);
     const c = this.ctx;
     const s = c.createBufferSource(); s.buffer = this.brown;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
@@ -677,6 +669,20 @@ export class Audio {
   dst() { return this.outBus || this.master; }
   via(bus, fn) { const o = this.outBus; this.outBus = bus || null; try { fn(); } finally { this.outBus = o; } }
 
+  travelContact(machine, distance, depth) {
+    const state = machine.heft?.state;
+    const key = depth >= .008 ? 'water' :
+      state === 'mud' || state === 'soupy' || state === 'slick' ? 'mud' : null;
+    if (machine.lastSurface !== key) {
+      machine.lastSurface = key;
+      machine.nextContact = 0;
+    }
+    if (!key || !this.ready || (machine.nextContact -= distance) > 0) return;
+    machine.nextContact = .56 + Math.random() * .82;
+    const { x, z } = machine.root.position;
+    this.touch(key, x, z, key === 'water' ? Math.min(.95, .21 + depth * 3) : .34 + .25 * (machine.slip || 0));
+  }
+
   // audio.touch(kind, x, z, strength): a machine (or a falling tree, a dropped log) touches something and it makes its
   // own short sound. kind: 'sand' | 'soil' | 'dirt' | 'grass' | 'gravel' | 'rock' | 'redrock' | 'clay' | 'mud' |
   // 'snow' | 'water' | 'tree' (a creak) | 'treefall' (a tree coming down) | 'log' (a log or trunk set down) | 'wood'
@@ -687,7 +693,7 @@ export class Audio {
   // damp ground keeps its own sound, soupy / mud / slick ground squelches (clay keeps its thicker squelch), slush is
   // wet snow, soaked sand or soil sounds duller, and flooded ground (standing water) splashes.
   touch(kind, x = null, z = null, strength = 0.6, state = null) {
-    if (!this.ready || this.muted) return false;
+    if (!this.ready || this.muted || this.volume <= .01) return false;
     let k = TOUCH_ALIAS[kind] || kind;
     if (state && TOUCH[k] && !TOUCH_SOLID[k]) {
       if (state === 'flooded') k = 'water';
@@ -710,6 +716,7 @@ export class Audio {
     if (v < 0.04) return false;
     this.touchAt[k] = t + spec.gap * (0.8 + Math.random() * 0.4);
     this.touchEnds.push(t + spec.dur);
+    const accent = k === 'water' ? 'splash' : k === 'mud' ? 'mud' : null;
     const recs = (SOUND_FILES.touch[k] || []).map((f) => this.samples[f]).filter(Boolean);
     const rec = recs.length ? recs[Math.floor(Math.random() * recs.length)] : null;
     // pan it to where it is on screen (one short-lived panner, only when it is off to one side)
@@ -717,6 +724,7 @@ export class Audio {
     let pn = null;
     if (sp && Math.abs(sp.pan) > 0.05) { pn = c.createStereoPanner(); pn.pan.value = sp.pan; pn.connect(this.master); setTimeout(() => { try { pn.disconnect(); } catch (e) { /* gone */ } }, (Math.max(spec.dur, rec ? rec.buf.duration / 0.9 : 0) + 0.5) * 1000); }
     this.via(pn, () => {
+      if (accent && this.field.play(accent, v, this.dst())) return;
       if (rec && spec.slice) this.playSlice(rec, t, v * (spec.rec || 0.5), spec.dur);
       else if (rec) this.playClip(rec, t, v * (spec.rec || 0.5), spec.rate || 1);
       else spec.play(this, t, v);
@@ -725,7 +733,7 @@ export class Audio {
   }
 
   // ---------- real recordings (sounds/) ----------
-  // Fetched and decoded one at a time after the first tap, smallest job first, so start-up stays quick on the iPad;
+  // Fetched and decoded one at a time after the first tap, common sounds first, so start-up stays quick on the iPad;
   // until a file has loaded (or if it never does, e.g. offline before the first visit), the code-made sound plays.
   // this.samples[path] = { buf, level } where level evens out how loud each recording is (SOUND_LEVEL).
   loadSamples() {
@@ -733,7 +741,8 @@ export class Audio {
     if (this.samplesStarted || typeof fetch !== 'function') return;
     this.samplesStarted = true;
     const one = (e) => (e && typeof e === 'object' ? e.f : e);
-    const files = [...new Set([...Object.values(SOUND_FILES.machine).map(one), ...Object.values(SOUND_FILES.touch).flat(), ...Object.values(SOUND_FILES.extra).map(one)])].filter(Boolean);
+    const files = [...new Set([SOUND_FILES.machine.excavator.f, SOUND_FILES.extra.hydraulics.f, ...fieldFiles,
+      ...Object.values(SOUND_FILES.machine).map(one), ...Object.values(SOUND_FILES.touch).flat(), ...Object.values(SOUND_FILES.extra).map(one)])].filter(Boolean);
     const base = (typeof document !== 'undefined' && document.baseURI) || '';
     const next = (i) => {
       if (i >= files.length) return;
@@ -777,6 +786,7 @@ export class Audio {
     this.excRec = this.loopSource(rec, c.currentTime + 0.05);
     this.excRec.connect(this.excG).connect(this.mainBus);
     this.excLevel = rec.level;
+    this.wander(this.excRec.playbackRate);
   }
 
   // one whole short recording (a rock landing, a log thud, a squelch), a touch faster or slower each time
@@ -949,19 +959,77 @@ export class Audio {
   // the voice is guessed from the recipe's voice numbers, and failing that it is the plain shared diesel.
   // at (optional): the machine's position, read live ({ x, z }, e.g. its root.position), or call setPos(x, z) instead;
   // without either it sounds from the middle of the view as before
+  liftVoice(at) {
+    const A=this;
+    let nodes;
+    function start() {
+      if (!A.ready || nodes) return;
+      const [bus,pan]=A.spatialBus(), c=A.ctx, osc=c.createOscillator(), g=c.createGain();
+      osc.frequency.value=87; g.gain.value=0;
+      osc.connect(g).connect(bus); osc.start();
+      nodes={bus,pan,osc,g,place:{last:[-1,9]},rpm:-1};
+    }
+    function stop() {
+      if (!nodes) return;
+      const {g,osc}=nodes;
+      A.set(g.gain,0,.14);
+      osc.stop(A.ctx.currentTime+.76);
+      nodes=null;
+    }
+    return {
+      start,stop,
+      setEngine(rpm,running) {
+        if (!running) return stop();
+        start();
+        if(!nodes) return;
+        A.place(nodes.place,nodes.bus,nodes.pan,at);
+        if(Math.abs(nodes.rpm-rpm)<.02) return;
+        nodes.rpm=rpm;
+        A.set(nodes.osc.frequency,83+rpm*59,.32);
+        A.set(nodes.g.gain,.012+.024*rpm,.25);
+      },
+      setWork(v) {
+        if(v>.5 && nodes) A.field.play('cut',.32,nodes.bus,.865);
+      },
+      horn() { A.via(nodes?.bus,()=>A.horn(1.21,.29)); },
+      setMove(){},rev(){},beepReverse(){}
+    };
+  }
+
   machineVoice({ pitch = 1, gain = 0.5, kind = 'diesel', id = null, at = null } = {}) {
+    if (id === "strata") return this.liftVoice(at);
     const A = this;
     gain = Math.max(0, Math.min(1, gain));
+    if (id === 'loader') id = 'wheelloader';
     id = id || VOICE_GUESS[`${kind}:${pitch}:${gain}`] || null;
     const P = Object.assign({}, MACHINE_SOUND_BASE, (id && MACHINE_SOUND[id]) || {});
     const lpBase = (kind === 'big' ? 300 : kind === 'small' ? 560 : 400) * P.lp;
     const st = { n: null, want: false, rpm: 0, running: false, work: 0, move: 0, back: false, beepT: 0, clankT: 0, revT: -9, last: [-1, -1, -1, -1], hissT: -9, moved: 0, slosh: 0, at, load: 0, armed: true, chuffT: -9, surgeT: -9, fl: -1 };
     const now = () => A.ctx.currentTime;
     const set = (p, v, tc) => p.setTargetAtTime(v, now(), tc);
+    const ent = id && SOUND_FILES.machine[id];
+    const attachRecording = (n, t, starting) => {
+      const rec = ent && A.samples[ent.f];
+      if (!rec) return;
+      n.rec = rec;
+      n.sg = A.ctx.createGain();
+      n.sg.gain.value = 0;
+      n.smp = A.loopSource(rec, t);
+      n.drift = A.wander(n.smp.playbackRate);
+      n.smp.connect(n.sg).connect(n.bus);
+      if (starting) {
+        n.sg.gain.setValueAtTime(0, t);
+        n.sg.gain.linearRampToValueAtTime(gain * rec.level * .8, t + 1.1);
+      }
+      set(n.cg.gain, .12 * P.clat * .3, .22);
+      n.flB = A.ctx.createGain();
+      n.flB.gain.value = 0;
+      n.fl.connect(n.flB).connect(n.sg.gain);
+      st.fl = st.last[1] = -1;
+    };
     const build = () => {
       if (!A.ready || st.n) return !!st.n;
       const c = A.ctx, t = c.currentTime;
-      if (!A._voiceBufs) A._voiceBufs = A.makeEngineBuffers();
       const [bodyBuf, clatBuf] = A._voiceBufs;
       const [bus, pan] = A.spatialBus();
       const out = c.createGain(); out.gain.value = 0;
@@ -1006,24 +1074,12 @@ export class Audio {
       out.gain.linearRampToValueAtTime(gain * 0.12, t + 0.4);
       out.gain.linearRampToValueAtTime(gain * 0.42, t + 0.9);
       out.gain.linearRampToValueAtTime(gain * 0.26, t + 1.6);
-      // a real recording of this kind of machine (sounds/, SOUND_FILES.machine), when it has loaded: it carries the
-      // sound and the code-made diesel drops underneath it as body
-      let smp = null, sg = null;
-      const ent = id && SOUND_FILES.machine[id];
-      const rec = ent && A.samples[ent.f];
-      if (rec) {
-        sg = c.createGain(); sg.gain.value = 0;
-        smp = A.loopSource(rec, t + 0.5);
-        smp.connect(sg).connect(bus);
-        sg.gain.setValueAtTime(0, t + 0.5); sg.gain.linearRampToValueAtTime(gain * rec.level * 0.8, t + 1.6);
-        cg.gain.value *= 0.3;
-      }
       // row 101: the rough flutter of a lugging diesel, made silent and only turned up under load
       const fl = c.createOscillator(); fl.type = 'sine'; fl.frequency.value = (7 + Math.random() * 2) * pitch;
       const flA = c.createGain(); flA.gain.value = 0; fl.connect(flA).connect(out.gain);
-      let flB = null; if (sg) { flB = c.createGain(); flB.gain.value = 0; fl.connect(flB).connect(sg.gain); }
       fl.start(t);
-      st.n = { out, body, clat, lp, whine, wbp, wg, rum, rg, rlp, x, turbo, tg, smp, sg, rec, bus, pan, fl, flA, flB, place: { last: [-1, 9] }, settle: t + 1.7 };
+      st.n = { out, body, clat, lp, whine, wbp, wg, rum, rg, rlp, x, turbo, tg, cg, bus, pan, fl, flA, place: { last: [-1, 9] }, settle: t + 1.7 };
+      attachRecording(st.n, t + .5, true);
       st.fl = -1;
       st.last.fill(-1);
       return true;
@@ -1048,7 +1104,7 @@ export class Audio {
         if (n.hyg) { n.hyg.gain.cancelScheduledValues(t); n.hyg.gain.setValueAtTime(n.hyg.gain.value, t); n.hyg.gain.linearRampToValueAtTime(0, t + 0.6); }
         A.pumps.delete(n);
         for (const g of [n.flA.gain, n.flB && n.flB.gain]) if (g) { g.cancelScheduledValues(t); g.setValueAtTime(0, t); }
-        for (const s of [n.body, n.clat, n.whine, n.rum, n.turbo, n.smp, n.hy, n.hyw, n.fl]) { if (s) try { s.stop(t + 1.6); } catch (e) { /* already stopped */ } }
+        for (const s of [n.body, n.clat, n.whine, n.rum, n.turbo, n.smp, n.drift, n.hy, n.hyw, n.fl]) { if (s) try { s.stop(t + 1.6); } catch (e) { /* already stopped */ } }
         if (n.x) n.x.stop(t);
         setTimeout(() => { try { n.out.disconnect(); n.wg.disconnect(); n.rg.disconnect(); n.bus.disconnect(); if (n.pan) n.pan.disconnect(); } catch (e) { /* ignore */ } }, 1900);
       },
@@ -1061,6 +1117,8 @@ export class Audio {
         A.place(n.place, n.bus, n.pan, st.at);
         const t = now();
         if (t < n.settle) return;
+        // Crossfade even if the engine started before its sample decoded.
+        if (ent && !n.sg && A.samples[ent.f]) attachRecording(n, t, false);
         const bump = Math.max(0, 1 - (t - st.revT) / 1.2);
         const surge = Math.max(0, 1 - (t - st.surgeT) / 0.7);
         const r = Math.min(1.2, rpm + Math.sin(bump * Math.PI) * 0.6 + Math.sin(surge * Math.PI) * 0.25);
@@ -1082,18 +1140,27 @@ export class Audio {
         v = Math.max(0, Math.min(1, v || 0));
         st.work = v;
         const n = st.n; if (!A.ready || !n) return;
-        if (Math.abs(v - st.last[3]) < 0.02) return;
+        const wantsPump = v > .2 && A.samples[SOUND_FILES.extra.hydraulics.f] &&
+          !A.pumps.has(n) && A.pumps.size < PUMP_MAX;
+        const crossed = (v > .2) !== (st.last[3] > .2);
+        if (!wantsPump && !crossed && Math.abs(v - st.last[3]) < .02 && !(v === 0 && st.last[3])) return;
+        if (id !== 'pickup') A.field.pressure(n, v, n.bus, gain);
         st.last[3] = v;
         // a real hydraulic pump and valves under the work, made the first time the machine works
-        const hr = !n.hy && v > 0.05 && A.samples && A.samples[SOUND_FILES.extra.hydraulics.f];
+        const hr = wantsPump && A.samples[SOUND_FILES.extra.hydraulics.f];
         if (hr) { n.hyg = A.ctx.createGain(); n.hyg.gain.value = 0; n.hy = A.loopSource(hr, now()); n.hy.connect(n.hyg).connect(n.bus); n.hyl = hr.level; n.hyj = 0.95 + Math.random() * 0.1; n.hyw = A.wander(n.hy.playbackRate); }
         // row 88: the pump hum only when the work is real (v over 0.2), and at most PUMP_MAX machines hum at once
         const pv = v > 0.2 ? (v - 0.2) / 0.8 : 0;
         if (n.hy) {
-          const on = pv > 0 && (A.pumps.has(n) || A.pumps.size < PUMP_MAX);
-          if (on) A.pumps.add(n); else A.pumps.delete(n);
+          const on = pv > 0;
+          if (on) A.pumps.add(n);
+          else if (A.pumps.delete(n)) {
+            n.hy.stop(now() + 1.6);
+            n.hyw.stop(now() + 1.6);
+          }
           set(n.hyg.gain, on ? pv * 0.12 * gain * n.hyl : 0, on ? 0.35 : 0.5);
           set(n.hy.playbackRate, (0.9 + pv * 0.12) * pitch * n.hyj, 0.4);
+          if (!on) n.hy = n.hyw = n.hyg = null;
         }
         set(n.wg.gain, pv * 0.012 * gain * 2 * (n.hy ? 0.4 : 1), 0.3);
         set(n.wbp.frequency, (280 + pv * 180) * pitch, 0.3);
