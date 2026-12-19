@@ -793,11 +793,13 @@ export class Extras {
   }
 
   // a tap on the sand: toys hop, crabs hide, the gull flies off, the worker waves
-  poke(w) {
+  poke(w,tool) {
     if (!w) return false;
     let hit = false;
     for (const t of this.toys) {
       if (t.st !== 'out' || Math.hypot(t.x - w.x, t.z - w.z) > t.spec.r + 0.35) continue;
+      // A pour targets the ground even when it lands directly on a stone.
+      if(tool==='bucket' && toyRockVolume(t.k))continue;
       const hop = t.spec.hop ?? 1;
       t.vy = 1.6 * hop; t.hop = 0.6; t.yaw += 0.6 * hop; hit = true;
       if (t.k === 'duck' && this.audio.squeak) this.audio.squeak();

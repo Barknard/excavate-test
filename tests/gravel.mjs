@@ -70,3 +70,18 @@ test('a fresh dry bite retains its own moisture above a larger wet load',()=>{
   heap.hit(.33,.8);heap.sync(60,.65,o.loadMat);heap.draw();
   assert.ok(heap.kind.some((k,q)=>k===KIND.gravel && heap.h[q]>.015 && heap.wet[q]<.12));
 });
+
+test('a bucket tap on a loose rock pours onto it without triggering the toy hop',async()=>{
+  const {Extras}=await import('../src/extras.js');
+  const {Input}=await import('../src/input.js');
+  const toy={x:0,z:0,k:'rock',st:'out',spec:{r:.46,hop:.5},vy:0};
+  const extras={toys:[toy],crabs:[],gull:{},worker:{}};
+  let poured=false;
+  const i=Object.assign(Object.create(Input.prototype),{
+    hooks:{poke:(w,mode)=>Extras.prototype.poke.call(extras,w,mode)},
+    tapHose:()=>false,tower:()=>{poured=true;},bucketMat:KIND.sand
+  });
+  i.toolUp({mode:'bucket',cur:{x:0,z:0}},true);
+  assert.equal(toy.vy,0);
+  assert.ok(poured);
+});

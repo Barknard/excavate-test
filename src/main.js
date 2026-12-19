@@ -114,7 +114,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.52);color:#fff8ec;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.3 · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.3a · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -731,7 +731,7 @@ const input = new Input({
     panBy,
     select,
     commanded,
-    poke: (w) => extras.poke(w) | crew.poke(w),
+    poke: (w,tool) => extras.poke(w,tool) | crew.poke(w),
     stamp: (w, r) => extras.stamp(w, r),
     props: () => fleet.props || extras,   // what the hand can pick up (the preserve's logs and rocks join the toys)
     trip: preserve ? (m, w, opts) => preserve.trip(m, w, opts) : null,
@@ -809,6 +809,10 @@ world.use('ground', step => sand.step(step))
   .use('hose', step => hose.update(step))
   .use('weather', step => weather.update(step), 2);
 let awakeClock = 0;
+// A boom can reach into view with its chassis outside the work radius.
+// Test the container itself, including the long side of a perspective view.
+const loadView=new THREE.Frustum(),loadProjection=new THREE.Matrix4();
+const loadBounds=new THREE.Sphere();
 let last = performance.now(), time = 0, quiet = 0;
 function wakeRender() { quiet = 0; }
 
@@ -826,13 +830,21 @@ function frameBody(now) {
   const dtSim = Math.min(dt, world.dt * world.maxSteps);
   time += dtSim;
   let busy = world.advance(dtSim, preserve ? 8 : Infinity);
+  if(cam.view!=='whole')loadView.setFromProjectionMatrix(
+    loadProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   for(const m of fleet){
     const h=m.hheap||m.heap||m.hopper||(m.chips?.setDetail ? m.chips : null);
     if(!h?.setDetail)continue;
     const p=m.root.position;
     const near=cam.view!=='whole' && Math.hypot(p.x-cam.target.x,p.z-cam.target.z) <
       Math.max(16,Math.hypot(camera.right,camera.top/Math.sin(cam.elev))+5+(h.detail?3:0));
-    h.setDetail(near,dtSim);
+    let visible=near;
+    if(!visible && cam.view!=='whole'){
+      h.mesh.getWorldPosition(loadBounds.center);
+      loadBounds.radius=h.l+h.w+(h.detail?2:1);
+      visible=loadView.intersectsSphere(loadBounds);
+    }
+    h.setDetail(visible,dtSim);
   }
   // Keep the same graded parcels in flight throughout a zoom.
   particles.grains.close=cam.view!=='whole';
@@ -969,7 +981,7 @@ document.body.classList.add('ready');
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=195',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=196',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 

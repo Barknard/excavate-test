@@ -652,7 +652,7 @@ export class Input {
     const craneTap = p.mode === 'machine' && this.machine && this.machine.kind === 'crane';
     // (row 40) nor on a rock or a log the picked rock breaker or feller is about to work (workTap)
     const workPick = quick && p.cur && p.mode === 'machine' && !this.isMoveMode(this.machine) && !this.isDrillMode(this.machine) && !!this.pickWork(this.machine, p.cur, p.x, p.y);
-    const poked = quick && p.cur && this.hooks.poke && !craneTap && !workPick ? this.hooks.poke(p.cur) : false;
+    const poked = quick && p.cur && this.hooks.poke && !craneTap && !workPick ? this.hooks.poke(p.cur,p.mode) : false;
     if (p.mode === 'machine') { this.machineUp(p, quick); return; }
     if (p.mode === 'shovel') {
       if (quick && !p.cur) this.tapScenery(p.x, p.y);

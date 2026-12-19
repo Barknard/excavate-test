@@ -59,6 +59,6 @@ Run `node --test tests/burial.mjs` for the recipe, cover, slope, digging and con
 
 Loose aggregate now draws from the same distribution of stone shades on terrain, during a pour and in a load. Nearby deposits and buckets use the same contact shadow profile. The visible piece count falls with distance and device quality. The size of each piece and the stored amount stay fixed. Compacting the ground beds the stones down. A fresh bite carries its own moisture into the surface, even over wetter cargo.
 
-Use a gravel tap on damp ground to test the hand bucket. Only sand should stamp a castle. Check the individual grains at the start and end of a pour. Compare bin 03 with a loader bucket, a truck bed and the tipped pile at similar zoom. Repeat with crushed stone, road base and rubble. The old look switch has been retired. The badge displays b19.3. A tab that starts with cached code can offer Reload for update once the new files are ready.
+Use a gravel tap on damp ground to test the hand bucket. Only sand should stamp a castle. Check the individual grains at the start and end of a pour. Compare bin 03 with a loader bucket, a truck bed and the tipped pile at similar zoom. Repeat with crushed stone, road base and rubble. The old look switch has been retired. The badge displays b19.3a. A tab that starts with cached code can offer Reload for update once the new files are ready.
 
 Run node --test tests/gravel.mjs for coverage of the hand bucket, moisture, close and distant trickles, contact shading and compaction.

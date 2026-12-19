@@ -544,8 +544,8 @@
     // Check the release URL after it starts so the browser checks this build now.
     window.addEventListener('load',function(){
       const badge=document.getElementById('build-badge');
-      if (badge && !badge.textContent.startsWith('b19.3') && navigator.onLine) {
-        navigator.serviceWorker.register('./sw.js?release=195',{updateViaCache:'none'}).catch(()=>{});
+      if (badge && !badge.textContent.startsWith('b19.3a ') && navigator.onLine) {
+        navigator.serviceWorker.register('./sw.js?release=196',{updateViaCache:'none'}).catch(()=>{});
       }
     },{once:true});
     navigator.serviceWorker.addEventListener('controllerchange', function () {
