@@ -343,10 +343,10 @@ export class WellDriller extends Machine {
           const sand = this.sand;
           if (sand && sand.inside(tx, tz, 0.3)) {
             const g = sand.heightAt(tx, tz);
-            if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx, tz, 28);
+            if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx, tz, 12);
             if (this.particles && this.particles.water) {
               for (let i = 0; i < 14; i++) {
-                this.particles.water({ x: tx + (Math.random() - 0.5) * 0.25, y: g + 0.18 + Math.random() * 0.25, z: tz + (Math.random() - 0.5) * 0.25 }, 0.35);
+                this.particles.water({ x: tx + (Math.random() - 0.5) * 0.25, y: g + 0.18 + Math.random() * 0.25, z: tz + (Math.random() - 0.5) * 0.25 }, { x: Math.random()-0.5, y: 1.7 + Math.random(), z: Math.random()-0.5 }, 1);
               }
             }
             if (this.particles && this.particles.spray) this.particles.spray({ x: tx, y: g + 0.15, z: tz }, 8);

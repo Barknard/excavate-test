@@ -214,6 +214,8 @@ export function truck(b, num) {
 export function dumpBed(d, BL, BW, BH2) {
   for (const z of [0.35, 0.95, 1.55, 2.15]) d.add(box(BW * 0.9, 0.06, 0.06), DK, 0, -0.03, z, 0, 0, 0, false);
   for (const sx of [-1, 1]) {
+    for (let i=0;i<4;i++) d.add(box(.068,BH2*.87,.095),YD,sx*BW*.5,BH2*.55,BL*(.09+.27*i),-.14,0,0,false);
+    d.add(box(.094,.055,BL),DK,sx*BW*.5,BH2+.105,BL*.5,0,0,0,false);
     D.boltLine(d, [sx * (BW / 2 + 0.022), BH2 + 0.06, 0.2], [sx * (BW / 2 + 0.022), BH2 + 0.06, BL - 0.2], 7, side(sx), 0.9);
     D.number(d, 7, sx * (BW / 2 + 0.004), BH2 * 0.55, 1.25, side(sx), 0.9);
     D.stripe(d, sx * (BW / 2 + 0.002), BH2 * 0.2, 1.25, 0.44, side(sx));
@@ -324,6 +326,19 @@ export function excUpper(up, cx, cz, P0) {
   for (const sx of [-1, 1]) D.pinBoss(up, P0.x + sx * 0.342, P0.y, P0.z, side(sx), 0.08);
   D.hose(up, [[P0.x + 0.12, 0.62, 0.3], [P0.x + 0.1, 0.8, 0.6], [P0.x + 0.08, 1.05, 0.9]], 0.022);
   D.hose(up, [[P0.x - 0.12, 0.62, 0.3], [P0.x - 0.1, 0.8, 0.6], [P0.x - 0.08, 1.05, 0.9]], 0.022);
+  D.roofKit(up,cx,2,cz,.96,1.12,Y);
+  // Service deck, perforated exhaust shroud, bumper corners and access step.
+  up.add(D.rbox(.72,.24,.79,.062),DK,.55,.736,-.76);
+  for (let i=0;i<7;i++) up.add(box(.55,.038,.048),BK,.55,.865,-1.04+i*.094,-.23,0,0,false);
+  for (let i=0;i<5;i++) up.f(cyl(.082,.038),ST,-.75,1.08+i*.064,-.75);
+  for (const side of [-1,1]) {
+    up.add(D.rbox(.19,.27,.51,.05),DK,side*1.09,.187,-1.33);
+    up.add(box(.05,.052,1.83),BK,side*1.14,.09,-.165,0,0,0,false);
+    up.add(box(.055,.045,.44),WH,side*1.143,.131,.32,0,0,0,false);
+  }
+  up.add(box(.21,.065,.85),DK,1.216,.487,.43);
+  for (let i=0;i<10;i++) up.f(box(.17,.017,.024),ST,1.216,.526,.075+i*.08);
+  D.grab(up,[1.18,.76,.88],[1.18,1.53,.88],BK,.029);
   // the cab's roof trim, an aerial and a door seam
   up.f(box(1.06, 0.018, 0.02), DK, cx, 1.915, cz + 0.62);
   up.f(box(1.06, 0.018, 0.02), DK, cx, 1.915, cz - 0.62);
@@ -333,6 +348,9 @@ export function excUpper(up, cx, cz, P0) {
 }
 export function excBoom(bm, L1) {
   for (const sx of [-1, 1]) {
+    const x = sx*.196;
+    D.hose(bm, [[x,.12,.19],[x,.41,.67],[x,.45,1.4],[x,.32,1.98],[x,.18,L1-.22],[x,.02,L1]],.025);
+    for (const [y,z] of [[.4,.72],[.45,1.43],[.27,2.19]]) bm.add(box(.074,.115,.064),ST,x,y,z,0,0,0,false);
     D.number(bm, 1, sx * 0.172, 0.25, 0.85, side(sx), 0.7);
     D.brand(bm, sx * 0.172, 0.17, 2.0, side(sx), 0.56);
     D.pinBoss(bm, sx * 0.232, 0, L1, side(sx), 0.075);
@@ -381,6 +399,7 @@ export function craneTower(b, { PAD, PAD_H, MAST_W, MAST_TOP, y0, n, sec }) {
 }
 // the turning top: cab number and trim, counterweight plates, bolts on the deck
 export function craneTop(b, { cx, cy, cz, cw, ch, cd, JB, CJIB_L }) {
+  D.roofKit(b,cx,cy+ch+.1,cz,cw,cd,Y);
   D.number(b, 11, cx, cy + 0.72, cz - cd / 2 - 0.003, '-z', 0.9);
   D.warn(b, cx + cw / 2 + 0.003, cy + 0.2, cz, 'x', 0.14);
   D.boltLine(b, [cx - cw / 2 + 0.06, cy + ch + 0.102, cz - cd / 2 + 0.05], [cx + cw / 2 - 0.06, cy + ch + 0.102, cz - cd / 2 + 0.05], 4, 'y', 1);

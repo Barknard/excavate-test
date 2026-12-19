@@ -253,9 +253,11 @@ export class Probe {
 export const viewDir = () => VIEW;
 
 // the light a beacon casts: amber, a soft spot turning with the reflector and a share all round
-const BEAM_TILT = 0.55;   // the light's spot points this far down (radians): it sweeps the ground round the machine
+const BEAM_TILT = 0.30;   // the light's spot points this far down (radians): it sweeps the ground round the machine
 export class Beacon {
-  constructor({ dotTexture, scale = 1, drop = 2.0, reach = 0, occ = null } = {}) {
+  constructor({ dotTexture, scale = 1, drop = 2.0, reach = 0, occ = null, led = false } = {}) {
+    this.led = led;
+    this.pulses = beaconDie() < 0.5 ? 2 : 3;
     const s = shared();
     this.drop = drop;
     this.scale = scale;
@@ -279,7 +281,15 @@ export class Beacon {
     this.rotor = new THREE.Group();
     g.add(this.rotor);
     this.rotorMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    this.rotor.add(new THREE.Mesh(s.rotorGeo, this.rotorMat));
+    if (led) {
+      const chips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.027,0.048,0.014), this.rotorMat, 10);
+      this.rotorMat.vertexColors = false;
+      for (let i = 0; i < 10; i++) {
+        const a = TAU * i / 10;
+        chips.setMatrixAt(i, new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a)*0.057, BULB_Y, Math.cos(a)*0.057));
+      }
+      this.rotor.add(chips);
+    } else this.rotor.add(new THREE.Mesh(s.rotorGeo, this.rotorMat));
     this.beamMat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(1.0, 0.6, 0.16) }, uI: { value: 0 } },
       vertexShader: BEAM_VS, fragmentShader: BEAM_FS,
@@ -287,12 +297,24 @@ export class Beacon {
     });
     this.beam = new THREE.Mesh(s.beamGeo, this.beamMat);
     this.beam.position.y = BULB_Y;
-    this.beam.rotation.x = 0.09; // a touch downward, like a real lamp mounted on a roof
+    this.beam.rotation.x = BEAM_TILT; // a touch downward, like a real lamp mounted on a roof
     this.beam.renderOrder = 3;
     this.beam.frustumCulled = false;
     this.rotor.add(this.beam);
 
-    this.domeMat = new THREE.MeshBasicMaterial({ color: 0x8a5a1a, transparent: true, opacity: 0.62, depthWrite: false });
+    this.domeMat = new THREE.MeshPhongMaterial({
+      color: 0xff9a14, transparent: true, opacity: 0.62, depthWrite: false,
+      specular: 0xfff6d9, shininess: 96, emissive: 0x662400
+    });
+    this.domeMat.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        float ribs = sin(atan(vViewPosition.x,vViewPosition.z)*42.0 + vViewPosition.y*530.0);
+        float rim = 1.0 - abs(dot(normal,normalize(vViewPosition)));
+        normal = normalize(normal + vec3(0.,ribs*0.075,0.));
+        diffuseColor.a *= clamp(0.56+rim*0.88+0.09*ribs,0.42,1.);
+      `);
+    };
     this.dome = new THREE.Mesh(s.domeGeo, this.domeMat);
     this.dome.renderOrder = 2;
     g.add(this.dome);
@@ -306,8 +328,8 @@ export class Beacon {
     this.probe = new Probe(g, BULB_Y, tick);
 
     // the light it casts (lights.js): from the bulb, along the turning reflector, out to about twice its height
-    this.lamp = addLamp({ obj: g, at: [0, BULB_Y, 0], dir: [0, 0, 1], color: 0xff8f2a, power: 1.6, kind: 'beacon',
-      reach: reach || Math.min(12, 5 + drop * 1.8), cone: [58, 20], spill: 0.14, occ });
+    this.lamp = addLamp({ obj: g, at: [0, BULB_Y, 0], dir: [0, 0, 1], color: 0xff8f2a, power: 2.6, kind: 'beacon',
+      reach: reach || Math.min(12, 5 + drop * 1.8), cone: led ? null : [40, 9], spill: led ? 1 : 0.09, occ });
     this.show(false);
   }
 
@@ -328,6 +350,7 @@ export class Beacon {
         this.show(false);
         this.domeMat.color.setRGB(0.54, 0.35, 0.1);
         this.domeMat.opacity = 0.7;
+        this.domeMat.emissive.setScalar(0);
         this.rotorMat.color.setRGB(0.42, 0.4, 0.38);
       }
       return false;
@@ -337,23 +360,45 @@ export class Beacon {
     const seen = this.probe.look(dt);
     // the motor spins up and down with the power
     const spin = Math.min(1, L * 1.4);
+    if (this.led) {
+      this.angle = (this.angle + dt * (0.62 + this.spinHz * 0.25)) % 1;
+      const period = 0.14;
+      const phase = this.angle % period;
+      const burst = this.angle < period * this.pulses;
+      const peak = burst ? Math.sin(Math.PI * Math.min(phase / 0.1, 1)) ** 2 : 0;
+      const pulse = LAMPS.reduced ? 0.34 : peak;
+      this.envelope = (this.envelope || 0) + (Number(burst) - (this.envelope || 0)) * (1 - Math.exp(-dt * 19));
+      this.lamp.i = L * (LAMPS.reduced ? 0.23 : 0.08 + 0.72 * this.envelope);
+      this.rotorMat.color.setRGB(0.45 + 3*pulse, 0.18 + 1.4*pulse, 0.06 + 0.52*pulse);
+      this.domeMat.emissive.setRGB(0.22 + pulse, 0.06 + 0.36*pulse, 0.008);
+      this.domeMat.color.setHex(0xff9d18);
+      this.domeMat.opacity = 0.51;
+      this.beam.visible = false;
+      this.glow.visible = seen > 0.01;
+      this.glowMat.opacity = L * seen * (0.10 + 0.72*pulse);
+      this.glow.scale.setScalar(0.38 + 0.32*pulse);
+      return true;
+    }
     this.angle = (this.angle + dt * TAU * this.spinHz * spin) % TAU;
     this.rotor.rotation.y = this.angle;
     const lx = Math.sin(this.angle), lz = Math.cos(this.angle);
     const ct = Math.cos(BEAM_TILT);
     this.lamp.dir.set(lx * ct, -Math.sin(BEAM_TILT), lz * ct);
-    this.lamp.i = L;
+    this.lamp.spill = LAMPS.reduced ? 1 : .09;
+    this.lamp.i = L * (LAMPS.reduced ? 0.25 : 1);
 
     // how squarely the beam points at the camera, from the beacon's world orientation (last frame's matrix)
     const e = this.group.matrixWorld.elements;
     const wx = e[0] * lx + e[8] * lz, wz = e[2] * lx + e[10] * lz;
     const hl = Math.hypot(wx, wz) || 1;
-    const f = Math.max(0, (wx * VIEW.x + wz * VIEW.z) / hl);
-    const f2 = f * f, face = f2 * f2 * f2; // a smooth, rounded swell (no hard edge)
-
-    this.beamMat.uniforms.uI.value = L * (0.5 + 0.2 * face) * seen;
+    const eye = this.lamp.eye || VIEW;
+    const f = Math.max(0, (wx * eye.x + wz * eye.z) / hl);
+    const face = LAMPS.reduced ? 0.18 : f ** 8;
+    this.domeMat.emissive.setRGB(L*(0.35+face), L*(0.09+0.46*face), L*face*0.08);
+    this.beamMat.uniforms.uI.value = L * (0.12 + 0.55*LAMPS.haze + 0.18*LAMPS.dark) * (0.65 + 0.35*face) * seen;
     this.glowMat.opacity = L * (0.22 + 0.62 * face) * seen;
-    this.beam.visible = this.glow.visible = seen > 0.01;
+    this.glow.visible = seen > 0.01;
+    this.beam.visible = this.glow.visible && !LAMPS.reduced;
     const gs = 0.36 + 0.3 * face;
     this.glow.scale.set(gs, gs, 1);
     const d = 0.55 + 0.45 * L, b = 0.1 * face * L;
@@ -533,7 +578,7 @@ export class LightBar {
       // the lens: snaps up with the flash, falls off fast after it (a few frames), dim lit amber between
       const f = lit ? Math.max(S.ripple, this.flash[k]) : this.flash[k] * Math.exp(-dt / 0.02);
       this.flash[k] = f;
-      const v = L * f;
+      const v = L * (LAMPS.reduced ? 0.28 : f);
       c.setRGB(Math.min(1, 0.3 + 0.15 * L + 0.7 * v), Math.min(1, 0.1 + 0.05 * L + 0.62 * v), 0.015 + 0.35 * v * v);
       this.segs.setColorAt(k, c);
       this.glows[k].op = v > 0.02 ? Math.min(1, v * seen * dark) : 0;
@@ -550,8 +595,8 @@ export class LightBar {
       this.glowX = P.sweep ? -this.width / 2 + sw * (S.sweepAt + 0.5) : sx / sn;
     } else this.env *= Math.exp(-dt / 0.09);
     this.burstWas = S.burst;
-    this.lamp.at.x = this.glowX * 1.3;   // (a little out past the bar's end: the light reads as coming from that side)
-    this.lamp.i = L * (0.1 + 0.9 * this.env * (0.94 + 0.06 * (burst ? S.ripple : 0)));
+    this.lamp.at.x = LAMPS.reduced ? 0 : this.glowX * 1.3;   // (a little out past the bar's end: the light reads as coming from that side)
+    this.lamp.i = LAMPS.reduced ? L * 0.22 : L * (0.1 + 0.9 * this.env * (0.94 + 0.06 * (burst ? S.ripple : 0)));
     return true;
   }
 }

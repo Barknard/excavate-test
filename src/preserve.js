@@ -300,12 +300,17 @@ export class Preserve {
 
   // a tap for the picked machine (input.js): far away (outside the window, more than TRIP from it, or anywhere on
   // the whole-map view) it is a long drive there; near, the machine's own job as in the sandbox (false)
-  trip(m, w) {
+  trip(m, w, opts = {}) {
     if (!this.travel || !m || !m.root || m.kind === 'crane' || !w) return false;
     const cam = this.cam, map = cam && cam.view === 'whole';
     const p = m.root.position;
     if (!map && this.sand.inside(w.x, w.z, 0.05) && Math.hypot(w.x - p.x, w.z - p.z) < TRIP) return false;
-    if (!this.travel.go(m, w.x, w.z)) return false;
+    const then = (machine, ok) => {
+      if (!ok) return;
+      if (opts.drill) machine.command(w);
+      else if (Number.isFinite(opts.face)) machine.goTo(w, opts);
+    };
+    if (!this.travel.go(m, w.x, w.z, {kid:true, then})) return false;
     m.orderAt = nowMs();
     if (this.convoy.lead && this.convoy.lead !== m) this.convoy.stop();
     if (this.homing) this.homing.delete(m);

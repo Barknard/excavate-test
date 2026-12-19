@@ -42,7 +42,7 @@ export class WaterFx {
         uniform vec3 uTint; varying float vA;
         void main(){
           vec2 d = gl_PointCoord - 0.5; float r = length(d);
-          float a = vA * (1.0 - smoothstep(0.25, 0.5, r));
+          float a = vA * .67 * (1.0 - smoothstep(0.13, 0.5, r));
           if (a < 0.01) discard;
           gl_FragColor = vec4(vec3(0.97, 0.99, 1.0) * uTint, a);
           #include <colorspace_fragment>
@@ -217,7 +217,7 @@ export class WaterFx {
     this.nAlive++;
     this.pos[i * 3] = x; this.pos[i * 3 + 2] = z; this.pos[i * 3 + 1] = this.sand.surfaceAt(x, z) + 0.01;
     this.vel[i * 2] = vx; this.vel[i * 2 + 1] = vz;
-    this.size[i] = 0.05 + Math.random() * 0.06;
+    this.size[i] = 0.017 + Math.random() ** 2 * 0.048;
     this.life[i] = this.max[i] = life;
     this.alpha[i] = 0;
   }

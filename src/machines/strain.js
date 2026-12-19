@@ -19,6 +19,8 @@ const ownDice = () => { dice ^= dice << 13; dice ^= dice >>> 17; dice ^= dice <<
 const RISE = 0.12, FALL = 0.05, CHUFF = 0.6, REARM = 0.3, GAP = 1.6;   // as audio.js machineVoice.setLoad, so they agree
 
 // how hard machine m works this frame, 0..1, from the step's engine load (Machine.update) and what it carries
+import {payload} from '../framework/fleet.js';
+import {GROUND} from '../materials.js';
 export function strainOf(m, dt, load, running) {
   if (!running || m.state === 'waking') return 0;
   const S = { ...STRAIN_BASE, ...(m.spec.strain || {}) };
@@ -28,7 +30,7 @@ export function strainOf(m, dt, load, running) {
   m._strainSp = sp;
   if (sp > 0.02 && m.capacity > 0 && m.load > 0) {
     // a full machine pulling away (still slow and gaining speed) or climbing works its engine hard
-    const fr = clamp(m.load / m.capacity, 0, 1);
+    const fr = payload(m,GROUND,m.capacity);
     const pulling = sp < m.spec.speed * 0.5 && sp > prev + 1e-3;
     v += S.full * fr * ((pulling ? 1 : 0) + clamp((m.climb || 0) * 4, 0, 1));
   }

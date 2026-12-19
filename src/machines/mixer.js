@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GROUND } from '../sim.js';
+import { GROUND, KIND } from '../materials.js';
 import { toon, addOutlineNormals, outlineMaterial } from '../toon.js';
 import * as D from '../detail.js';
 import * as FD from '../fleetdetail.js';
@@ -458,7 +458,7 @@ export class MixerTruck extends TruckBase {
       if (this.sand.inside(x, z, 0.1)) {
         if (P.water) this.sand.addWater(x, z, 0.2, amt);
         else {
-          const mat = mat0 >= 0 ? mat0 : this.loadMat;
+          const mat = mat0 >= 0 ? mat0 : o.build ? this.loadMat : KIND.concrete;
           this.sand.addMound(x, z, 0.2, amt, mat0 >= 0 ? P.moist : PUMP_WET, mat, true);
           // the layer settles as it lands (a pour sets, it is not a loose heap), so its edges keep the brushed shape
           this.sand.packAt(x, z, 0.26, POUR_SET, 1);

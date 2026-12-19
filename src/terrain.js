@@ -1,4 +1,5 @@
 // Draws the sand heightfield and the water on top of it.
+import { earthMaps, earthUniforms, earthSurface } from './earthlook.js';
 import * as THREE from 'three';
 import { BLOCK, WATER_PACE, GROUND } from './sim.js';
 import { toonGradient } from './toon.js';
@@ -6,6 +7,19 @@ import { season } from './season.js';
 import { DAMP_KNOTS } from './damp.js';
 import { LAMP, LAMP_GLSL } from './lights.js';
 import { getGravelTex, getRockTex, getSoilTex, getMacroTex, getWaterTex } from './terraintex.js';
+
+// Encode either local concavity or a neighbouring palette and blend weight
+// in one byte. This softens diagonals at soil boundaries without blurring the
+// physical material IDs used by the bucket, tyres and water solver.
+export function earthEdge(s,k,n,hollow) {
+  const a=s.mat, q=a[k], x=k%n;
+  const l=x ? a[k-1] : q, r=x<n-1 ? a[k+1] : q;
+  const b=k>=n ? a[k-n] : q, t=k+n<a.length ? a[k+n] : q;
+  if (l===q && r===q && b===q && t===q) return Math.max(0,Math.min(127,hollow*.5));
+  const other = l!==q ? l : r!==q ? r : b!==q ? b : t;
+  const count = (l===other)+(r===other)+(b===other)+(t===other);
+  return 128+Math.min(31,other)*4+count-1;
+}
 
 const FLOOR = new THREE.Color('#5a5d62');
 const DIG_MAX = (255 / 64).toFixed(4);   // the dig byte's full scale in world units (DIG_BYTE below)
@@ -49,8 +63,13 @@ export class Terrain {
 float dampM = color.r;
 if (uDampOn > 0.5 && color.r < ${kn[NJ - 1]}) {
   float wv[${NK}];
+  for (int k = 0; k < ${NK}; k++) wv[k] = 0.0;
   wv[1] = gmat.x; wv[2] = gmat.y; wv[3] = gmat.z; wv[4] = gmat2.x; wv[5] = gmat2.y; wv[6] = gmat2.z; wv[7] = gmat2.w; wv[8] = gmat3.x; wv[9] = gmat4.x;${NK > 10 ? ' wv[10] = gmat4.y;' : ''}
   wv[0] = max(0.0, 1.0 - gmat.x - gmat.y - gmat.z - gmat2.x - gmat2.y - gmat2.z - gmat2.w - gmat3.x - gmat4.x - gmat4.y);
+  if (gmat4.z > 0.0) {
+    int actual = int(gmat4.z * 255.0 + 0.5);
+    for (int k = 0; k < ${NK}; k++) wv[k] = k == actual ? 1.0 : 0.0;
+  }
   float dk[${NJ}];
   for (int j = 0; j < ${NJ}; j++) dk[j] = 0.0;
   for (int k = 0; k < ${NK}; k++) for (int j = 0; j < ${NJ}; j++) dk[j] += wv[k] * uDamp[k * ${NJ} + j];
@@ -239,9 +258,26 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           vec3 lt = lh < 0.35 ? vec3(1.18, 0.62, 0.5) : lh < 0.65 ? vec3(1.14, 1.02, 0.52) : vec3(0.8, 0.68, 0.58);
           matTint += (lt - vec3(1.0)) * (w8 * 0.65 * lon);`;
     mat.onBeforeCompile = (sh) => {
+      const familyCode = XK ? 'gmat4.z' : 'gmat3.y';
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 gmat;\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;' + xV)
         .replace('#include <begin_vertex>', '#include <begin_vertex>' + xVm);
+      // A spare byte selects the exact palette while the original attributes blend texture families.
+      sh.vertexShader = `varying vec4 vPalette; varying float vCavity;
+        uniform vec3 uGD[${NMAT}], uGE[${NMAT}], uGF[${NMAT}];
+      ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float edgeCode = floor(${XK ? 'gmat4.w' : 'gmat3.z'}*255.+.5);
+        vCavity = edgeCode < 128. ? edgeCode/127. : 0.;
+        int palette = int(${familyCode} * 255.0 + 0.5);
+        float moisture = clamp(color.r*2.0,0.0,2.0);
+        vPalette = vec4(uGD[palette]+uGE[palette]*min(1.0,moisture)+uGF[palette]*max(0.0,moisture-1.0),1.0)*step(0.5,float(palette));
+        if(edgeCode>=128.) {
+          int adjacent = int((edgeCode-128.)*.25);
+          vec3 otherColor = uGD[adjacent]+uGE[adjacent]*min(1.,moisture)+uGF[adjacent]*max(0.,moisture-1.);
+          vPalette = mix(vPalette,vec4(otherColor,1.),(1.+mod(edgeCode,4.))*.145);
+        }
+      `);
+      sh.fragmentShader = 'varying vec4 vPalette;\n' + sh.fragmentShader;
       if (OLD_LOOK) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;\nuniform float uContour;\nuniform vec3 uGD[${NMAT}];\nuniform vec3 uGE[${NMAT}];\nuniform vec3 uGF[${NMAT}];\nuniform vec3 uFloor;\nfloat sandHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }` + xF)
@@ -258,7 +294,8 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
             vec3 gcol = sw * (uGD[0] + uGE[0] * gt1 + uGF[0] * gt2) + gm.x * (uGD[1] + uGE[1] * gt1 + uGF[1] * gt2)
               + gm.y * (uGD[2] + uGE[2] * gt1 + uGF[2] * gt2) + gm.z * (uGD[3] + uGE[3] * gt1 + uGF[3] * gt2)${xC};
             gcol /= gtot;${xP}
-            diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
+            gcol = gcol * (1.0-vPalette.a) + vPalette.rgb;
+          diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
             float wall = 1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
             diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g)) * (1.0 - 0.2 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
             diffuseColor.rgb *= 1.03 - 0.1 * vPack * vPack;`)
@@ -300,7 +337,7 @@ uniform vec3 uFloor;
 uniform sampler2D uGravelTex;
 uniform sampler2D uRockTex;
 uniform sampler2D uSoilTex;
-uniform sampler2D uMacroTex;${xF}
+uniform sampler2D uMacroTex;${xF}${earthUniforms}
 float sandHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -518,6 +555,7 @@ float sandHash(vec2 p) {
           }
           float floorRelief = mix(0.65, 1.08, rkTri.r);
           vec3 floorTexTint = floorRelief * mix(vec3(0.90, 0.92, 0.96), vec3(1.08, 1.05, 1.00), rkTri.g);
+          gcol = gcol * (1.0-vPalette.a) + vPalette.rgb;
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
           diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), floorTexTint, vColor.g);
           float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2 + 0.65 * (w6 + w7);
@@ -527,7 +565,8 @@ float sandHash(vec2 p) {
                         * (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g))
                         * (1.0 - 0.20 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
           diffuseColor.rgb *= max(cliffMul, vec3(0.48));
-          diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;`)
+          diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;
+          ${earthSurface}`)
           .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
           specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -557,6 +596,7 @@ float sandHash(vec2 p) {
       sh.uniforms.uGD = { value: G_D.subarray(0, NMAT * 3) }; sh.uniforms.uGE = { value: G_E.subarray(0, NMAT * 3) }; sh.uniforms.uGF = { value: G_F.subarray(0, NMAT * 3) };
       sh.uniforms.uFloor = { value: FLOOR };
       if (!OLD_LOOK) {
+        Object.assign(sh.uniforms,earthMaps());
         sh.uniforms.uGravelTex = { value: getGravelTex() };
         sh.uniforms.uRockTex = { value: getRockTex() };
         sh.uniforms.uSoilTex = { value: getSoilTex() };
@@ -600,6 +640,7 @@ float sandHash(vec2 p) {
       uTint: { value: new THREE.Color(1, 1, 1) },
       uWaterTex: { value: getWaterTex() },
       uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
+      uWeather: { value:new THREE.Vector3() },
       uSkyCol: { value: new THREE.Color(0xdfeeff) },
       ...LAMP,
     };   // LAMP: the machines' lamps (lights.js)
@@ -613,7 +654,7 @@ float sandHash(vec2 p) {
         varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;
         void main(){ vD = depth; vP = position; vF = flow; vSed = wsed; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
-        uniform float uTime; uniform vec3 uTint; uniform sampler2D uWaterTex; uniform vec3 uSunDir; uniform vec3 uSkyCol;
+        uniform float uTime; uniform vec3 uTint; uniform sampler2D uWaterTex; uniform vec3 uSunDir; uniform vec3 uSkyCol; uniform vec3 uWeather;
         varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;${LAMP_GLSL}
         void main(){
           if (vD < 0.004) discard;
@@ -625,7 +666,7 @@ float sandHash(vec2 p) {
           float t0 = fract(uTime * 0.65), t1 = fract(uTime * 0.65 + 0.5);
           float k0 = 1.0 - abs(1.0 - 2.0 * t0), k1 = 1.0 - k0, kn = inversesqrt(k0 * k0 + k1 * k1);
           vec2 carry = vF * 1.40;
-          vec2 baseUv = vP.xz * 0.38 + vec2(uTime * 0.018, -uTime * 0.014) * (1.0 - moving);
+          vec2 baseUv = vP.xz * 0.38 + uTime * (vec2(0.012,-0.008) - uWeather.xy * .021) * (1.0 - moving);
           vec2 a0 = baseUv - carry * t0;
           vec2 a1 = baseUv - carry * t1 + vec2(0.37, 0.71);
           vec4 w0 = texture2D(uWaterTex, a0);
@@ -634,15 +675,26 @@ float sandHash(vec2 p) {
           vec4 w2 = texture2D(uWaterTex, bUv - carry * 0.5 * t0);
 
           vec2 slope = ((w0.rg - 0.5) * k0 + (w1.rg - 0.5) * k1) * kn * 0.72 + (w2.rg - 0.5) * 0.28;
-          float waveAmp = mix(0.26, 0.88, moving);
+          // Expanding rain rings perturb the same normal as the current and lamp reflections.
+          if (uWeather.z > .025) {
+            vec2 grid = vP.xz*2.4;
+            float seed = fract(dot(floor(grid), vec2(.371,.853)));
+            float age = fract(uTime*1.75+seed);
+            vec2 offset = fract(grid)-.5 + vec2(.12,-.11)*(seed-.5);
+            float radius = length(offset);
+            float ring = radius - age*.38;
+            slope += offset/max(.02,radius) * sin(ring*68.) * exp(-ring*ring*540.)
+                    * (1.-age) * uWeather.z * .46;
+          }
+          float waveAmp = mix(.19 + .055*min(2.,length(uWeather.xy)), .69, moving);
           vec3 N = normalize(vec3(-slope.x * waveAmp, 1.0, -slope.y * waveAmp));
           float hWave = clamp(0.5 + (((w0.b - 0.5) * k0 + (w1.b - 0.5) * k1) * kn * 0.75 + (w2.b - 0.5) * 0.25), 0.0, 1.0);
 
           // Beer-Lambert per-channel absorption: clear shallows revealing stones/bed, blue-green deep pools.
           vec3 trans = exp(-d * vec3(2.8, 1.15, 0.72));
           float absorb = 1.0 - (trans.r * 0.45 + trans.g * 0.35 + trans.b * 0.20);
-          vec3 c = mix(vec3(0.06, 0.24, 0.34), vec3(0.46, 0.78, 0.78), trans);
-          float a = clamp(mix(0.10, 0.90, absorb), 0.08, 0.92);
+          vec3 c = mix(vec3(0.021, 0.126, 0.162), vec3(0.18, 0.52, 0.55), trans);
+          float a = clamp(mix(0.19, 0.93, absorb), 0.08, 0.92);
 
           // Live suspended sediment / turbidity plumes from wsed.
           float turb = clamp(vSed.a * 1.65, 0.0, 0.95);
@@ -666,11 +718,13 @@ float sandHash(vec2 p) {
           a = max(a, turb * 0.88);
 
           // Schlick Fresnel sky reflection + crisp Blinn-Phong sun sparkle.
-          vec3 V = normalize(vec3(dot(viewMatrix[0].xyz, -vV), dot(viewMatrix[1].xyz, -vV), dot(viewMatrix[2].xyz, -vV)));
+          vec3 V = isOrthographic ? normalize(vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z)) : normalize(vec3(dot(viewMatrix[0].xyz, -vV), dot(viewMatrix[1].xyz, -vV), dot(viewMatrix[2].xyz, -vV)));
           vec3 L = normalize(uSunDir);
           float ndotv = clamp(dot(N, V), 0.0, 1.0);
           float fresnel = (0.02 + 0.98 * pow(1.0 - ndotv, 5.0)) * smoothstep(0.006, 0.04, d);
-          c = mix(c, uSkyCol, fresnel * 0.75);
+          vec3 reflected = reflect(-V,N);
+          vec3 sky = mix(uSkyCol, uSkyCol*vec3(.28,.55,.86),smoothstep(.04,.97,reflected.y));
+          c = mix(c, sky, (.09+fresnel*.68)*(1.-.55*turb));
           vec3 H = normalize(L + V);
           float glint = pow(max(dot(N, H), 0.0), 160.0) * smoothstep(0.012, 0.05, d);
 
@@ -684,13 +738,15 @@ float sandHash(vec2 p) {
                        + texture2D(uWaterTex, vP.xz * 2.1 - uTime * 0.05).a * 0.4;
             shore = edge * smoothstep(0.42 - 0.12 * moving, 0.66 - 0.12 * moving, lace);
           }
-          float white = max(shore * 0.8, fm * 0.75);
+          float white = max(shore * 0.56, fm * 0.57) * (1.0 - turb*.46);
           c = mix(c, vec3(0.96, 0.99, 1.0), white);
           c += vec3(1.0, 0.97, 0.90) * glint * 1.3 * (1.0 - white);
           a = max(a, max(max(white, glint * 0.9) * 0.92, fresnel * 0.55));
 
-          vec3 lamp = lampLight(vV, viewMatrix[1].xyz);
-          c += lamp * mix(vec3(0.5, 0.62, 0.62), vec3(0.3, 0.5, 0.56), absorb);
+          vec3 waterNormal = normalize(mat3(viewMatrix)*N);
+          vec3 lamp = lampResponse(vV,waterNormal,0.96);
+          c += lamp * vec3(0.9,0.63,0.42) * (0.36+fresnel) * (1.0-turb*0.47);
+          c += lamp * vec3(.085,.15,.19) * (1.-absorb);
           a = max(a, min(0.6, dot(lamp, vec3(0.25)) * absorb));
           gl_FragColor = vec4(c * uTint, clamp(a, 0.0, 0.98));
           #include <colorspace_fragment>
@@ -968,7 +1024,10 @@ float sandHash(vec2 p) {
       col[k * 3] = m[k];
       col[k * 3 + 1] = hk < 0.06 ? 1 - hk / 0.06 : 0;
       col[k * 3 + 2] = this.grain[k];
-      const q = gmat[k], k4 = k * 4;
+      const source = gmat[k], k4 = k * 4;
+      const q = GROUND[source].texture;
+      if (g3) g3[k4+2] = earthEdge(s,k,n,(hl+hr+hu+hd-4*hk)*160/dx);
+      if (g3) g3[k4+1] = source > 10 || q === 4 || q === 5 || q === 7 || q === 8 ? source : 0;
       ga[k4] = q === 1 ? 255 : 0; ga[k4 + 1] = q === 2 ? 255 : 0; ga[k4 + 2] = q === 3 ? 255 : 0; ga[k4 + 3] = pk ? pk[k] : 128;
       if (g2) { g2[k4 + 2] = q === 6 ? 255 : 0; g2[k4 + 3] = q === 9 ? 255 : 0; g2[k4 + 1] = digByte(this.ref[k] - hk); }   // (9: asphalt, row 81)
       if (g3) { g3[k4] = q === 10 ? 255 : 0; }
@@ -981,7 +1040,7 @@ float sandHash(vec2 p) {
       if (checkSed) {
         const sk = sed ? sed[k] : 0;
         if (sk > 0) {
-          const sq = sedMat ? sedMat[k] : 0, q3 = sq < NMAT ? sq * 3 : 0;
+          const sq = sedMat ? (s.fine && s.fine[k] > sk * 0.5 ? s.fineMat[k] : sedMat[k]) : 0, q3 = sq < NMAT ? sq * 3 : 0;
           wsed[k4] = G_SED[q3]; wsed[k4 + 1] = G_SED[q3 + 1]; wsed[k4 + 2] = G_SED[q3 + 2];
           const sa = (sk * 7968.75 + 0.5) | 0;
           wsed[k4 + 3] = sa >= 255 ? 255 : sa;
@@ -1077,7 +1136,7 @@ float sandHash(vec2 p) {
       if (checkSed) {
         const k4 = k * 4, sk = sed ? sed[k] : 0;
         if (sk > 0) {
-          const sq = sedMat ? sedMat[k] : 0, q3 = sq < NMAT ? sq * 3 : 0;
+          const sq = sedMat ? (s.fine && s.fine[k] > sk * 0.5 ? s.fineMat[k] : sedMat[k]) : 0, q3 = sq < NMAT ? sq * 3 : 0;
           wsed[k4] = G_SED[q3]; wsed[k4 + 1] = G_SED[q3 + 1]; wsed[k4 + 2] = G_SED[q3 + 2];
           const sa = (sk * 7968.75 + 0.5) | 0;
           wsed[k4 + 3] = sa >= 255 ? 255 : sa;

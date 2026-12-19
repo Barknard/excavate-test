@@ -102,7 +102,15 @@ export { ACTIONS, canDo } from './machines/actions.js';
 export { MIX_POURS } from './machines/mixer.js';
 
 // every machine's recipe (machines/*.js), for check.mjs and anything that wants to list the fleet
+import { registerVehicle, spawnVehicle } from './framework/fleet.js';
 export const RECIPES = [R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
+
+const recipeIds = new Map();
+for (const recipe of RECIPES) {
+  const id = recipe.spec.kind;
+  registerVehicle(id, recipe);
+  recipeIds.set(recipe.cls, id);
+}
 
 export const NEW_MACHINES = [LogTruck, RockBreaker, Snowplow];
 
@@ -191,7 +199,17 @@ export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTe
       }
       if (off) { spot = off; moved.push({ S, x: spot.x, z: spot.z, heading: spot.heading }); }
     }
-    const mch = new C({ sand, audio, particles, terrain, home: { x: spot.x, z: spot.z, heading: spot.heading }, fleet, dotTexture });
+    const context = { sand, audio, particles, terrain, home: { x: spot.x, z: spot.z, heading: spot.heading }, fleet, dotTexture };
+    let id = recipeIds.get(C);
+    if (!id) {
+      const variant = DUMP_TRUCKS.indexOf(C);
+      id = variant < 0 ? C.SPEC.kind : 'dumptruck-' + variant;
+      registerVehicle(id, variant < 0
+        ? {cls:C, spec:C.SPEC, actions:['drive',C.SPEC.action]}
+        : {...R_dumptruck, cls:C, spec:C.SPEC});
+      recipeIds.set(C,id);
+    }
+    const mch = spawnVehicle(id, context);
     out.push(mch);
   }
   // keep the tool bar order the same as before

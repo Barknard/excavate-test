@@ -365,10 +365,11 @@ export const TRAY_TINT = {
 // The ground picker shows a heap of the kind the bucket pours (0 sand, 1 soil, 2 gravel, 3 clay, 6 rock: indices into
 // GROUND in sim.js), with a little dot for each kind underneath, the chosen one big, so it reads as "one of five" even
 // before anyone can read. Colours, heaps and icons are keyed by the kind; GROUND_PICK is the order a tap steps through.
-export const GROUND_PICK = [0, 1, 2, 3, 6];
-export const GROUND_COLORS = { 0: ['#e8c58a', '#c99d5a'], 1: ['#8a5a3a', '#5e3a22'], 2: ['#b8b3aa', '#7f7b75'], 3: ['#e08a55', '#b0582e'], 6: ['#8f8b86', '#55514c'] };
+import { GROUND as soils } from './materials.js';
+export const GROUND_PICK = [0, 12, 1, 11, 13, 5, 3, 10, 4, 8, 2, 14, 6, 7, 15, 16, 9, 17, 18];
+export const GROUND_COLORS = Object.fromEntries(GROUND_PICK.map(k => [k,soils[k].col]));
 const HEAP = 'M4 52 Q10 33 22 29 Q32 24 42 29 Q54 33 60 52 Z';
-const dots = (k) => GROUND_PICK.map((q, i) => `<circle cx="${12 + i * 10}" cy="58.5" r="${q === k ? 4.4 : 2.6}" fill="${GROUND_COLORS[q][0]}" stroke-width="${q === k ? 2 : 1.4}"/>`).join('');
+
 const HEAPS = {
   // sand: a smooth soft heap with a few grains
   0: `<path d="${HEAP}" fill="#e8c58a"/><path d="M14 40 Q20 33 28 31" fill="none" stroke="#fff3d6" stroke-width="2.4"/>
@@ -398,7 +399,15 @@ const HEAPS = {
    <path d="M33 36 L37 26 L46 29 L48 39 L41 40 Z" fill="#8b8781" stroke-width="1.8"/>
    <path d="M30 40 L33 44 L31 48" fill="none" stroke-width="1.5"/><path d="M27 39 L31 38" stroke="#ffffff" stroke-width="1.4"/><path d="M18 31 L22 30" stroke="#ffffff" stroke-width="1.4"/>`,
 };
-export const GROUND_ICONS = Object.fromEntries(GROUND_PICK.map((k) => [k, wrap(HEAPS[k] + dots(k))]));
+function pileIcon(k) {
+  const [light,mid,dark] = soils[k].col;
+  const chips = Array.from({length:9}, (_,i) => {
+    const x = 14 + (i*13)%36, y = 46 - Math.sin((x-9)/46*Math.PI)*(3+(i*7)%16);
+    return '<circle cx="'+x+'" cy="'+y+'" r="'+Math.min(4,1.2*soils[k].grain)+'" fill="'+dark+'" stroke="none"/>';
+  });
+  return wrap('<path d="M4 51Q12 38 23 23Q31 12 42 27L60 51Z" fill="'+light+'"/><path d="M34 21L59 50H22Z" fill="'+mid+'" stroke="none"/>'+chips.join(''));
+}
+export const GROUND_ICONS = Object.fromEntries(GROUND_PICK.map(k => [k,HEAPS[k] ? wrap(HEAPS[k]) : pileIcon(k)]));
 // the bucket full of the chosen kind
 export const bucketIcon = (k) => { const [c, d] = GROUND_COLORS[k] || GROUND_COLORS[0]; return TRAY.bucket.split(SAND).join(c).split(SANDD).join(d); };
 

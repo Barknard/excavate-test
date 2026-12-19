@@ -1,3 +1,5 @@
+import { payload } from '../framework/fleet.js';
+import { GROUND as materialTypes } from '../materials.js';
 import * as THREE from 'three';
 import { VehicleLights } from '../lights.js';
 import { legsFor, routeSearch } from '../nav.js';
@@ -52,7 +54,9 @@ export class Machine {
     this.sand = sand; this.audio = audio; this.particles = particles; this.terrain = terrain || null;
     this.fleet = fleet || [];
     this.dotTexture = dotTexture || (particles && particles.dotTexture) || null;
+    this.recipe = opts.recipe;
     this.spec = spec;
+    this.recipe = opts.recipe;
     this.kind = spec.kind; this.label = spec.label; this.action = spec.action;
     this.radius = spec.radius; this.halfSize = spec.halfSize; this.boxOffset = spec.boxOffset || { x: 0, y: 0, z: 0 };
     this.discs = spec.discs;
@@ -689,7 +693,7 @@ export class Machine {
     const dx = s.x - pos.x, dz = s.z - pos.z;
     const dist = Math.hypot(dx, dz);
     const tol = s.tol ?? (S.steer === 'wheel' ? 0.3 : 0.12);
-    const speed = (s.speed || S.speed) * (this.slow ?? 1);
+    const speed = (s.speed || S.speed) * (this.slow ?? 1) / (1 + 0.12 * payload(this, materialTypes, this.capacity));
     if (s.maxT === undefined) s.maxT = dist / Math.max(0.3, speed * 0.6) * 2.5 + 8;   // room for slow climbs
     this.v = 0; this.turn = 0;
     if (s.t > s.maxT || Math.abs(s.turned || 0) > 5.8) { s.done = true; return 0; }   // out of time, or going round in circles
@@ -1326,7 +1330,7 @@ export class Machine {
   // leans toward its swung-out hoe (its legs take most of that).
   heftPose(dt) {
     const H = this.heft, S = this.heftSpec.shift;
-    let fr = this.capacity > 0 ? clamp(this.load / this.capacity, 0, 1) : 0, l = S ? S.at || 0 : 0, sd = 0;
+    let fr = payload(this, materialTypes, this.capacity), l = S ? S.at || 0 : 0, sd = 0;
     if (S) switch (this.kind) {
       case 'dumptruck': case 'mixer': {
         // the bed or drum sits over the rear wheels; tipping the bed slides the load further back

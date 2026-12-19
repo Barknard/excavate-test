@@ -135,9 +135,16 @@ export function partMaterial() {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNoShadow = aNoShadow;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vNoShadow;')
-      .replace('#include <lights_fragment_begin>', ShaderChunkLights());
+      .replace('#include <lights_fragment_begin>', ShaderChunkLights())
+      .replace('#include <opaque_fragment>', `
+        vec3 eye = isOrthographic ? vec3(0.,0.,1.) : normalize(vViewPosition);
+        float edge = pow(1.0-clamp(dot(normal,eye),0.,1.),3.);
+        float sky = smoothstep(-0.18,0.85,inverseTransformDirection(normal, viewMatrix).y);
+        outgoingLight *= mix(vec3(.83,.81,.80),vec3(1.04,1.04,1.06),sky);
+        outgoingLight += (0.045+0.16*sky) * edge * sqrt(max(outgoingLight,vec3(0.)));
+        #include <opaque_fragment>`);
   };
-  MAT.customProgramCacheKey = () => 'partNoShadow1';
+  MAT.customProgramCacheKey = () => 'enamel2';
   return MAT;
 }
 let LIGHTS = null;
@@ -164,8 +171,33 @@ export function clearGlass() {
   g.beginPath(); g.moveTo(58, 128); g.lineTo(66, 128); g.lineTo(128, 20); g.lineTo(128, 4); g.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  CLEAR = new THREE.MeshToonMaterial({ map: t, gradientMap: toonGradient(), transparent: true, depthWrite: false });
+  CLEAR = new THREE.MeshPhongMaterial({ map:t, specular:0xbde1ff, shininess:56, transparent:true, depthWrite:false });
+  CLEAR.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 viewRay = isOrthographic ? vec3(0.,0.,1.) : normalize(vViewPosition);
+      float fresnel = pow(1.-abs(dot(normal,viewRay)),3.);
+      float sky = smoothstep(-.15,.48,inverseTransformDirection(reflect(-viewRay,normal),viewMatrix).y);
+      outgoingLight *= mix(vec3(.22,.39,.5),vec3(.81,1.,1.1),sky);
+      diffuseColor.a = min(.83,diffuseColor.a + .11 + .37*fresnel);
+      #include <opaque_fragment>`);
+  };
   return CLEAR;
+}
+
+// Roof accessory module with a raised skylight, rain channels and a shaded front lip.
+// The rear quarter stays clear for vehicle-specific beacon and aerial mounts.
+export function roofKit(b, x, y, z, w, d, paint) {
+  const box = (a,h,l) => new THREE.BoxGeometry(a,h,l);
+  b.add(rbox(w*0.59,.048,d*.41,.018),C.DK,x,y+.023,z+d*.12,0,0,0,false);
+  b.add(box(w*.50,.016,d*.33),0x43718a,x,y+.05,z+d*.12,0,0,0,false);
+  b.add(box(w+.09,.044,.19),C.BK,x,y-.045,z+d*.5+.089,.15,0,0,false);
+  b.add(box(w+.1,.025,.18),paint,x,y-.014,z+d*.5+.085,.15,0,0,false);
+  for (const side of [-1,1]) {
+    b.add(box(.033,.037,d*.61),paint,x+side*w*.39,y+.015,z+d*.1,0,0,0,false);
+    workLight(b,x+side*w*.4,y-.105,z+d*.5+.068,1,.77);
+    b.add(box(.055,.065,d+.03),C.BK,x+side*w*.486,y-.11,z,0,0,0,false);
+    for (let k=0;k<3;k++) b.f(box(.022,.021,d*.37),C.ST,x+side*(k+.5)*w*.087,y+.069,z+d*.12);
+  }
 }
 
 // ------------------------------------------------------------------ merging

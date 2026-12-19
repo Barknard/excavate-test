@@ -15,7 +15,7 @@ import { CHUNK, FINE, NCX, NCZ, MAP_X0, MAP_Z0 } from './chunks.js';
 
 const SLOTS = 4;            // chunks across the window
 const SLIDE = 18;           // how far (world units) the focus may stray from the window's middle before it slides
-const CELL_ARRAYS = ['h', 'm', 'w', 'mat', 'under', 'top', 'fresh', 'freshMat', 'pack', 'sed', 'sedMat', 'rock', 'shore', 'rough', 'grit', 'ice', 'iceB'];
+const CELL_ARRAYS = ['h', 'm', 'w', 'mat', 'under', 'top', 'fresh', 'freshMat', 'pack', 'sed', 'sedMat', 'fine', 'fineMat', 'rock', 'shore', 'rough', 'grit', 'ice', 'iceB'];
 // Row 59 (Eddie: "every time i right click hold and drag, the water seems to recreate itself"). Dragging the view
 // slides the window, and each slide used to put all the water to sleep and rebuild its state from the depths alone:
 // every cell's flow was wiped to zero (and the river's drawn current was put back one chunk out of place until the
@@ -72,7 +72,8 @@ export class SimWindow {
     let wet = false;
     for (let sz = 0; sz < SLOTS; sz++) for (let sx = 0; sx < SLOTS; sx++)
       wet = this.store.fillInto(this.cx0 + sx, this.cz0 + sz, s, n, sz * FINE * n + sx * FINE) || wet;
-    s.freshMat.fill(0); s.sed.fill(0); s.sedMat.fill(0);
+    s.layers.pours.clear(); s.layers.buried.clear(); s.layers.seconds = s.layers.lastUpdate = 0;
+    s.freshMat.fill(0); s.sed.fill(0); s.fine.fill(0); s.sedMat.fill(0);
     // the lake, the river and the puddles hold their level (sim.js: shore 255 cells are topped up to seaLevel)
     s.seaLevel = this.store.seaLevel ?? -1;
     s.resetWaterState();
@@ -176,7 +177,19 @@ export class SimWindow {
       const cx = this.cx0 + sx, cz = this.cz0 + sz;
       outgoing.push([cx, cz]);
       const q = sz * SLOTS + sx;
-      if (this.touched[q] && this.signature(sx, sz) !== this.sig[q]) this.store.saveFrom(cx, cz, s, n, sz * S * n + sx * S);
+      // Inactive chunks have no running water solver. Return the suspended load to
+      // the bed before eviction so sliding the window cannot delete soil.
+      let deposited = false;
+      const base = sz*S*n + sx*S;
+      for (let row=0; row<S; row++) {
+        const end = base + row*n + S;
+        for (let i=end-S; i<end; i++) if (s.sed[i] > 0) {
+          s.settleAll(i);
+          deposited = true;
+        }
+      }
+      if (deposited || (this.touched[q] && this.signature(sx, sz) !== this.sig[q]))
+        this.store.saveFrom(cx, cz, s, n, base);
     }
     // everything moves over by one chunk
     for (const name of CELL_ARRAYS) if (s[name]) shiftArray(s[name], ax, d, n, S);
@@ -205,7 +218,7 @@ export class SimWindow {
         s.fresh.set(st.fresh.subarray(a, a + S), b); s.pack.set(st.pack.subarray(a, a + S), b);
         if (s.rock) s.rock.set(st.rock.subarray(a, a + S), b);
         s.shore.set(st.shore.subarray(a, a + S), b);
-        s.freshMat.fill(0, b, b + S); s.sed.fill(0, b, b + S); s.sedMat.fill(0, b, b + S);
+        s.freshMat.fill(0, b, b + S); s.sed.fill(0, b, b + S); s.fine.fill(0, b, b + S); s.sedMat.fill(0, b, b + S);
         if (s.ice) s.ice.fill(NaN, b, b + S);   // (row 95: a chunk's ice is not kept once it leaves the window)
         if (s.riverMark) s.riverMark.fill(0, b, b + S);
         for (const name of FLOW_ARRAYS) s[name].fill(0, b, b + S);   // new water starts still

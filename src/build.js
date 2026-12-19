@@ -360,7 +360,7 @@ export class Builder {
       sc.cell(a, b, o);
       const k = j * n + i, c = J.N++;
       J.idx[c] = k; J.wgt[c] = wgt;
-      J.h0[c] = s.h[k] + s.sed[k]; s.sed[k] = 0;
+      J.h0[c] = s.h[k] + s.sed[k]; s.sed[k] = 0; s.fine[k] = 0;
       J.hT[c] = Math.max(0.05, J.h0[c] + (base + o.S - J.h0[c]) * wgt);
       J.m0[c] = s.m[k]; J.mT[c] = o.m >= 0 ? mix(s.m[k], o.m, wgt) : s.m[k];
       J.w0[c] = s.w[k];

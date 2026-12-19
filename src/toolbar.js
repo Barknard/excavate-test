@@ -128,8 +128,8 @@ const TOOLS = [['shovel', 'Remove dirt: drag or hold to carve earth away'], ['pu
 if (globalThis.location && /[?&]road=1/.test(globalThis.location.search || '')) TOOLS.push(['road', 'Road: drag a road, the machines build it']);
 const SIZES = ['S', 'M', 'L', 'XL'];
 // by kind of ground (an index into GROUND in sim.js)
-const GROUND_TIPS = { 0: 'Sand', 1: 'Soil', 2: 'Gravel', 3: 'Clay', 6: 'Rock' };
-for (const k in GROUND_TIPS) GROUND_TIPS[k] = `Bucket ground: ${GROUND_TIPS[k]} (tap for the next one)`;
+import { GROUND as soils } from './materials.js';
+const GROUND_TIPS = Object.fromEntries(GROUND_PICK.map(k => [k, 'Choose material · ' + soils[k].name]));
 
 export class Toolbar {
   // onGround(): the ground picker was tapped (the caller picks the next kind and calls showGround)

@@ -1,3 +1,4 @@
+import { KIND } from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
 import { anyNear, liftFor } from '../hull.js';
@@ -305,7 +306,7 @@ export class RockBreaker extends Machine {
     const st = s.far && s.far.store;
     return st && st.kindAt ? st.kindAt(x, z) : 0;
   }
-  rockGround(x, z) { const k = this.kindAt(x, z); return k === 6 || k === 7; }
+  rockGround(x, z) { const k = this.kindAt(x, z); return k === 6 || k === 7 || k === KIND.concrete || k === KIND.cobbles; }
   // a standing boulder (the preserve's flora, not yet a prop) within r of (x, z)
   boulderNear(x, z, r) {
     const P = propsOf(this), F = P && P.fell ? P.fell.flora : null, k = F && F.kinds ? F.kinds.boulder : null;
@@ -409,8 +410,8 @@ export class RockBreaker extends Machine {
     const sand = this.sand, mo = this.mo;
     if (!sand.inside(x, z, 0.3)) return;
     const g = sand.heightAt(x, z);
-    const got = sand.cutBelow(x, z, 0.3, g - 0.05, 3, mo);
-    if (got > 0) sand.addMound(x, z, 0.55, got, mo.v, 2);
+    const got = sand.cutBelow(x, z, 0.3, g - 0.05, 3, mo, {breaker:true});
+    if (got > 0) sand.addMound(x, z, 0.55, got, mo.v, mo.mat === KIND.concrete ? KIND.rubble : 2);
     this.particles.spray({ x, y: g, z }, 4, 2);
     if (this.terrain) this.terrain.stamp(x, z, this.heading + Math.random(), 0.16, 0.16, 0.2);
   }
@@ -522,8 +523,9 @@ export class RockBreaker extends Machine {
     const sand = this.sand, mo = this.mo;
     if (!sand.inside(x, z, 0.3)) return;
     const g = sand.heightAt(x, z);
-    const got = sand.cutBelow(x, z, 0.26, g - 0.012, 2.5, mo);
-    if (got > 0) sand.addMound(x, z, 0.5, got, mo.v, mo.mat);
+    const slab = sand.materialAt(x,z) === KIND.concrete;
+    const got = sand.cutBelow(x, z, 0.26, g - (slab ? 0.13 : 0.012), 2.5, mo, { breaker:true });
+    if (got > 0) sand.addMound(x, z, 0.5, got, mo.v, slab ? KIND.rubble : mo.mat);
     this.particles.spray({ x, y: g, z }, 3, got > 0 ? mo.mat : undefined);
     if (this.terrain) this.terrain.stamp(x, z, this.heading + Math.random(), 0.16, 0.16, 0.2);
   }

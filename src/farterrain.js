@@ -118,6 +118,7 @@ export class FarTerrain {
       ga[v * 4] = g === 1 ? 255 : 0; ga[v * 4 + 1] = g === 2 ? 255 : 0; ga[v * 4 + 2] = g === 3 ? 255 : 0; ga[v * 4 + 3] = S.P ? S.P[cell] : g === 2 ? 190 : 128;
       g2[v * 4] = g === 4 ? 255 : 0; g2[v * 4 + 1] = g === 5 ? 255 : 0; g2[v * 4 + 2] = g === 6 ? 255 : 0; g2[v * 4 + 3] = g === 7 ? 255 : 0;
       g3[v * 4] = g === 8 ? 255 : 0;
+      g4[v * 4 + 2] = g > 10 ? g : 0;
       g4[v * 4] = g === 9 ? 255 : 0; g4[v * 4 + 1] = g === 10 ? 255 : 0;
       // row 45: how deep it is dug below the ground as laid, and the loose ground left over the rock (as the window)
       g3[v * 4 + 2] = digByte(H0[k] - y); g3[v * 4 + 3] = R ? digByte(y - R[k]) : 255;

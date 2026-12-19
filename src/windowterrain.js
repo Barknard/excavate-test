@@ -13,9 +13,10 @@
 //
 // Interface as Terrain: mesh, water (groups), contour, waterUniforms, update(), updateAll(), updateMarks(dt),
 // clearMarks(), stamp(), line(), eraseCell(). Plus onShift() for the window and onChunkShown for the far terrain.
+import { GROUND as profiles } from './materials.js';
 import * as THREE from 'three';
 import { Sand, WATER_PACE } from './sim.js';
-import { Terrain, bendField, roughFrom, digByte, G_SED } from './terrain.js';
+import { Terrain, earthEdge, bendField, roughFrom, digByte, G_SED } from './terrain.js';
 import { CHUNK, FINE, MAP_X0, MAP_Z0 } from './chunks.js';
 
 const SLOTS = 4, V = FINE + 1, GV = V * V, SK = 4 * V, NV = GV + SK;
@@ -279,17 +280,18 @@ export class WindowTerrain {
       if (sf >= 0 && sf <= hk) { wy = sf; wdv = sf - hk; wetv = true; }
     }
     const fx = s.vx ? s.vx[k] * WATER_PACE : 0, fz = s.vz ? s.vz[k] * WATER_PACE : 0;
-    const sk = s.sed && s.sed[k] ? s.sed[k] : 0, sq = sk > 0 && s.sedMat ? s.sedMat[k] : 0;
+    const sk = s.sed && s.sed[k] ? s.sed[k] : 0, sq = sk > 0 && s.sedMat ? (s.fine[k] > sk*0.5 ? s.fineMat[k] : s.sedMat[k]) : 0;
     const q3 = sq * 3 < G_SED.length ? sq * 3 : 0;
     const sr = sk > 0 ? G_SED[q3] : 180, sg = sk > 0 ? G_SED[q3 + 1] : 120, sb = sk > 0 ? G_SED[q3 + 2] : 80;
     const sa = sk > 0 ? Math.min(255, Math.max(0, Math.round(sk * 255 / 0.032))) : 0;
-    let nx = 0, ny = 1, nz = 0, mo = 0, fl = 0, q = 0, pk = 128, rough = 0, over = 255;
+    let nx = 0, ny = 1, nz = 0, mo = 0, fl = 0, q = 0, pk = 128, rough = 0, over = 255, cavity = 0;
     if (!waterOnly) {
       over = s.rock ? digByte(hk - s.rock[k]) : 255;   // row 45: the loose ground left over the rock
       const hl = h[i > 0 ? k - 1 : k], hr = h[i < n - 1 ? k + 1 : k], hd = h[j > 0 ? k - n : k], hu = h[j < n - 1 ? k + n : k];
+      cavity = earthEdge(s,k,n,(hl+hr+hu+hd-4*hk)*160/s.dx);
       nx = hl - hr; ny = 2 * s.dx; nz = hd - hu;
       const l = Math.sqrt(nx * nx + ny * ny + nz * nz); nx /= l; ny /= l; nz /= l;
-      mo = s.m[k]; fl = hk < 0.06 ? 1 - hk / 0.06 : 0; q = s.mat[k]; pk = s.pack ? s.pack[k] : 128;
+      mo = s.m[k]; fl = hk < 0.06 ? 1 - hk / 0.06 : 0; q = profiles[s.mat[k]].texture; pk = s.pack ? s.pack[k] : 128;
       rough = roughFrom(this.bend, n, i, j);
     }
     const X1 = i >> 7, A1 = i & 127, X2 = A1 === 0 && i > 0 ? X1 - 1 : i === n - 1 ? X1 : -1;
@@ -315,6 +317,8 @@ export class WindowTerrain {
           g2[v4] = q === 4 ? 255 : 0; g2[v4 + 1] = q === 5 ? 255 : 0; g2[v4 + 2] = q === 6 ? 255 : 0; g2[v4 + 3] = q === 7 ? 255 : 0;
           const g3 = sl.gmat3.array, g4 = sl.gmat4.array;
           g3[v4] = q === 8 ? 255 : 0; g3[v4 + 1] = rough; g3[v4 + 2] = digByte(sl.ref[v] - hk); g3[v4 + 3] = over;
+          g4[v4+3] = cavity;
+          g4[v4+2] = s.mat[k] > 10 ? s.mat[k] : 0;
           g4[v4] = q === 9 ? 255 : 0; g4[v4 + 1] = q === 10 ? 255 : 0;
           if (b < sl.r0) sl.r0 = b; if (b > sl.r1) sl.r1 = b; sl.rows[b] = 1;
         }

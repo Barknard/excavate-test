@@ -29,6 +29,7 @@ export const BLOCK = 16;
 const DOUBLE_FIELDS = ['ox', 'oz', 'bound', 'roughOff', 'seaLevel', 'seaIn', 'seaOut', 'maxD', 'maxU', 'poured', 'soaked', 'dried', 'lost', 'waterTotal', 'moistTotal', 'lastMoved', 'sedOut', 'seeped', 'dryMul'];
 
 // The kinds of ground and all their numbers live in materials.js (the one material table).
+import { Layers } from './framework/earth.js';
 import { GROUND, KIND, feelOf, packEase } from './materials.js';
 import { GroundQuery } from './ground.js';
 import { season } from './season.js';
@@ -71,6 +72,12 @@ const G_IMQ = Float32Array.from(GROUND, (g) => 1 / (g.mMax * (1 - g.mPeak)));
 // sand and gravel have no cohesion, so a cut pours to their friction angle; damp sand holds a short straight wall and
 // gives part way on a tall one; clay holds straight walls the whole depth of the sandbox and, soaked past its limit,
 // sags. Loose (freshly dumped) ground has HC_LOOSE of its kind's cohesion, rolled ground up to 1.7x.
+function fallOut(mass, kind, speed, depth, dt) {
+  const limit = W_ERODE_CAP * Math.max(0, speed - W_ERODE_V0 * G_VK[kind]) * depth;
+  if (mass <= limit) return 0;
+  const drop = (mass - limit) * dt * 2 * G_SET[kind] + (depth < 0.01 ? mass * dt * 4 : 0);
+  return mass - drop < SED_END ? mass : drop;
+}
 const G_FD = Float32Array.from(GROUND, (g) => rad(g.phi[0]));
 const G_FK = Float32Array.from(GROUND, (g) => rad(g.phi[1]));
 const G_FS = Float32Array.from(GROUND, (g) => rad(g.phi[2]));
@@ -306,6 +313,7 @@ export class Sand {
     this.dx = size / n;
     // world position of the middle of the box (0, 0 in the sandbox; the Nature Preserve slides it, see simwindow.js),
     // how far from the world's middle machines may go (bound), and the ground outside the box (far: null in the sandbox)
+    this.layers = new Layers(this);
     this.ox = 0; this.oz = 0; this.bound = size / 2; this.far = null;
     const N = n * n;
     this.h = new Float32Array(N);
@@ -320,7 +328,9 @@ export class Sand {
     this.vx = new Float32Array(N); this.vz = new Float32Array(N);
     this.sed = new Float32Array(N);
     this.mat = new Uint8Array(N);     // kind of ground on top (index into GROUND)
-    this.sedMat = new Uint8Array(N);  // kind of ground the water is carrying in sed
+    this.sedMat = new Uint8Array(N);  // dominant fast-settling material
+    this.fine = new Float32Array(N); // subset of sed, never additional mass
+    this.fineMat = new Uint8Array(N);
     this.under = new Uint8Array(N);   // kind of ground under the top layer (the same as mat: one kind all the way down)
     this.top = new Float32Array(N);   // how thick the top layer is (0 when it is one kind all the way down)
     this.fresh = new Float32Array(N); // a new kind landing bit by bit, not yet thick enough to cover the cell
@@ -514,8 +524,9 @@ export class Sand {
     this.pack.fill(PACK_MID);
     this.makeBeach(depth);   // a fresh sandbox and a reset both get the beach and its strip of sea
     this.wetSpots();
-    this.sed.fill(0); this.sedBlock.fill(0);
+    this.sed.fill(0); this.fine.fill(0); this.sedBlock.fill(0);
     this.userSprings.length = 0;
+    this.layers = new Layers(this);
     this.resetWaterState();
     this.moistBand.fill(0); this.moistTotal = 0;
     this.awake.fill(1);
@@ -733,6 +744,8 @@ export class Sand {
       return out;
     }
     // (materials.js feelOf: packed ground is a little firmer, freshly dug ground a little softer)
+    if (k >= 0 && this.mat[k] === KIND.concrete && this.layers.cure(k) > 0.55)
+      return feelOf(KIND.asphalt, wet, this.pack[k], out);
     return feelOf(k < 0 ? 0 : this.mat[k], wet, k < 0 ? undefined : this.pack[k], out);
   }
 
@@ -764,6 +777,38 @@ export class Sand {
   // a deposit of thickness a of ground g lands on cell k (the height is already added by the caller).
   // The same kind as the top makes the top layer thicker; a new kind piles up in fresh until GROUND_LAYER of it has
   // landed (one big dump or many thin pours alike), then it is the top and the old top lies under it.
+  suspend(k, amount, kind) {
+    if (G_SET[kind] < 0.75) {
+      if (amount > this.fine[k]) this.fineMat[k] = kind;
+      this.fine[k] += amount;
+    } else if (amount > this.sed[k] - this.fine[k]) this.sedMat[k] = kind;
+    this.sed[k] += amount;
+  }
+  moveSed(src, dst, amount) {
+    const total = this.sed[src];
+    if (total <= 0) return;
+    const moved = Math.min(amount, total);
+    const fines = moved * Math.min(1, this.fine[src] / total);
+    if (fines > this.fine[dst]) this.fineMat[dst] = this.fineMat[src];
+    if (moved - fines > this.sed[dst] - this.fine[dst]) this.sedMat[dst] = this.sedMat[src];
+    this.sed[src] -= moved;
+    this.sed[dst] += moved;
+    this.fine[src] = Math.min(this.sed[src], Math.max(0, this.fine[src]-fines));
+    this.fine[dst] += fines;
+  }
+  depositSediment(k, coarse, fines) {
+    if (coarse > 0) this.cover(k, this.sedMat[k], coarse);
+    if (fines > 0) this.cover(k, this.fineMat[k], fines);
+    const amount = coarse + fines;
+    this.h[k] += amount;
+    this.sed[k] = Math.max(0, this.sed[k] - amount);
+    this.fine[k] = Math.max(0, this.fine[k] - fines);
+    return amount;
+  }
+  settleAll(k) {
+    const f = Math.min(this.fine[k],this.sed[k]);
+    this.depositSediment(k, this.sed[k]-f, f);
+  }
   cover(k, g, a) {
     const mat = this.mat;
     if (mat[k] === g) {
@@ -775,7 +820,11 @@ export class Sand {
     if (this.freshMat[k] === g) t += this.fresh[k];
     if (t < GROUND_LAYER) { this.fresh[k] = t; this.freshMat[k] = g; return; }
     // the old top goes under; a paper-thin old top is lost into the new layer and the deeper kind stays under
-    if (mat[k] === this.under[k] || this.top[k] >= GROUND_LAYER) this.under[k] = mat[k];
+    if (mat[k] === this.under[k] || this.top[k] >= GROUND_LAYER) {
+      this.layers.bury(k);
+      this.under[k] = mat[k];
+    }
+    if (g === KIND.concrete) this.layers.pour(k);
     mat[k] = g;
     this.top[k] = this.under[k] === g ? 0 : t;
     this.fresh[k] = 0;
@@ -788,7 +837,7 @@ export class Sand {
     const u = this.under[k];
     if (this.mat[k] === u) return;
     const r = this.top[k] - t;
-    if (r > 0) this.top[k] = r; else { this.mat[k] = u; this.top[k] = 0; }
+    if (r > 0) this.top[k] = r; else { this.mat[k] = u; this.top[k] = 0; this.layers.expose(k, -r); }
   }
   // what a bite of t off the top of cell k is made of, added into gs (by kind)
   biteKinds(k, t, gs) {
@@ -798,10 +847,24 @@ export class Sand {
     const g = this.mat[k], u = this.under[k];
     if (g === u) { gs[g] += t; return; }
     const a = this.top[k] < t ? this.top[k] : t;
-    gs[g] += a; gs[u] += t - a;
+    gs[g] += a;
+    let rest = t-a, kind = u;
+    let layer = rest > 0 && this.layers.buried.size ? this.layers.buried.get(this.layers.key(k)) : null;
+    while (layer && rest > 0) {
+      const amount = Math.min(layer.depth, rest);
+      gs[kind] += amount;
+      rest -= amount;
+      kind = layer.kind;
+      layer = layer.below;
+    }
+    gs[kind] += rest;
   }
   // Quick build (build.js): cell k becomes ground g, topT thick, over kind u (u === g: one kind all the way down)
   setGround(k, g, u = g, topT = 0) {
+    const key = this.layers.key(k);
+    this.layers.buried.delete(key);
+    this.layers.pours.delete(key);
+    if (g === KIND.concrete) this.layers.pour(k);
     this.mat[k] = g; this.under[k] = u; this.top[k] = u === g ? 0 : Math.max(GROUND_LAYER, topT); this.fresh[k] = 0;
   }
   // Quick build: set the water at cell k to v (kept in the water bookkeeping; call wakeCells over the cells after)
@@ -874,6 +937,21 @@ export class Sand {
 
   // Remove sand above a cutting height inside a disc. Returns the volume taken
   // (in cell-height units: sum of height removed), never more than maxVol.
+  // Move a fraction of a real bite sideways over the cheeks of the bucket.
+  // Return only the captured part, so the ridge never creates additional soil.
+  spillEdges(x, z, dx, dz, radius, volume, wet, kind) {
+    const len = Math.hypot(dx,dz);
+    if (len < 1e-5 || volume < .001 || !this.inside(x,z,radius*1.6)) return volume;
+    const grain = GROUND[kind];
+    const fraction = Math.min(.19, (.045 + .10*grain.roll + .035*grain.grain) * (1-.46*wet));
+    const spill = volume * fraction;
+    const sx = -dz/len * radius*1.12, sz = dx/len * radius*1.12;
+    const bias = .5 + .24*Math.tanh((this.heightAt(x-sx,z-sz)-this.heightAt(x+sx,z+sz))/radius);
+    this.addMound(x+sx,z+sz,radius*.49,spill*bias,wet,kind,true);
+    this.addMound(x-sx,z-sz,radius*.49,spill*(1-bias),wet,kind,true);
+    return volume-spill;
+  }
+
   cutBelow(x, z, r, cutY, maxVol, outMoist, opts) {
     if (maxVol <= 0) return 0;
     if (this.grainCut) this.grainCut(x, z, r, cutY);   // (row 67, the hybrid: loose grains lying here go in with the cut)
@@ -912,6 +990,8 @@ export class Sand {
           take = soft + hard;
         } else if (rock === null && (this.mat[k] === 6 || this.mat[k] === 7)) take *= 0.4;   // poured rock: chunky and slow to dig
         const mk = this.mat[k];
+        if (mk === KIND.concrete && !opts?.breaker) take *= 1 - 0.97 * this.layers.cure(k);
+        if (mk === KIND.cobbles || mk === KIND.rubble) take *= 0.67;
         this.h[k] -= take;
         got += take;
         mo += take * this.m[k];
@@ -919,15 +999,14 @@ export class Sand {
         if (hard > 0) { gs[2] += hard; this.biteKinds(k, take - hard, gs); } else this.biteKinds(k, take, gs);
         this.lose(k, take);
         if (this.w[k] > 0.015 && take > 0) {
-          const suspRate = (mk === 0 || mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.08 : (mk === 2 || mk === 8 ? 0.02 : 0);
+          const suspRate = mk > 10 ? Math.min(0.16, G_ERODE[mk]*0.07) : (mk === 0 || mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.08 : (mk === 2 || mk === 8 ? 0.02 : 0);
           if (suspRate > 0) {
             const floor = rock !== null ? rock[k] : 0.05;
             const avail = Math.max(0, this.h[k] - floor);
             const extra = Math.min(avail, take * suspRate);
             if (extra > 0) {
               this.h[k] -= extra;
-              this.sed[k] += extra;
-              this.sedMat[k] = mk;
+              this.suspend(k, extra, mk);
               this.lose(k, extra);
               const b = ((j / BLOCK) | 0) * this.nb + ((i / BLOCK) | 0);
               this.wdirty[b] = 1; this.sedBlock[b] = 1;
@@ -1064,13 +1143,13 @@ export class Sand {
     }
     if (wsum <= 0) { // fall back to the nearest cell
       const k = centerK, mk = g >= 0 ? g : this.mat[k];
-      const sh = this.w[k] > 0.015 ? ((mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.12 : (mk === 0 ? 0.07 : (mk === 2 ? 0.02 : 0))) : 0;
+      const sh = this.w[k] > 0.015 ? (mk === KIND.silt ? 0.33 : (mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.12 : (mk === 0 ? 0.07 : (mk === 2 ? 0.02 : 0))) : 0;
       const susp = vol * sh, land = vol - susp;
       this.h[k] += land;
       this.cover(k, mk, land);
       this.pack[k] = 0;
       if (susp > 0) {
-        this.sed[k] += susp; this.sedMat[k] = mk;
+        this.suspend(k, susp, mk);
         const ci0 = k % n, cj0 = (k / n) | 0, b = ((cj0 / BLOCK) | 0) * this.nb + ((ci0 / BLOCK) | 0);
         this.wdirty[b] = 1; this.sedBlock[b] = 1; this.wake[b] = W_WAKE; this.waterOn = true;
       }
@@ -1088,7 +1167,7 @@ export class Sand {
         const k = j * n + i;
         const a = vol * shape(i, j, d) / wsum;   // a lumpy cone, the shape stuff takes as it pours down
         const mk = g >= 0 ? g : this.mat[k];
-        const sh = this.w[k] > 0.015 ? ((mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.12 : (mk === 0 ? 0.07 : (mk === 2 ? 0.02 : 0))) : 0;
+        const sh = this.w[k] > 0.015 ? (mk === KIND.silt ? 0.33 : (mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.12 : (mk === 0 ? 0.07 : (mk === 2 ? 0.02 : 0))) : 0;
         const susp = a * sh, land = a - susp;
         if (ad) ad[(j - j0) * AW + (i - i0)] = land;
         const h0 = this.h[k];
@@ -1098,7 +1177,7 @@ export class Sand {
         { const mv = (this.m[k] * d0 + moist * land) / Math.max(1e-6, d0 + land), mxk = G_MMAX[this.mat[k]]; this.m[k] = mv > mxk ? mxk : mv; }
         const p = this.pack[k]; if (p) this.pack[k] = land >= 0.033 ? 0 : p * (1 - land * 30);
         if (susp > 0) {
-          this.sed[k] += susp; this.sedMat[k] = mk;
+          this.suspend(k, susp, mk);
           const b = ((j / BLOCK) | 0) * this.nb + ((i / BLOCK) | 0);
           this.wdirty[b] = 1; this.sedBlock[b] = 1; this.wake[b] = W_WAKE; this.waterOn = true;
         }
@@ -1328,6 +1407,7 @@ export class Sand {
       const l = dxw * ax + dzw * az, w = -dxw * az + dzw * ax;
       if (Math.abs(l) > halfL || Math.abs(w) > halfW) continue;
       const k = j * n + i;
+      if (this.mat[k] === KIND.concrete && this.layers.cure(k) > .55) continue;
       cells.push(k);
       sum += this.h[k];
       cnt++;
@@ -1427,13 +1507,19 @@ export class Sand {
     const rc = Math.max(1, r / this.dx), rc2 = rc * rc;
     const i0 = Math.max(0, Math.floor(ci - rc)), i1 = Math.min(n - 1, Math.ceil(ci + rc));
     const j0 = Math.max(0, Math.floor(cj - rc)), j1 = Math.min(n - 1, Math.ceil(cj + rc));
-    let s = 0, c = 0;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= rc2) { s += h[j * n + i]; c++; }
+    let s = 0, c = 0, anchor = -1;
+    const firm = k => this.mat[k] === KIND.concrete && this.layers.cure(k) > .55;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if ((i-ci)**2+(j-cj)**2 <= rc2) {
+      const k = j*n+i;
+      if (firm(k)) continue;
+      s += h[k]; c++;
+      if (anchor < 0 || h[k] > h[anchor]) anchor = k;
+    }
     if (!c) return;
     const mean = s / c, e = Math.min(1, rate);
     let moved = 0;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= rc2) { const k = j * n + i, d = (mean - h[k]) * e; if (this.rock === null || h[k] + d >= this.rock[k]) { h[k] += d; moved += d; } }
-    if (Math.abs(moved) > 1e-9) { const k = Math.round(cj) * n + Math.round(ci); h[k] -= moved; }   // (bedrock kept a cell from moving: square the sand)
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= rc2) { const k = j * n + i; if (firm(k)) continue; const d = (mean - h[k]) * e; if (this.rock === null || h[k] + d >= this.rock[k]) { h[k] += d; moved += d; } }
+    if (Math.abs(moved) > 1e-9) { h[anchor] -= moved; }   // (bedrock kept a cell from moving: square the sand)
     this.packAt(x, z, r, 1, rate);
     this.wakeCells(i0, j0, i1, j1);
   }
@@ -1520,8 +1606,7 @@ export class Sand {
       if (w[k] < 0.02 || h[k] <= 0.1) continue;
       const t = Math.min(amt, h[k] - 0.1, w[k] * 0.5);
       if (t <= 0) continue;
-      if (t > sed[k]) this.sedMat[k] = this.mat[k];
-      h[k] -= t; sed[k] += t; got += t;
+      h[k] -= t; this.suspend(k, t, this.mat[k]); got += t;
       this.sedBlock[((j / B) | 0) * nb + ((i / B) | 0)] = 1;
       this.lose(k, t);
     }
@@ -1533,6 +1618,7 @@ export class Sand {
 
   step(dt) {
     this.frame++;
+    this.layers.update(dt, KIND.concrete, ICE_ON ? .72 : 1);
     if (this.springs) this.stepSprings(dt * WATER_PACE);   // the preserve's live river (see setRiver)
     if (this.userSprings.length) this.stepUserSprings(dt);
     if (this.waterOn) this.stepWater(dt * WATER_PACE);
@@ -1593,6 +1679,7 @@ export class Sand {
           let maxEx = 0, sumEx = 0, qMax = 0, farE = 0;
           // the sliding cell's kind of ground sets the resting angle (the same curve as restingTanG, inlined)
           // and how packed it is: loose heaps stand at their angle of repose, packed ground holds steeper faces
+          if (mat[k] === KIND.concrete && this.layers.cure(k) > 0.35) continue;
           const g = mat[k], fp = pack[k] * (1 / 255), tL = G_TL[g], mMx = G_MMAX[g], mP = G_MP[g], iP = G_IMP[g], iQ = G_IMQ[g];
           const wet = w[k] > 0.03;
           const dead = wet ? slack : fp < 0.35
@@ -2209,9 +2296,7 @@ export class Sand {
             if (ss > 0) {
               const c = Math.min(ss, a * ss / ws);
               if (c > 0) {
-                sed[src] = ss - c;
-                if (c > sed[dst]) sedMat[dst] = sedMat[src];
-                sed[dst] += c;
+                this.moveSed(src, dst, c);
                 sedMoved = 1;
                 if (i === iE - 1 && bi + 1 < nb) { wdirty[b + 1] = 1; this.sedBlock[b + 1] = 1; }
                 else if (i === iS && f < 0 && bi > 0) this.sedBlock[b] = 1;
@@ -2242,9 +2327,7 @@ export class Sand {
             if (ss > 0) {
               const c = Math.min(ss, a * ss / ws);
               if (c > 0) {
-                sed[src] = ss - c;
-                if (c > sed[dst]) sedMat[dst] = sedMat[src];
-                sed[dst] += c;
+                this.moveSed(src, dst, c);
                 sedMoved = 1;
                 if (j === jE - 1 && bj + 1 < nb) { wdirty[b + nb] = 1; this.sedBlock[b + nb] = 1; }
                 else if (j === jS && f < 0 && bj > 0) this.sedBlock[b] = 1;
@@ -2293,16 +2376,12 @@ export class Sand {
               const d = 0.05 * (sk - s2);
               if (d > 1e-7) {
                 const mv = d < sk ? d : sk;
-                sed[k] = sk = sk - mv;
-                if (mv > s2) sedMat[k2] = sedMat[k];
-                sed[k2] = s2 + mv;
+                this.moveSed(k, k2, mv); sk = sed[k];
                 dirty = 1;
                 if (i === iE - 1 && bi + 1 < nb) { wdirty[b + 1] = 1; this.sedBlock[b + 1] = 1; }
               } else if (d < -1e-7) {
                 const mv = -d < s2 ? -d : s2;
-                sed[k2] = s2 - mv;
-                if (mv > sk) sedMat[k] = sedMat[k2];
-                sed[k] = sk = sk + mv;
+                this.moveSed(k2, k, mv); sk = sed[k];
                 anySed = 1;
                 dirty = 1;
                 if (i === iE - 1 && bi + 1 < nb) { wdirty[b + 1] = 1; this.sedBlock[b + 1] = 1; }
@@ -2319,16 +2398,12 @@ export class Sand {
               const d = 0.05 * (sk - s2);
               if (d > 1e-7) {
                 const mv = d < sk ? d : sk;
-                sed[k] = sk = sk - mv;
-                if (mv > s2) sedMat[k2] = sedMat[k];
-                sed[k2] = s2 + mv;
+                this.moveSed(k, k2, mv); sk = sed[k];
                 dirty = 1;
                 if (j === jE - 1 && bj + 1 < nb) { wdirty[b + nb] = 1; this.sedBlock[b + nb] = 1; }
               } else if (d < -1e-7) {
                 const mv = -d < s2 ? -d : s2;
-                sed[k2] = s2 - mv;
-                if (mv > sk) sedMat[k] = sedMat[k2];
-                sed[k] = sk = sk + mv;
+                this.moveSed(k2, k, mv); sk = sed[k];
                 anySed = 1;
                 dirty = 1;
                 if (j === jE - 1 && bj + 1 < nb) { wdirty[b + nb] = 1; this.sedBlock[b + nb] = 1; }
@@ -2431,7 +2506,7 @@ export class Sand {
         }
         if (wk <= 0) {
           if (wk < 0) { this.lost -= wk; w[k] = 0; }
-          if (sed[k] > 0) { h[k] += sed[k]; this.cover(k, sedMat[k], sed[k]); sed[k] = 0; eroded = 1; }
+          if (sed[k] > 0) { this.settleAll(k); eroded = 1; }
           if (vx[k] !== 0 || vz[k] !== 0) { vx[k] = 0; vz[k] = 0; moving = 1; }
           continue;
         }
@@ -2476,7 +2551,7 @@ export class Sand {
         if (wk < 1e-4) { this.dried += wk; wk = 0; }
         w[k] = wk;
         if (wk === 0) {
-          if (sed[k] > 0) { h[k] += sed[k]; this.cover(k, sedMat[k], sed[k]); sed[k] = 0; eroded = 1; }
+          if (sed[k] > 0) { this.settleAll(k); eroded = 1; }
           if (vx[k] !== 0 || vz[k] !== 0) { vx[k] = 0; vz[k] = 0; moving = 1; }
           continue;
         }
@@ -2498,14 +2573,13 @@ export class Sand {
         // (G_SET): fine sand goes first, clay and gravel need fast water; gravel drops at once as a bar, sand as a fan,
         // clay drifts on and lays a delta far out. So a dam washes out by what it is made of.
         const dep = wk < 0.1 ? wk : 0.1, sk = sed[k], sm = sedMat[k];
-        const capC = sk > 0 ? W_ERODE_CAP * Math.max(0, sp - W_ERODE_V0 * G_VK[sm]) * dep : 0;
+        const f = Math.min(sk, this.fine[k]);
         const cap = W_ERODE_CAP * Math.max(0, sp - W_ERODE_V0 * G_VC[gk]) * dep;
         const soft = 0.3 + rough[k] * 0.0055;   // 0.3 .. 1.7
-        if (sk > capC) {
-          let drop = Math.min(sk, (sk - capC) * dt * 2 * G_SET[sm] + (wk < 0.01 ? sk * dt * 4 : 0));
-          if (sk - drop < SED_END) drop = sk;   // the last whisker of silt lands at once, so a still pool stops dribbling
-          h[k] += drop; sed[k] = sk - drop; dropped += drop;
-          if (sm !== gk) this.cover(k, sm, drop); else if (this.under[k] !== gk) this.top[k] += drop;
+        const heavy = sk > f ? fallOut(sk-f, sm, sp, dep, dt) : 0;
+        const light = f > 0 ? fallOut(f, this.fineMat[k], sp, dep, dt) : 0;
+        if (heavy + light > 0) {
+          dropped += this.depositSediment(k, heavy, light);
         } else if (sk < cap) {
           const hk = h[k];
           if (hk > 0.1) {
@@ -2514,12 +2588,11 @@ export class Sand {
               Math.abs(hk - h[i > 0 ? k - 1 : k]), Math.abs(hk - h[i < n - 1 ? k + 1 : k]),
               Math.abs(hk - h[j > 0 ? k - n : k]), Math.abs(hk - h[j < n - 1 ? k + n : k])) / dx;
             // gravel barely budges, clay and soil hold together better than sand
-            const ge = G_ERODE[gk] * soft * packHold(this.pack[k]);
+            const ge = (gk === KIND.concrete ? 1-this.layers.cure(k) : 1) * G_ERODE[gk] * soft * packHold(this.pack[k]);
             let take = Math.min((cap - sk) * dt * 3 * (0.4 + Math.min(1.5, g)) * ge, eroMax * ge, hk - 0.1);
             if (this.rock !== null && hk - take < this.rock[k]) take = Math.max(0, hk - this.rock[k]);   // bare rock holds
             if (take > 0) {
-              if (take > sk) sedMat[k] = gk;
-              h[k] = hk - take; sed[k] = sk + take; eroded += take;
+              h[k] = hk - take; this.suspend(k, take, gk); eroded += take;
               this.sedBlock[b] = 1;
               if (i < iS + 3) eW = true; if (i >= iE - 3) eE = true; if (j < jS + 3) eS = true; if (j >= jE - 3) eN = true;
               if (gk !== this.under[k] || this.fresh[k] > 0) this.lose(k, take);
@@ -2643,7 +2716,7 @@ export class Sand {
         if (up > a) a = up;
         if (a <= 0) continue;
         if (a > wk - OUT_DRY) a = wk - OUT_DRY;
-        if (sed[k] > 0) { const c = sed[k] * a / wk; sed[k] -= c; this.sedOut += c; }   // what it carries goes on with it (counted: sedOut)
+        if (sed[k] > 0) { const c = sed[k] * a / wk; sed[k] -= c; this.fine[k] *= 1 - a / wk; this.sedOut += c; }   // what it carries goes on with it (counted: sedOut)
         w[k] = wk - a; taken += a;
         if (q % 7 === 0) wakeAt(k);
       }
@@ -2654,8 +2727,9 @@ export class Sand {
 
   addUserSpring(x, z, flow = 12) {
     if (!this.inside(x, z)) return;
+    const q = Math.max(0, Math.min(12, flow));
+    if (!q) return;
     if (this.userSprings.length >= 8) this.userSprings.shift();
-    const q = Math.min(12, flow || 12);
     const h0 = this.heightAt(x, z);
     this.cutBelow(x, z, 0.48, Math.max(0.15, h0 - 0.16), 18, null, { steep: true, bevel: 0.35 });
     const hBot = this.heightAt(x, z);
@@ -2671,6 +2745,7 @@ export class Sand {
     let added = 0;
     for (let s = 0; s < this.userSprings.length; s++) {
       const sp = this.userSprings[s];
+      sp.emitting = false;
       if (!this.inside(sp.x, sp.z)) continue;
       const [ci, cj] = this.toCell(sp.x, sp.z);
       const rc = sp.r / dx, rc2 = rc * rc;
@@ -2688,8 +2763,9 @@ export class Sand {
         if ((i - ci) * (i - ci) + (j - cj) * (j - cj) > rc2) continue;
         const k = j * n + i;
         const gap = sp.top - (h[k] + w[k]);
-        if (gap <= 0) continue;
-        const add = a < gap ? a : gap;
+        if (gap <= 1e-6) continue;
+        const add = Math.min(gap, a * Math.sqrt(Math.min(1, gap / 0.16)));
+        sp.emitting = true;
         w[k] += add;
         added += add;
         const b = ((j / B) | 0) * nb + ((i / B) | 0);
@@ -2867,15 +2943,14 @@ export class Sand {
       const over = sp - W_ERODE_V0 * G_VC[g2];   // (each kind gives way only to water fast enough to lift it)
       if (over <= 0) continue;
       const p2 = this.pack[k2];
-      let take = amt * over * push * G_ERODE[g2] * (0.2 + rough[k2] * 0.0063) * packHold(p2);
+      let take = (g2 === KIND.concrete ? 1-this.layers.cure(k2) : 1) * amt * over * push * G_ERODE[g2] * (0.2 + rough[k2] * 0.0063) * packHold(p2);
       if (this.rock && h[k2] - take < this.rock[k2]) take = Math.max(0, h[k2] - this.rock[k2]);   // rock banks hold
       if (take > rise * 0.35) take = rise * 0.35;
       if (take <= 1e-6) continue;
       h[k2] -= take;
       if (g2 !== this.under[k2] || this.fresh[k2] > 0) this.lose(k2, take);
       if (p2) this.pack[k2] = take >= 0.02 ? 0 : p2 * (1 - take * 50);   // the slumped bank loosens, bite by bite
-      if (take > this.sed[k]) this.sedMat[k] = g2;
-      this.sed[k] += take;
+      this.suspend(k, take, g2);
       got += take;
       const nb = this.nb, b2 = ((jj / BLOCK) | 0) * nb + ((ii / BLOCK) | 0);
       this.sedBlock[((j / BLOCK) | 0) * nb + ((i / BLOCK) | 0)] = 1;
@@ -2913,7 +2988,7 @@ export class Sand {
       ux[k] = 0; uz[k] = 0; fx[k] = 0; fz[k] = 0;
       const has = rU !== null && this.w[k] > 0, bx = has ? rU[k] : 0, bz = has ? rV[k] : 0;
       if (vx[k] !== bx || vz[k] !== bz) { vx[k] = bx; vz[k] = bz; changed = true; }
-      if (sed[k] > 0) { h[k] += sed[k]; this.cover(k, this.sedMat[k], sed[k]); sed[k] = 0; sand = true; }
+      if (sed[k] > 0) { this.settleAll(k); sand = true; }
     }
     if (changed) this.wdirty[b] = 1;
     if (sand) { this.dirty[b] = 1; this.awake[b] = 1; }
@@ -3269,7 +3344,7 @@ export class Sand {
     if (hb.length !== N * 2 || mb.length !== N) return false;
     const hq = new Uint16Array(hb.buffer, hb.byteOffset, N);
     for (let k = 0; k < N; k++) { this.h[k] = hq[k] / 4000; this.m[k] = mb[k] / 255; this.w[k] = 0; }
-    this.sed.fill(0); this.sedBlock.fill(0);
+    this.sed.fill(0); this.fine.fill(0); this.sedBlock.fill(0);
     if (o.w) {
       const wb = unb64(o.w);
       if (wb.length === N * 2) {

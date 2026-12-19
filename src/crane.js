@@ -323,7 +323,8 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quatern
 
 // ------------------------------------------------------------------ the crane
 export class TowerCrane {
-  constructor({ sand, audio, particles, fleet, dotTexture, home = { x: 0, z: 0 } }) {
+  constructor({ sand, audio, particles, fleet, dotTexture, home = { x: 0, z: 0 }, recipe }) {
+    this.recipe = recipe;
     this.sand = sand; this.audio = audio; this.particles = particles; this.fleet = fleet || [];
     this.kind = 'crane'; this.label = 'Tower Crane'; this.action = 'lift';
     this.fixed = true;

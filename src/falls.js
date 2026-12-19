@@ -282,7 +282,7 @@ export class Waterfall {
         if (avail <= 0.01 || s.sed[k] >= 0.08) continue;
         const ds = Math.min(avail - 0.01, (0.08 - s.sed[k]) * 0.5, 0.004 * this.flow * dt * (1 - d * 0.6));
         if (ds > 0) {
-          s.h[k] -= ds; s.sed[k] += ds; s.sedMat[k] = s.mat[k];
+          s.h[k] -= ds; s.suspend(k, ds, s.mat[k]);
           if (s.mat[k] !== s.under[k] || s.fresh[k] > 0) s.lose(k, ds);
           const b = ((j / BLOCK) | 0) * nb + ((i / BLOCK) | 0);
           s.wdirty[b] = 1;

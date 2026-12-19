@@ -42,6 +42,7 @@
 //   mStage below this moisture its surface has dried and the rest has to wick up from below, so it dries on more and
 //          more slowly (sand dries fast on top and stays damp under, clay stays tacky a long time)
 // grain: size of its loose grains; col: terrain colours dry, damp, soaked; gcol: the same for loose grains and loads.
+import { extendGround } from './framework/earth.js';
 import { season } from './season.js';
 export const GROUND = [
   { name: 'sand', firm: 0.35, grip: 0.7, wetFirm: 0.22, wetGrip: 0.5,
@@ -130,6 +131,7 @@ export const GROUND = [
     col: ['#8c918b', '#676f6b', '#464f4e'], gcol: ['#828781', '#5f6763', '#3f4847'] },
 ];
 // the kinds by name (row 81: the road's courses, and anything else that wants one by name)
+extendGround(GROUND);
 export const KIND = Object.fromEntries(GROUND.map((g, i) => [g.name.replace(/ /g, ''), i]));
 // Row 55 autumn (season.js): the preserve's grass skin is a carpet of fallen leaves, golden, orange and brown (the
 // terrain adds red and yellow flecks), so a blade or a bucket scrapes it up and pushes it into a pile of leaves; it lies

@@ -212,7 +212,7 @@ export class Input {
     // march down the ray from just above the tallest sand until it goes under the surface
     const yTop = this.sand.yTop || 12.0;   // yTop: the preserve's tallest ground (sim.js leaves it unset)
     if (d.y >= -1e-4) return null;
-    let t = (o.y - yTop) / -d.y;
+    let t = Math.max(0,(o.y - yTop) / -d.y);
     // a dune taller than yTop: start the march higher up the ray, above it
     for (let k = 0; k < 8 && t > 0; k++) {
       const q = this.v3 || (this.v3 = new THREE.Vector3());
@@ -770,9 +770,7 @@ export class Input {
       const goTarget = face !== undefined ? Object.assign(targetW.clone(), { face }) : targetW;
       const opts = face !== undefined ? { face } : undefined;
       if (this.driver.m === m) this.driver.release();
-      if (!p.cur && this.hooks.trip && this.hooks.trip(m, goTarget, opts)) {
-        this.dropLater(m); this.particles.tapPuff(goTarget); this.audio.tock(); this.hooks.commanded(m); logOrder(m, 'long drive there'); return;
-      }
+
       this.particles.tapPuff(goTarget);
       if (this.hooks.trip && this.hooks.trip(m, goTarget, opts)) {
         this.dropLater(m); this.audio.tock(); this.hooks.commanded(m); logOrder(m, 'long drive there'); return;
@@ -793,7 +791,7 @@ export class Input {
       if (!w || !this.onMap(w)) { if (quick) this.tapScenery(p.x, p.y); return; }
       if (this.driver.m === m) this.driver.release();
       this.particles.tapPuff(w);
-      if (this.hooks.trip && this.hooks.trip(m, w)) {
+      if (this.hooks.trip && this.hooks.trip(m, w, {drill:true})) {
         this.dropLater(m); this.audio.tock(); this.hooks.commanded(m);
         if (this.jobs && this.jobs.drilled) this.jobs.drilled(m, true);
         logOrder(m, 'drill well here');

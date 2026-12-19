@@ -142,9 +142,10 @@ export class SurfaceScatter {
 
     const q = s.mat[k];
     let kind = 0;
-    if (q === 2) kind = 1;
-    else if (q === 6 || q === 7) kind = 2;
-    else if (q === 1 || q === 3 || q === 10) kind = 3;
+    if ((q===0 || q===12) && s.pack[k] < 75) kind=1;
+    else if (q === 2 || q === 15 || q === 16) kind = 1;
+    else if (q === 6 || q === 7 || q === 14 || q === 18) kind = 2;
+    else if (q === 1 || q === 3 || q === 10 || q === 13) kind = 3;
 
     if (kind === 0) {
       if (prevKind === 0) return 0;
@@ -269,7 +270,7 @@ export class SurfaceScatter {
         sz = base * (1.10 - 0.25 * rAsp);
       }
 
-      pos.set(wx, this._gy[slot] - sy * 0.22, wz);
+      pos.set(wx, s.heightAt(wx,wz) - sy * 0.22, wz);
       quat.setFromUnitVectors(up, nrm);
       qYaw.setFromAxisAngle(up, rYaw);
       quat.multiply(qYaw);

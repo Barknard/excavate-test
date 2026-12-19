@@ -83,11 +83,12 @@ export class Daylight {
     if (this.sunrise < 1) this.sunrise = Math.min(1, this.sunrise + dt / 4);
     const left = this.sessionLength > 0 ? this.sessionLength - this.elapsed : Infinity;
     let a, b, k;
-    if (left > WARM) { a = KEYS.day; b = KEYS.day; k = 0; }
+    if (this.sunlight === 'dusk') { a=KEYS.golden; b=KEYS.dusk; k=.94; }
+    else if (left > WARM) { a = KEYS.day; b = KEYS.day; k = 0; }
     else if (left > DUSK) { a = KEYS.day; b = KEYS.golden; k = 1 - (left - DUSK) / (WARM - DUSK); k = k * k * (3 - 2 * k); }
     else { a = KEYS.golden; b = KEYS.dusk; k = 1 - Math.max(0, left) / DUSK; k = k * k * (3 - 2 * k); }
     if (left <= 0 && !this.over) { this.over = true; this.justEnded = true; }
-    this.mix = left > WARM ? 0 : (left > DUSK ? 0.5 * k : 0.5 + 0.5 * k);
+    this.mix = this.sunlight === 'dusk' ? .97 : left > WARM ? 0 : (left > DUSK ? 0.5 * k : 0.5 + 0.5 * k);
 
     const L = (f) => a[f].clone().lerp(b[f], k);
     const n = (f) => a[f] + (b[f] - a[f]) * k;
@@ -105,7 +106,9 @@ export class Daylight {
     this.tint.copy(mixC(L('tint'), 'tint'));
 
     let elevDeg, azDeg;
-    if (this.sunlight === 'morning') {
+    if (this.sunlight === 'dusk') {
+      elevDeg = 9; azDeg = 34;
+    } else if (this.sunlight === 'morning') {
       elevDeg = 28; azDeg = -58;
       if (left > WARM) this.sun.color.lerp(MORN_COL, 0.25);
     } else if (this.sunlight === 'noon') {

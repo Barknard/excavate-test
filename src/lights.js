@@ -36,6 +36,7 @@
 //     .top   the Beacon or LightBar
 //   lampAt(parent, kind, i, [x, y, z], { dir, s, w, h }) a marker ('lamp' | 'brake' | 'rev')
 import * as THREE from 'three';
+import { roofFor } from './framework/fleet.js';
 import { Beacon, LightBar } from './beacon.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -56,13 +57,10 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 //   lampR[i]  view-space base of the lamp (the top of its machine), w = all-round share (0..1), plus 2 with a footprint
 //   lampA[i], lampB[i]  the footprint: view-space x and z axes over the half sizes, w = the base's offset along them
 // Water (terrain.js) adds lampLight() to its own shader with ...LAMP in its uniforms.
-// Slots: measured in headless Chrome (software GL, where drawing the pixels is most of the frame) at dusk with the fleet
-// lit: 3 slots cost about 4% more frame time than none, 6 about 21%. So 2 by day (only beacons show), rising to 4
-// through the golden hour and dusk.
-export const LAMP_N = 4;       // slots at dusk (the iPad 2019 budget: each slot is a short loop pass per lit pixel)
-const DAY_SLOTS = 2;           // slots by day
+// Uniform capacity stays fixed so quality changes never recompile the shaders.
+export const LAMP_N = 16;
 const lampArr = () => ({ value: new Float32Array(LAMP_N * 4) });
-export const LAMP = { lampP: lampArr(), lampC: lampArr(), lampD: lampArr(), lampR: lampArr(), lampA: lampArr(), lampB: lampArr() };
+export const LAMP = { lampBlock: lampArr(), lampP: lampArr(), lampC: lampArr(), lampD: lampArr(), lampR: lampArr(), lampA: lampArr(), lampB: lampArr() };
 export const LAMP_GLSL = `
 #define LAMP_N ${LAMP_N}
 uniform vec4 lampP[ LAMP_N ];
@@ -71,7 +69,9 @@ uniform vec4 lampD[ LAMP_N ];
 uniform vec4 lampR[ LAMP_N ];
 uniform vec4 lampA[ LAMP_N ];
 uniform vec4 lampB[ LAMP_N ];
-vec3 lampLight( vec3 P, vec3 N ) {
+uniform vec4 lampBlock[ LAMP_N ];
+vec3 lampResponse(vec3 P, vec3 N, float gloss) {
+  vec3 eye = isOrthographic ? vec3(0.,0.,1.) : normalize(-P);
 	vec3 sum = vec3( 0.0 );
 	vec3 up = viewMatrix[ 1 ].xyz;
 	for ( int i = 0; i < LAMP_N; i ++ ) {
@@ -97,10 +97,25 @@ vec3 lampLight( vec3 P, vec3 N ) {
 			float e = max( abs( dot( q, a.xyz ) + a.w ), abs( dot( q, b.xyz ) + b.w ) );
 			k *= max( smoothstep( 0.9, 1.15, e ), smoothstep( - 0.3, - 0.06, dot( q, up ) ) );
 		}
-		sum += lc.rgb * k;
+		// Soft shadows from nearby machine hulls, in the same space as the lamps.
+    if (i < 3) {
+      for (int j=0;j<3;j++) {
+        vec4 block = lampBlock[i*3+j];
+        if (block.w <= 0.) break;
+        vec3 delta = block.xyz - P;
+        float along = dot(delta,l);
+        if (along > block.w && along < length(L)-0.1) {
+          float radius = length(delta-l*along)/block.w;
+          k *= mix(0.09,1.,smoothstep(0.68,1.18,radius));
+        }
+      }
+    }
+    float spec = pow(clamp(dot(N,normalize(l+eye)),0.,1.),mix(18.,105.,gloss));
+    sum += lc.rgb * k * (1.0 + gloss * 5.0 * spec) / (1.0 + 0.085 * dot(L,L));
 	}
-	return sum;
+  return sum;
 }
+vec3 lampLight(vec3 P, vec3 N) { return lampResponse(P, N, 0.16); }
 `;
 (function lampChunks() {
   const C = THREE.ShaderChunk, SL = THREE.ShaderLib;
@@ -114,11 +129,27 @@ vec3 lampLight( vec3 P, vec3 N ) {
 // how much of each kind shows by day and at dusk (times its power): headlights do not show in bright sun
 const DAY = { beacon: [0.45, 0.8], bar: [0.45, 0.8], head: [0, 1.0], tail: [0.3, 0.8] };
 const ALL = new Set();
-export const LAMPS = { dark: 0, used: 0, all: ALL };
+export const LAMPS = { dark: 0, used: 0, all: ALL, quality: 1, focus: null, reduced: false, haze: 0 };
+const blocker = new THREE.Vector3();
+function shadows(scene, lamp, slot, view) {
+  const data = LAMP.lampBlock.value;
+  let count = 0;
+  for (const root of scene.children) {
+    if (!root.userData.machine || !root.visible || root === lamp.occ?.obj) continue;
+    const p = root.position;
+    const r = root.userData.lightRadius || 0.85;
+    if ((p.x-lamp.wx)**2 + (p.z-lamp.wz)**2 > lamp.reach**2) continue;
+    blocker.set(p.x, p.y+r, p.z).applyMatrix4(view);
+    const offset = (slot*3+count)*4;
+    blocker.toArray(data, offset);
+    data[offset+3] = r;
+    if (++count === 3) break;
+  }
+}
 
 export function addLamp({ obj, at = [0, 0, 0], dir = null, color = 0xffffff, power = 1, kind = 'head', reach = 6, cone = null, spill = 0, occ = null }) {
   const L = {
-    obj, at: new THREE.Vector3(...at), dir: dir ? new THREE.Vector3(...dir) : null, color: new THREE.Color(color), power, day: DAY[kind] || DAY.head,
+    kind, obj, at: new THREE.Vector3(...at), dir: dir ? new THREE.Vector3(...dir) : null, color: new THREE.Color(color), power, day: DAY[kind] || DAY.head,
     reach, cosOut: cone ? Math.cos(cone[0] * Math.PI / 180) : -2, cosIn: cone ? Math.cos(cone[1] * Math.PI / 180) : 1, spill, occ,
     i: 0, k: 0, score: 0, sel: false, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
   };
@@ -158,7 +189,8 @@ function darkness(scene) {
 }
 function frame(camera, scene) {
   const dark = LAMPS.dark = darkness(scene);
-  const slots = Math.round(DAY_SLOTS + (LAMP_N - DAY_SLOTS) * clamp((dark - 0.3) / 0.5, 0, 1));
+  const slots = [4, 8, 16][LAMPS.quality];
+  LAMP.lampBlock.value.fill(0);
   const M = camera.matrixWorldInverse.elements;
   const z = camera.zoom || 1;
   const ortho = !!camera.isOrthographicCamera;
@@ -169,22 +201,33 @@ function frame(camera, scene) {
     if (k < 0.05) { L.sel = false; continue; }
     const e = L.obj.matrixWorld.elements, p = L.at;
     const wx = e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12], wy = e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13], wz = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14];
+    if (camera.isPerspectiveCamera) {
+      const eye = L.eye || (L.eye = new THREE.Vector3());
+      eye.set(camera.position.x - wx, 0, camera.position.z - wz).normalize();
+    } else L.eye = null;
     const vx = M[0] * wx + M[4] * wy + M[8] * wz + M[12], vy = M[1] * wx + M[5] * wy + M[9] * wz + M[13], vz = M[2] * wx + M[6] * wy + M[10] * wz + M[14];
     let off;
     if (ortho) {
       if (Math.abs(vx) > hw + L.reach || Math.abs(vy) > hh + L.reach) { L.sel = false; continue; }
       off = (vx * vx + vy * vy) / (hh * hh + 1e-6);
-    } else off = (vx * vx + vy * vy) / (vz * vz + 1e-6);
+    } else {
+      if (vz > L.reach || Math.abs(vx)*camera.projectionMatrix.elements[0] > -vz + L.reach*3 || Math.abs(vy)*camera.projectionMatrix.elements[5] > -vz + L.reach*3) continue;
+      off = (vx*vx + vy*vy) / (vz*vz + 1e-6);
+    }
     L.k = k; L.wx = wx; L.wy = wy; L.wz = wz; L.vx = vx; L.vy = vy; L.vz = vz;
     L.score = k * L.reach * (L.sel ? 1.4 : 1) / (1 + off);   // a lamp that has a slot keeps it unless another clearly beats it
+    if (L.kind === 'bar' || L.kind === 'beacon') {
+      L.score *= LAMPS.focus && L.occ?.obj === LAMPS.focus ? 12 : 1.8;
+    }
     cands.push(L);
   }
-  if (cands.length > slots) cands.sort(byScore);
+  if (cands.length > slots || LAMPS.quality > 0) cands.sort(byScore);
   const n = Math.min(slots, cands.length);
   for (let j = n; j < cands.length; j++) cands[j].sel = false;
   for (let j = 0; j < n; j++) {
     const L = cands[j], o = j * 4;
     L.sel = true;
+    if (j < [0,1,3][LAMPS.quality]) shadows(scene, L, j, camera.matrixWorldInverse);
     P[o] = L.vx; P[o + 1] = L.vy; P[o + 2] = L.vz; P[o + 3] = 1 / (L.reach * L.reach);
     C[o] = L.color.r * L.k; C[o + 1] = L.color.g * L.k; C[o + 2] = L.color.b * L.k; C[o + 3] = L.dir ? L.cosOut : -2;
     const e = L.obj.matrixWorld.elements;
@@ -423,12 +466,18 @@ export class VehicleLights {
     }
     // the top light: the site pickup's light bar, or the rotating beacon
     const bar = model.getObjectByName('lightBar'), bm = model.getObjectByName('beaconAt');
-    if (bar) {
-      this.top = new LightBar({ dotTexture, width: bar.userData.w || 1.4, n: bar.userData.n || 6, occ });
-      bar.add(this.top.group);
+    const type = host.recipe?.roof || roofFor(host.kind);
+    if (type === 'bar' && !bar && bm) {
+      bm.position.x = 0;
+      bm.position.y += 0.025;
+    }
+    if (bar || (type === 'bar' && bm)) {
+      const socket = bar || bm;
+      this.top = new LightBar({ dotTexture, width: socket.userData.w || 1.42, n: socket.userData.n || 6, occ });
+      socket.add(this.top.group);
       for (const L of this.top.glows) this.lamps.push(L);   // (its section glows, drawn in the shared batch)
     } else {
-      this.top = new Beacon({ dotTexture, scale: beaconScale, drop: bm ? bm.position.y : 2, occ });
+      this.top = new Beacon({ dotTexture, led: type === 'led', scale: beaconScale, drop: bm ? bm.position.y : 2, occ });
       (bm || mount || model).add(this.top.group);
     }
   }

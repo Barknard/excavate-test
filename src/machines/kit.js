@@ -103,8 +103,11 @@ function wheel(b, r, w, sx = 1, rim = Y, { x = 0, y = 0, z = 0, lugs = 14, dual 
   b.add(tyre, RB, x, y, z);
   for (let k = 0; k < lugs; k++) {
     const a = k / lugs * TAU;
-    const side = k % 2 ? 1 : -1;
-    b.add(box(w * 0.46, 0.055, r * 0.22), BK, x + side * w * 0.2, y + Math.cos(a) * r, z + Math.sin(a) * r, a, side * 0.35, 0, false);
+    for (const side of [-1,1]) {
+      const t = a + side*.24/lugs;
+      b.add(box(w*.51, Math.min(.06,r*.15), r*2.65/lugs), k%3 ? BK : 0x26292b,
+        x+side*w*.236, y+Math.cos(t)*r, z+Math.sin(t)*r, t, side*.42, 0, false);
+    }
   }
   const face = sx * w * 0.42;
   b.add(cyl(r * 0.6, w * 0.86, 18).rotateZ(Math.PI / 2), rim, x, y, z);                  // rim barrel
@@ -147,6 +150,13 @@ export function cab(b, { x = 0, y, z, w, h, d, frame = Y, roof = Y, mirror = 1, 
   b.add(box(0.07, 0.07, d), frame, x - w / 2 + 0.02, y + 0.04, z);
   b.add(rbox(w + 0.1, 0.09, d + 0.12, 0.035), roof, x, y + h + 0.045, z);                    // roof
   b.add(box(w, 0.025, 0.07), DK, x, y + h + 0.03, z + d / 2 + 0.07, 0.1, 0, 0);               // sun visor (short, so the driver shows)
+  D.roofKit(b,x,y+h+.09,z,w,d,roof);
+  for (const side of [-1,1]) {
+    const px = x + side*(w*.5+.017);
+    b.add(box(.052,.063,d*.98),DK,px,g0,z,0,0,0,false);
+    b.add(box(.036,gh,.045),BK,px,gy,z-d*.23,0,0,0,false);
+    D.grab(b,[px+side*.035,g0+.04,z+d*.34],[px+side*.035,g0+gh*.55,z+d*.34],frame,.018);
+  }
   // door frame and hinges on the left side, a gutter strip round the roof, an aerial with a ball on top
   D.seam(b, x + w / 2, gy - 0.02, z + 0.02, d - 0.2, gh + 0.06, 'x', frame === Y ? YD : DK, 0.03);
   D.boltLine(b, [x + w / 2 + 0.01, gy + gh * 0.32, z + d / 2 - 0.09], [x + w / 2 + 0.01, gy - gh * 0.32, z + d / 2 - 0.09], 2, 'x', 1.6, DK);
