@@ -119,7 +119,7 @@ function wheel(b, r, w, sx = 1, rim = Y, { x = 0, y = 0, z = 0, lugs = 14, dual 
 }
 
 // a closed cab with glass all round; returns the roof top height
-export function cab(b, { x = 0, y, z, w, h, d, frame = Y, roof = Y, mirror = 1, glassBack = true, wiper = true, lever = false }) {
+export function cab(b, { x = 0, y, z, w, h, d, frame = Y, roof = Y, mirror = 1, glassBack = true, wiper = true, lever = false, livery = true }) {
   const m = mats(), cg = D.clearGlass();
   const gh = h * 0.8, gy = y + h * 0.52, g0 = gy - gh / 2, g1 = gy + gh / 2;
   // a real little room: floor, low walls under the glass, a header band over it, a dark back wall inside
@@ -144,7 +144,7 @@ export function cab(b, { x = 0, y, z, w, h, d, frame = Y, roof = Y, mirror = 1, 
   b.add(box(0.07, 0.07, d), frame, x - w / 2 + 0.02, y + 0.04, z);
   b.add(rbox(w + 0.1, 0.09, d + 0.12, 0.035), roof, x, y + h + 0.045, z);                    // roof
   b.add(box(w, 0.025, 0.07), DK, x, y + h + 0.03, z + d / 2 + 0.07, 0.1, 0, 0);               // sun visor (short, so the driver shows)
-  D.roofKit(b,x,y+h+.09,z,w,d,roof);
+  D.roofKit(b,x,y+h+.09,z,w,d,roof,livery);
   for (const side of [-1,1]) {
     const px = x + side*(w*.5+.017);
     b.add(box(.052,.063,d*.98),DK,px,g0,z,0,0,0,false);
@@ -335,6 +335,7 @@ export const HEFT = {
     shift: { p: 0.022, y: 0.04, at: -1 } },
   rockbreaker: { mass: 1.1, spread: 2.0, track: true, bounce: 0.35, lean: 0.04, freq: 2.4, damp: 0.45,
     shift: { p: 0.012, tool: 1, reach: 2, max: 0.02 } },   // the hammer is heavy: it leans toward it, more the further out
+  trencher: { mass:1.36,spread:2.08,track:true,bounce:.28,lean:.045,freq:2.5,damp:.57,heavy:true },
   driller: { mass: 1.45, spread: 2.1, track: true, bounce: 0.3, lean: 0.04, freq: 2.3, damp: 0.5 },
   snowplow: { mass: 1.2, spread: 1.15, bounce: 1.0, lean: 0.13, freq: 2.6, damp: 0.3, ruts: true },
   // the excavator (excavator.js): a full bucket held out leans it toward the bucket, more the further out

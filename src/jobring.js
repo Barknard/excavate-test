@@ -43,6 +43,7 @@ const JOBS = {
   mixer: ['move', ...POUR_JOBS],        // what it pours (cement, the drum's own mix, first)
   feller: ['move', 'fell', 'stack', 'drop', 'team'],   // Cut: fell the trees here and stack the logs; Stack: only gather the logs lying here
   pickup: ['move', 'survey', 'winch'],   // Look: survey the patch for the foreman; Winch: pull out a stuck machine, drag a log or rock (winch.js)
+  trencher: ['move', 'work'],
   driller: ['move', 'drill'],           // Drill defaults ALWAYS OFF ('move'); arms one well drill per tap
   bulldozer: ['move', 'work'],
   grader: ['move', 'work'],
@@ -347,6 +348,7 @@ PICS.drill = wrap(`<rect x="3" y="53" width="58" height="8" rx="4" fill="${SAND}
 // default work picture + per-machine dynamic work pictures/labels/colors for single-action machines
 PICS.work = wrap(`<circle cx="32" cy="32" r="18" fill="#ffe08a"/><path d="M22 32 L42 32 M32 22 L32 42" stroke="#2a2118" stroke-width="5"/>`);
 const WORK_META = {
+  trencher:{label:'Trench',tip:'Drag a straight line to dig a trench. Leave space beyond the end for the tracks.',colors:['#ffcf7e','#a54121'],svg:TRAY.trencher},
   padfoot: {label:'Knead',tip:'Compact damp soil and clay',colors:['#ffe08a','#d48d18'],svg:TRAY.padfoot},
   reclaimer: {label:'Mill',tip:'Break up and remix a road surface',colors:['#ffb789','#ca6025'],svg:TRAY.reclaimer},
   bramble: {label:'Bloom',tip:'Drag over bare earth to grow a meadow',colors:['#aee562','#136f58'],svg:TRAY.bramble},

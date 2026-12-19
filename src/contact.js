@@ -50,7 +50,7 @@ const HEAD_REACH = 4.4;           // the furthest a felling head reaches from th
 // rim, or over a low skid steer is no stop). The excavator's own geometry (excavator.js): boom foot pin, boom and stick
 // lengths, the house's height on the tracks
 const ARM_P0 = [0.85, 0.95], ARM_L1 = 2.7, ARM_L2 = 1.7, ARM_UP = 0.68, ARM_R = 0.34, ARM_BR = 0.62, ARM_BOOM = [0.4, 0.6, 0.8, 1], ARM_STICK = [0.33, 0.67, 1];
-const TOPS = { excavator: 3.06, pickup: 2.62, bulldozer: 2.35, loader: 2.49, backhoe: 2.93, skidsteer: 1.82, grader: 2.43, dumptruck: 2.35, flatbed: 2.35, mixer: 3.31, watertruck: 2.43, roller: 2.34, logtruck: 3.5, feller: 3.03, rockbreaker: 2.47, snowplow: 2.35, driller: 2.60 };
+const TOPS = { excavator: 3.06, pickup: 2.62, bulldozer: 2.35, loader: 2.49, backhoe: 2.93, skidsteer: 1.82, grader: 2.43, dumptruck: 2.35, flatbed: 2.35, mixer: 3.31, watertruck: 2.43, roller: 2.34, logtruck: 3.5, feller: 3.03, rockbreaker: 2.47, snowplow: 2.35, trencher: 2.03, driller: 2.60 };
 
 // bodies, fitted to the models (see the head comment): two or three circles as wide as the body along its length
 const STAB_X = 0.62, STAB_L = 0.83;   // a backhoe's stabiliser mount (out from its middle) and leg length (backhoe.js)
@@ -101,6 +101,7 @@ const BOX = {
   logtruck: [[0.04, 2.28, 0, 1.1, 0.05]],
   feller: [[-0.01, 0.96, 0, 0.76, 0.05]],
   rockbreaker: [[0.09, 0.98, 0, 0.72, 0.05]],
+  trencher: [[0,1.12,0,.86,.06]],
   driller: [[0.14, 1.18, 0, 0.78, 0.05]],
   snowplow: [[-2.49, 0.13, 0, 0.19, 0.05], [-0.06, 2.21, 0, 1.1, 0.05], [2.95, 0.71, 0, 1.39, 0.05]],
   // the tower crane's footing, 3 m square: its four circles (BODY) stand 0.3 out of its sides, so a truck going by

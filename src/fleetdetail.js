@@ -32,7 +32,6 @@ export function dozerBody(b) {
     D.grab(b, [sx * 0.52, 0.74, -1.385], [sx * 0.52, 1.06, -1.385]);
     D.stripe(b, sx * 0.512, 0.62, -0.5, 1.0, side(sx));
   }
-  D.brand(b, 0, 1.06, -1.386, '-z', 0.36);
   D.warn(b, 0.36, 0.8, -1.392, '-z', 0.08);
   D.fuelCap(b, 0.3, 1.18, -1.2);
   D.louvres(b, 0, 0.71, 1.12, 0.6, 0.12, 'z', 3);
@@ -92,7 +91,6 @@ export function loaderBody(b) {
     D.chevrons(b, 0.26, 0.3, sx * 0.48, 0.68, -2.152, '-z');
     D.bolt(b, sx * 0.85, 1.047, -1.3, 'y', 1.2); D.bolt(b, sx * 0.85, 1.047, -0.8, 'y', 1.2);
   }
-  D.brand(b, 0, 0.68, -2.152, '-z', 0.5);
   D.fuelCap(b, -0.3, 1.535, -1.12);
   D.toolbox(b, -0.56, 0.7, -0.38, 0.12, 0.26, 0.3, -1);
   b.add(cyl(0.06, 0.1, 10), ST, 0, 0.85, -0.08, 0, 0, 0, false);                                            // hinge pin
@@ -113,7 +111,6 @@ export function skidBody(b) {
   const cy = 0.7, ch = 0.82, cz = 0.05;
   for (const sx of [-1, 1]) {
     D.number(b, 5, sx * 0.612, 1.0, -0.55, side(sx), 0.5);
-    D.brand(b, sx * 0.477, 0.63, 0, side(sx), 0.34);
     D.boltLine(b, [sx * 0.532, 0.5, -0.5], [sx * 0.532, 0.5, 0.5], 5, side(sx), 0.9);
     D.workLight(b, sx * 0.3, cy + ch + 0.13, cz - 0.36, -1, 0.7);
     D.grab(b, [sx * 0.31, cy + 0.25, cz + 0.3], [sx * 0.31, cy + 0.65, cz + 0.3], BK, 0.014);
@@ -163,7 +160,6 @@ export function backhoeBody(b) {
     D.tailLight(b, sx * 0.3, 1.0, -1.6, -1, 0.75);
     D.boltLine(b, [sx * 0.82, 1.127, -1.05], [sx * 0.82, 1.127, -0.25], 4, 'y', 1);
   }
-  D.brand(b, 0, 0.66, 1.203, 'z', 0.42);
   D.chevrons(b, 0.4, 0.2, 0, 0.95, -1.612, '-z');
   D.fuelCap(b, -0.32, 0.92, -1.0);
   D.toolbox(b, 0.48, 0.72, 0.15, 0.1, 0.22, 0.45, 1);
@@ -200,11 +196,10 @@ export function truck(b, num) {
     D.warn(b, sx * 0.88, 0.42, -1.977, '-z', 0.16);
     D.decal(b, 'tread', 0.3, 0.18, sx * 0.94, 0.467, 1.0, 'y');
     D.grab(b, [sx * 0.92, 1.05, 1.08], [sx * 0.92, 1.6, 1.08], DK, 0.015);
-    b.add(cyl(0.018, 0.2, 8, 0.04), DK, sx * 0.35, 1.99, 1.8, Math.PI / 2, 0, 0, false);                    // air horns
+    b.add(cyl(0.018, 0.2, 8, 0.04), DK, sx * 0.52, 1.99, 1.8, Math.PI / 2, 0, 0, false);                    // air horns
     b.add(box(0.06, 0.04, 0.06), RD, sx * 0.78, 0.42, -2.255, 0, 0, 0, false);                             // reflectors
     D.boltLine(b, [sx * 0.492, 0.58, -1.9], [sx * 0.492, 0.58, 1.0], 8, side(sx), 0.9);
   }
-  D.brand(b, 0, 0.5, 2.292, 'z', 0.5);
   D.chevrons(b, 1.2, 0.09, 0, 0.42, -2.252, '-z');
   D.fuelCap(b, -0.82, 0.83, 0.55);
   D.boltLine(b, [-0.36, 0.6, -2.205], [0.36, 0.6, -2.205], 4, '-z', 0.9);
@@ -221,7 +216,6 @@ export function dumpBed(d, BL, BW, BH2) {
     D.stripe(d, sx * (BW / 2 + 0.002), BH2 * 0.2, 1.25, 0.44, side(sx));
     d.add(box(0.1, 0.12, 0.08), DK, sx * (BW / 2 - 0.1), BH2 + 0.02, -0.03);                                   // gate hinges
   }
-  D.brand(d, 0, 0.75, BL + 0.042, 'z', 0.6);
 }
 export function dumpGate(g, BW, BH2) {
   for (const sx of [-1, 1]) {
@@ -260,7 +254,6 @@ export function waterTank(b) {
   D.boltRing(b, 0, 2.185, -0.35, 'y', 0.14, 8, 1);
   b.add(box(0.06, 0.05, 0.08), DK, 0.17, 2.17, -0.35, 0, 0, 0, false);                                     // hatch hinge
   D.decal(b, 'gauge', 0.18, 0.18, 0, 1.55, -2.186, '-z');
-  D.brand(b, 0, 1.22, -2.18, '-z', 0.5);
   for (const x of [-0.66, -0.22, 0.22, 0.66]) D.bolt(b, x, 0.5, -2.29, '-z', 1.2, CH);
 }
 
@@ -273,7 +266,6 @@ export function rollerBody(b) {
     D.workLight(b, sx * 0.42, 2.02, -0.72, -1, 0.75);
     D.decal(b, 'tread', 0.24, 0.5, sx * 0.4, 1.092, -0.25, 'y');
   }
-  D.brand(b, 0, 1.49, -1.705, '-z', 0.4);
   D.fuelCap(b, 0.38, 1.575, -0.9);
   D.boltLine(b, [-0.45, 2.124, -0.7], [0.45, 2.124, -0.7], 4, 'y', 1);
   // the driver at the wheel under the open canopy
@@ -318,7 +310,7 @@ export function excUpper(up, cx, cz, P0) {
   D.number(up, 1, -1.152, 0.36, 0.45, '-x', 0.9);
   D.stripe(up, 1.152, 0.17, -0.3, 1.4, 'x');
   D.stripe(up, -1.152, 0.17, -0.3, 1.4, '-x');
-  D.brand(up, 0, 0.25, -1.592, '-z', 0.6);
+  D.wordmark(up,0,.25,-1.592,'-z',.97);
   D.boltLine(up, [-0.06, 0.872, -1.1], [-0.06, 0.872, 0.1], 5, 'y', 1);
   D.fuelCap(up, 0.9, 0.625, -0.6);
   D.toolbox(up, -1.2, 0.36, 0.35, 0.1, 0.26, 0.4, -1);
@@ -352,7 +344,7 @@ export function excBoom(bm, L1) {
     D.hose(bm, [[x,.12,.19],[x,.41,.67],[x,.45,1.4],[x,.32,1.98],[x,.18,L1-.22],[x,.02,L1]],.025);
     for (const [y,z] of [[.4,.72],[.45,1.43],[.27,2.19]]) bm.add(box(.074,.115,.064),ST,x,y,z,0,0,0,false);
     D.number(bm, 1, sx * 0.172, 0.25, 0.85, side(sx), 0.7);
-    D.brand(bm, sx * 0.172, 0.17, 2.0, side(sx), 0.56);
+    D.wordmark(bm,sx*.172,.184,1.77,side(sx),.68);
     D.pinBoss(bm, sx * 0.232, 0, L1, side(sx), 0.075);
     D.pinBoss(bm, sx * 0.292, 0, 1.15, side(sx), 0.06);
     D.boltLine(bm, [sx * 0.172, 0.08, 0.5], [sx * 0.172, 0.0, 1.0], 3, side(sx), 1);
@@ -394,8 +386,6 @@ export function craneTower(b, { PAD, PAD_H, MAST_W, MAST_TOP, y0, n, sec }) {
     D.number(b, 11, sx * 1.362, PAD_H + 0.22, 0, side(sx), 1.0);
     for (const sz of [-1, 1]) D.warn(b, sx * 1.05, PAD_H + 0.22, sz * 1.152, sz > 0 ? 'z' : '-z', 0.16);
   }
-  D.brand(b, 0, MAST_TOP - 0.02, MAST_W / 2 + 0.082, 'z', 0.42);
-  D.brand(b, 0, MAST_TOP - 0.02, -MAST_W / 2 - 0.082, '-z', 0.42);
 }
 // the turning top: cab number and trim, counterweight plates, bolts on the deck
 export function craneTop(b, { cx, cy, cz, cw, ch, cd, JB, CJIB_L }) {
@@ -406,7 +396,7 @@ export function craneTop(b, { cx, cy, cz, cw, ch, cd, JB, CJIB_L }) {
   D.wiper(b, cx - 0.15, cy + 0.32, cz + cd / 2 + 0.002, 0.42, 0.45, 1);
   D.grab(b, [cx + cw / 2 + 0.03, cy + 0.3, cz - 0.3], [cx + cw / 2 + 0.03, cy + 0.85, cz - 0.3], YD, 0.016);
   const zc = -CJIB_L + 0.55 - 0.181;
-  D.brand(b, 0, JB - 0.05, zc, '-z', 1.0);
+  D.wordmark(b, 0, JB - 0.05, zc, '-z', 1.0);
   D.chevrons(b, 1.1, 0.18, 0, JB - 0.55, zc, '-z');
   for (let k = 0; k < 3; k++) for (const sx of [-1, 1]) D.warn(b, sx * 0.627, JB - 0.2, -CJIB_L + 0.55 + k * 0.4, side(sx), 0.12);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) D.bolt(b, sx * 0.62, 0.402, sz * 0.62, 'y', 1.2);

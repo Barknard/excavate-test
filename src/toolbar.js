@@ -33,6 +33,7 @@ const CSS = `
 #tools .machines button b{position:absolute;right:0;top:-3px;width:10px;height:10px;border-radius:50%;background:#13d4a4;border:2px solid #2a2118;display:none;z-index:2}
 #tools .machines button.awake b{display:block}
 #tools .machines button.tint:not(.on){--c:var(--tc);--d:var(--td)}
+#tools .machines button.m-trencher:not(.on){--c:#fff1c6;--d:#c45723}
 #tools .machines button.m-driller:not(.on){--c:#dff1fc;--d:#4d94c4}
 #tools button.reset{--p:0;--c:#f2e5d0;background:conic-gradient(#7fd18f calc(var(--p)*1turn),var(--c) 0)}
 #tools button.build{--c:#c8f0d2;--d:#3f9a6a}
@@ -301,7 +302,7 @@ export class Toolbar {
       // m.tray: a machine with a picture of its own (the four dump trucks, one per bed colour), its button tinted to match
       const b = this.button(TRAY[m.tray] || TRAY[m.kind] || TRAY.excavator, m.label, () => this.onMachine(m));
       if (m.kind) b.classList.add('m-' + m.kind);
-      b.dataset.group = (['excavator','bulldozer','backhoe','skidsteer','loader','rockbreaker','driller'].includes(m.kind) ? 'Dig' :
+      b.dataset.group = (['excavator','bulldozer','backhoe','skidsteer','loader','rockbreaker','trencher','driller'].includes(m.kind) ? 'Dig' :
         ['cabover','longnose','dumptruck','flatbed','logtruck'].includes(m.kind) ? 'Haul' :
         ['grader','padfoot','roller','mixer','reclaimer','spreader'].includes(m.kind) ? 'Roads' :
         ['mobilecrane','crane'].includes(m.kind) ? 'Lift' : 'Support');

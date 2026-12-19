@@ -288,6 +288,16 @@ export const TRAY = {
     <path d="M2 41 L52 41" stroke-width="3.2"/>
     ${wheel(13, 48, 8)}${wheel(26, 48, 8)}${wheel(44, 48, 8)}`),
 
+  trencher: wrap(`
+    <path d="M2 56H62" stroke="#965323" stroke-width="5"/>
+    ${track(3,35,39,52)}
+    <path fill="#e46b21" d="M4 23H32L40 33V37H4Z"/>
+    <path fill="#95d5ec" d="M12 23V8H27L32 23Z"/>
+    <path d="M10 7H29M18 8V22M7 23V14" stroke="#322b25" stroke-width="4"/>
+    <path d="M34 27L56 50" stroke="#292e32" stroke-width="12" stroke-linecap="round"/>
+    <path d="M34 27L56 50" stroke="#ffa527" stroke-width="6" stroke-linecap="round"/>
+    <path d="M37 22L61 47M29 32L51 56" stroke="#454b50" stroke-width="4" stroke-dasharray="3 4"/>
+    <circle cx="34" cy="27" r="4" fill="#d7dde1"/>`),
   // the well driller: a yellow tracked drill rig with upright mast, spiral auger, and blue water splash
   driller: wrap(`
     ${track(3, 35, 48, 58)}

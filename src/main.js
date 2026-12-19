@@ -52,6 +52,8 @@ function phase(p,label){
 }
 import {earthMaps} from './earthlook.js';
 import {prepareScans} from './strata.js';
+import { loadLivery } from './livery.js';
+await loadLivery();
 await phase(.18,'Preparing the site');
 earthMaps();
 const bedMaps=prepareScans();
@@ -148,7 +150,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.8);color:#fff8ec;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.9 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.10 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -201,7 +203,7 @@ function centralSpot(radius,other) {
   }
   return {x:other?4:-4,z:0,heading:0};
 }
-const bays=planDepot(sand,parkingRandom,preserve || /[?&]newmachines=1/.test(location.search)?23:19,piles);
+const bays=planDepot(sand,parkingRandom,preserve || /[?&]newmachines=1/.test(location.search)?24:20,piles);
 const HOME=bays.pop() || centralSpot(3);
 await phase(.81,'Parking the fleet');
 const excavator = spawnVehicle('excavator', { sand, audio, particles, terrain, home: { ...HOME } });
@@ -1113,7 +1115,7 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=202',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=203',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 

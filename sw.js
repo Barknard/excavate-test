@@ -1,7 +1,7 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'202-mobile';
-const FILES = ['./src/rig.js','./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+const CACHE = PREFIX+'203-steep-ridge';
+const FILES = ['./media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/rig.js','./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/strata.js',

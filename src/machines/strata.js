@@ -1,3 +1,4 @@
+import { emblem as fleetBadge } from '../detail.js';
 import * as THREE from 'three';
 import { LoadHeap } from '../loadheap.js';
 import { RoadRoller } from './roller.js';
@@ -136,6 +137,7 @@ export class Strata extends RoadRoller {
     b.add(rbox(1.21,.16,.11),amber,0,.75,1.7);
     tailLamps(b,hull,.46,.76,-1.72,.15,.08,'in');
     marker(hull,'beaconAt',0,1.26,1.18);
+    fleetBadge(b,0,1.228,0,.48);
     b.build(hull);
     const deck=new THREE.Group(), d=new CB(); deck.name='screed'; root.add(deck);
     d.add(rbox(2.43,.16,.62),steel,0,.13,0);

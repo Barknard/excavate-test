@@ -3,6 +3,7 @@
 const builds={
   excavator:   ['plant',.93,1700,.29,0],
   bulldozer:   ['v8',.84,1380,.39,0],
+  trencher:    ['plant',1.08,1620,.42,0],
   driller:     ['plant',.98,1280,.36,0],
   rockbreaker: ['plant',1.12,2150,.21,0],
   feller:      ['plant',1.04,1650,.32,0],

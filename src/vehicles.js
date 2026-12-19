@@ -83,6 +83,7 @@ import { RoadRoller } from './machines/roller.js';
 import { WaterTruck } from './machines/watertruck.js';
 import { AX_X, AX_Y, FlatbedTruck } from './machines/flatbed.js';
 import { PickupTruck } from './machines/pickup.js';
+import { Trencher, RECIPE as R_trencher } from './machines/trencher.js';
 import { WellDriller, RECIPE as R_driller } from './machines/driller.js';
 import { AMB, BK, BL, CB, CH, DK, GR, HEFT, LOOKS, LR, OR, RB, RD, Ram, ST, WH, Y, YD, box, cab, clamp, cyl, ease, lamp, lampMarker, lerp, lerpAngle, marker, mats, pin, poseStep, precleaner, profile, propsOf, rails, rbox, rod, solve2, sphere, stack, torus, tube, wrapAngle } from './machines/kit.js';
 import { RECIPE as R_bulldozer } from './machines/bulldozer.js';
@@ -108,7 +109,7 @@ import { registerVehicle, spawnVehicle } from './framework/fleet.js';
 import { Bramble, BRAMBLE } from './machines/bramble.js';
 import { Strata, STRATA } from './machines/strata.js';
 import { ROAD_CREW, Padfoot, Reclaimer, Spreader } from './machines/roadcrew.js';
-export const RECIPES = [...SEMIS, ATLAS, BRAMBLE, STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
+export const RECIPES = [...SEMIS, ATLAS, BRAMBLE, STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller, R_trencher];
 
 const recipeIds = new Map();
 for (const recipe of RECIPES) {
@@ -122,12 +123,12 @@ export const NEW_MACHINES = [LogTruck, RockBreaker, Snowplow];
 // ======================================================================================================================
 //                                                    The fleet
 // ======================================================================================================================
-export const MACHINE_CLASSES = { Cabover, Longnose, Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Padfoot, Reclaimer, Spreader, Strata, Bramble };
+export const MACHINE_CLASSES = { Cabover, Longnose, Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Trencher, Padfoot, Reclaimer, Spreader, Strata, Bramble };
 // the machines that wake up in the sandbox (the excavator and the tower crane are made in main.js); four dump trucks,
 // one for each bed colour (yellow, red, blue, green: DUMP_TRUCKS in dumptruck.js), each its own machine with its own
 // orders, teamwork and tool bar button. The Nature Preserve's yard gets the same four (preserve.js parks them all).
 // The site manager's pickup comes first: it drives the site and plans the work before the rest start (foreman.js).
-export const SANDBOX_MACHINES = [PickupTruck, Cabover, Longnose, Atlas, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : typeof location !== 'undefined' && new URLSearchParams(location.search).get('forge') === '1' ? Strata : Bramble];
+export const SANDBOX_MACHINES = [PickupTruck, Cabover, Longnose, Atlas, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Trencher, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : typeof location !== 'undefined' && new URLSearchParams(location.search).get('forge') === '1' ? Strata : Bramble];
 // the Nature Preserve's three machines join the fleet in the preserve (?preserve=1); in the sandbox only with the
 // hidden test address index.html?newmachines=1
 const newMachinesWanted = () => typeof location !== 'undefined' && /[?&](newmachines|preserve)=1\b/.test(location.search || '');

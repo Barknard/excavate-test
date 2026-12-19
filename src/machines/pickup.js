@@ -1,3 +1,4 @@
+import { emblem as fleetBadge, wordmark as fleetName } from '../detail.js';
 import * as THREE from 'three';
 import { Machine } from './machine.js';
 import { BK, CB, CH, DK, LR, OR, RB, RD, ST, WH, Y, YD, AMB, axle, box, cab, clamp, cyl, lamp, lampMarker, tailMarkers, lightBarMarker, marker, mats, rbox, steerWheel, torus, tube, HEFT } from './kit.js';
@@ -66,7 +67,7 @@ export class PickupTruck extends Machine {
     // ladder frame and the body: one long white shell from the front bumper to the tailgate, a yellow stripe along it
     for (const sx of [-1, 1]) b.add(box(0.12, 0.14, 3.4), DK, sx * 0.4, 0.5, -0.05);
     b.add(rbox(1.64, 0.4, 3.76, 0.08), WH, 0, 0.8, -0.05);
-    b.add(box(1.665, 0.09, 3.62), Y, 0, 0.84, -0.05, 0, 0, 0, false);
+    b.add(box(1.665, 0.075, 3.62), Y, 0, 0.723, -0.05, 0, 0, 0, false);
     // the hood, a touch lower than the cab's sills, with a bulge down the middle
     b.add(rbox(1.6, 0.2, 1.16, 0.08), WH, 0, 1.08, 1.2);
     b.add(rbox(0.6, 0.06, 1.0, 0.03), WH, 0, 1.19, 1.18);
@@ -86,7 +87,7 @@ export class PickupTruck extends Machine {
       b.add(box(0.3, 0.26, 0.03), BK, sx * 0.72, 0.5, -1.62, 0, 0, 0, false);       // mud flaps
     }
     // the cab: glass all round, the site manager at the wheel (detail.js driver), mirrors both sides
-    const roofY = cab(b, { y: 1.0, z: 0.02, w: 1.52, h: 0.74, d: 1.18, frame: WH, roof: WH, mirror: 2 });
+    const roofY = cab(b, { y: 1.0, z: 0.02, w: 1.52, h: 0.74, d: 1.18, frame: WH, roof: WH, mirror: 2, livery: false });
     // the light bar on the roof: a dark rail across the whole roof, the amber light bar on it (lights.js LightBar)
     b.add(rbox(1.5, 0.07, 0.24, 0.03), DK, 0, roofY + 0.03, 0.1);
     for (const sx of [-1, 1]) b.add(box(0.06, 0.08, 0.06), DK, sx * 0.66, roofY + 0.0, 0.1, 0, 0, 0, false);
@@ -111,6 +112,8 @@ export class PickupTruck extends Machine {
     b.add(rbox(0.12, 0.06, 0.08, 0.02), YD, -0.42, 1.27, -0.95, 0, 0, 0, false);
     // the tailpipe under the back bumper
     b.add(cyl(0.035, 0.24, 8).rotateX(Math.PI / 2), ST, -0.52, 0.42, -1.92, 0, 0, 0, false);
+    fleetBadge(b,0,roofY+.008,-.307,.47);
+    for(const sx of [-1,1]) fleetName(b,sx*.826,.85,.015,sx>0?'x':'-x',.77);
     offRoadBody(b, roofY);   // flares, rock sliders, snorkel, the spare wheel in the bed
     b.build(root);
     winchParts(root);   // the drum that turns, the hook on its fairlead (winch.js)

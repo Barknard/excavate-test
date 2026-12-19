@@ -53,6 +53,7 @@ export class SkidSteer extends LoaderBase {
     for (const sx of [-1, 1]) b.add(box(0.12, 0.6, 0.3), Y, sx * 0.55, 0.9, -0.55);
     const ex = stack(b, -0.28, 1.0, -0.62, 0.25, 0.04);
     const l0 = lamp(b, 0.3, cy + ch - 0.06, cz + 0.4, 1, 0.8), l1 = lamp(b, -0.3, cy + ch - 0.06, cz + 0.4, 1, 0.8);
+    D.emblem(b,-.07,cy+ch+.085,cz+.055,.54);
     b.build(root);
     marker(root, 'beaconAt', 0.22, cy + ch + 0.08, cz - 0.22);
     marker(root, 'exhaustAt', ...ex);

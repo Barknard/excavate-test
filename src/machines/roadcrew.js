@@ -1,3 +1,4 @@
+import { emblem as fleetBadge } from '../detail.js';
 // Three strip tools. Share the roller's lane planner, reversing and contact
 // solver. Tools are sampled by distance so throughput is independent of FPS.
 import * as THREE from 'three';
@@ -22,6 +23,7 @@ export class Padfoot extends RoadRoller {
     const guard=new CB();
     guard.add(rbox(1.35,.105,1.04),OR,0,2.10,-.27);
     for(const x of [-.52,.52]) guard.add(box(.08,.70,.07),OR,x,1.57,.08);
+    fleetBadge(guard,-.1,2.159,-.2,.71);
     guard.build(root);
     return root;
   }

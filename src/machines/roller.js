@@ -1,3 +1,4 @@
+import { emblem as fleetBadge } from '../detail.js';
 import * as THREE from 'three';
 import * as FD from '../fleetdetail.js';
 import { Machine } from './machine.js';
@@ -75,6 +76,7 @@ export class RoadRoller extends Machine {
     const ex = stack(b, 0.4, 1.55, -1.45, 0.45);
     const l0 = lamp(b, 0.42, 2.02, 0.12), l1 = lamp(b, -0.42, 2.02, 0.12);
     FD.rollerBody(b);
+    if(this.SPEC.kind!=='padfoot')fleetBadge(b,-.10,2.126,-.20,.71);
     b.build(root);
     marker(root, 'beaconAt', 0.3, 2.12, -0.5);
     marker(root, 'exhaustAt', ...ex);

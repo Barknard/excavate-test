@@ -1039,7 +1039,7 @@ export class Audio {
     const now = () => A.ctx.currentTime;
     const set = (p, v, tc) => p.setTargetAtTime(v, now(), tc);
     const ent = id && (SOUND_FILES.machine[id] || SOUND_FILES.machine[{
-      reclaimer:'wheelloader',driller:'excavator',padfoot:'roller',bramble:'skidsteer'
+      reclaimer:'wheelloader',trencher:'bulldozer',driller:'excavator',padfoot:'roller',bramble:'skidsteer'
     }[id]]);
     const attachRecording = (n, t, starting) => {
       const rec = ent && A.samples[ent.f];
@@ -1353,6 +1353,7 @@ const MACHINE_SOUND = {
   reclaimer: {lp:.84,clat:1.2,extra:'mill',turbo:.7},
   padfoot: {lp:.92,clat:.93,extra:'feet'},
   spreader: {lp:1.07,clat:.82,extra:'chips',air:true},
+  trencher: {lp:.93,clat:1.18,clank:1.22,extra:'auger'},
   driller: {lp:.96,clat:1.05,extra:'auger'},
   bulldozer:   { lp: 0.85, clat: 0.8, clank: 1.35 },                         // deep, slow heavy track clank
   backhoe:     { lp: 1.15, clat: 1.3 },                                      // a bright, clattery farm-style diesel

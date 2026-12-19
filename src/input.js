@@ -99,7 +99,7 @@ const WHEEL_NOTCH = 50;    // wheel travel (pixels) for one level
 // the finger has to be to the thing, from its foot to its top
 const WORK_LOOK = 5, WORK_PX = 34;
 // the order log's few words for each job (orderlog.js): a painted patch, by the job lit on the ring or the machine's own
-const JOB_WORDS = { move: 'drive here', drill: 'drill well here', work: 'work here',
+const JOB_WORDS = { trench:'cut a trench here', move: 'drive here', drill: 'drill well here', work: 'work here',
   dig: 'dig here', load: 'load up here', fill: 'fill in here', dump: 'dump here', drop: 'unload spot here',
   fell: 'cut the trees here', stack: 'stack the logs here', push: 'push here', grade: 'grade here', roll: 'roll here',
   spray: 'wet here', scoop: 'scoop here', break: 'break the rock here', plow: 'plow here', logs: 'fetch the logs here',

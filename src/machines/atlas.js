@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { wordmark } from '../detail.js';
 import {Machine} from './machine.js';
 import {TRUCK_COMMON} from './truckbase.js';
 import {CB,BK,DK,ST,WH,CH,AMB,LR,HEFT,box,rbox,pin,cyl,torus,cab,lamp,marker,lampMarker,steerWheel,wrapAngle,clamp} from './kit.js';
@@ -39,7 +40,7 @@ export class Atlas extends Machine{
       lampMarker(root,side>0?0:1,lamp(b,1.05*side,1.15,6.5));
     }
     b.add(rbox(2.91,.42,1.82,.085),accent,0,1.54,5.54);
-    cab(b,{y:1.72,z:5.55,w:2.87,h:1.03,d:1.78,frame:accent,roof:WH,mirror:2});
+    cab(b,{livery:false,y:1.72,z:5.55,w:2.87,h:1.03,d:1.78,frame:accent,roof:WH,mirror:2});
     b.add(box(1.17,.23,.1),BK,0,1.31,6.5);
     b.add(rbox(2.68,.7,2.5,.05),paint,0,1.88,2.43);
     for(let side of [-1,1])for(let j=0;j<11;j++)b.add(box(.045,.4,.074),DK,side*1.35,1.91,1.49+j*.17,.16);
@@ -77,6 +78,7 @@ export class Atlas extends Machine{
       a.add(rbox(w+.1,w+.1,.41,.045),BK,0,0,closed-.27);
       a.add(box(w+.11,w+.11,.095),paint,0,0,closed-.27);
       if(!i)for(const side of [-1,1]){
+        wordmark(a,side*.511,0,7.59,side>0?'x':'-x',2.44);
         a.add(box(.055,.41,3.43),DK,side*.51,0,4.43);
         for(let j=0;j<6;j++)a.add(box(.06,.38,.19),paint,.514*side,0,3.32+j*.45,.43);
       }

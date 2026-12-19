@@ -1,3 +1,4 @@
+import { brand as fleetPlate, emblem } from '../detail.js';
 import {reverseLock,trailerYaw} from '../rig.js';
 import * as T from 'three';
 import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
@@ -28,7 +29,7 @@ export function tractor(root,s,paint){
   }
   const d=short?1.62:1.32;
   b.add(rbox(1.92,.54,d,.09),paint,0,1.15,z);
-  const roof=cab(b,{y:1.39,z,w:1.87,h:short?1.04:.9,d,frame:paint,roof:chrome,mirror:2});
+  const roof=cab(b,{y:1.39,z,w:1.87,h:short?1.04:.9,d,frame:paint,roof:chrome,mirror:2,livery:false});
   if(!short){
     b.add(rbox(1.29,.72,1.68,.13),paint,0,1.11,2.28);
     b.add(box(.08,.03,1.56),CH,0,1.47,2.3);
@@ -48,6 +49,8 @@ export function tractor(root,s,paint){
   b.add(box(1.55,.08,.25),DK,0,roof+.06,z);
   marker(root,'lightBar',0,roof+.116,z);
   b.add(box(1.32,.18,1.4),DK,0,.88,PIN);
+  for(const side of [-1,1]) fleetPlate(b,side*.966,1.095,z,side>0?'x':'-x',d*.73,paint!==0xe7e8e4);
+  emblem(b,0,roof+.009,z+d*.254,d*.273);
   b.build(root);truckWheels(root,true);
   if(!short)for(const k of ['wFL','wFR'])root.getObjectByName(k).position.z=2.18;
 }

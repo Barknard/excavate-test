@@ -1,3 +1,4 @@
+import { emblem as fleetBadge } from '../detail.js';
 import * as THREE from 'three';
 import { RoadRoller } from './roller.js';
 import { KIND, GROUND } from '../materials.js';
@@ -113,6 +114,7 @@ export class Bramble extends RoadRoller {
       }
     }
     marker(h,'beaconAt',0,1.5,-1.07);
+    for(const d of sides) fleetBadge(b,d*.45,1.565,-1.19,.39);
     b.build(h);
     return root;
   }

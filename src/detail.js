@@ -49,12 +49,13 @@ export class FineMesh extends THREE.Mesh {
 }
 
 // ------------------------------------------------------------------ the atlas
-// One 512 x 512 picture: the old glass, hazard and grille paintings, chevrons, number plates, a warning sign, a brand
-// plate, gauges and a white corner that every plain-coloured piece samples (its colour comes from the vertex colours).
+// One 512 x 512 picture: the old glass, hazard and grille paintings, chevrons, number plates, a warning sign, fleet
+// markings, gauges and a white corner that every plain-coloured piece samples (its colour comes from the vertex colours).
+import { LIVERY_TILES, paintLivery } from './livery.js';
 const AW = 512;
 const TILES = {
   glass: [0, 0, 128, 128], hazard: [128, 0, 256, 64], grille: [128, 64, 128, 64], chevron: [256, 64, 128, 64],
-  warn: [384, 0, 64, 64], gauge: [448, 0, 32, 32], screen: [480, 0, 32, 32], brand: [384, 64, 128, 32],
+  warn: [384, 0, 64, 64], gauge: [448, 0, 32, 32], screen: [480, 0, 32, 32], ...LIVERY_TILES,
   vent: [384, 96, 128, 32], tread: [0, 224, 128, 32], white: [448, 448, 64, 64],
 };
 for (let k = 1; k <= 12; k++) TILES['n' + k] = [((k - 1) % 8) * 64, 128 + Math.floor((k - 1) / 8) * 48, 64, 44];
@@ -89,11 +90,7 @@ function atlas() {
     g.fillStyle = '#7fd18f'; g.fillRect(4, 6, w - 8, h - 12);
     g.fillStyle = '#3f8a50'; g.fillRect(7, 10, 10, 3); g.fillRect(7, 16, 16, 3);
   });
-  tile('brand', (g, w, h) => {
-    g.fillStyle = '#26221d'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#ffc21a'; g.font = 'bold 21px Arial Black, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('EXCAVATE', w / 2, h / 2 + 1);
-  });
+  paintLivery(g);
   tile('vent', (g, w, h) => {
     g.fillStyle = '#2f3237'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#121416';
@@ -135,6 +132,7 @@ export function partMaterial() {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNoShadow = aNoShadow;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vNoShadow;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\nif (diffuseColor.a < .36) discard;')
       .replace('#include <lights_fragment_begin>', ShaderChunkLights())
       .replace('#include <opaque_fragment>', `
         vec3 eye = isOrthographic ? vec3(0.,0.,1.) : normalize(vViewPosition);
@@ -144,7 +142,7 @@ export function partMaterial() {
         outgoingLight += (0.045+0.16*sky) * edge * sqrt(max(outgoingLight,vec3(0.)));
         #include <opaque_fragment>`);
   };
-  MAT.customProgramCacheKey = () => 'enamel2';
+  MAT.customProgramCacheKey = () => 'enamel3';
   return MAT;
 }
 let LIGHTS = null;
@@ -184,19 +182,23 @@ export function clearGlass() {
   return CLEAR;
 }
 
-// Roof accessory module with a raised skylight, rain channels and a shaded front lip.
+// Roof accessory module with a fleet mark, rain channels and a shaded front lip.
 // The rear quarter stays clear for vehicle-specific beacon and aerial mounts.
-export function roofKit(b, x, y, z, w, d, paint) {
+export function roofKit(b, x, y, z, w, d, paint, livery = true) {
   const box = (a,h,l) => new THREE.BoxGeometry(a,h,l);
-  b.add(rbox(w*0.59,.048,d*.41,.018),C.DK,x,y+.023,z+d*.12,0,0,0,false);
-  b.add(box(w*.50,.016,d*.33),0x43718a,x,y+.05,z+d*.12,0,0,0,false);
+  if (livery) {
+    // Compact canopies get the high-contrast silhouette. Broad clear
+    // roofs can carry the original stacked signature at working zoom.
+    const side=Math.min(w*.65,d*.70);
+    if (side>=.77) decal(b,'company',side,side,x,y+.007,z+d*.10,'y');
+    else emblem(b,x,y+.007,z+d*.12,side);
+  }
   b.add(box(w+.09,.044,.19),C.BK,x,y-.045,z+d*.5+.089,.15,0,0,false);
   b.add(box(w+.1,.025,.18),paint,x,y-.014,z+d*.5+.085,.15,0,0,false);
   for (const side of [-1,1]) {
     b.add(box(.033,.037,d*.61),paint,x+side*w*.39,y+.015,z+d*.1,0,0,0,false);
     workLight(b,x+side*w*.4,y-.105,z+d*.5+.068,1,.77);
     b.add(box(.055,.065,d+.03),C.BK,x+side*w*.486,y-.11,z,0,0,0,false);
-    for (let k=0;k<3;k++) b.f(box(.022,.021,d*.37),C.ST,x+side*(k+.5)*w*.087,y+.069,z+d*.12);
   }
 }
 
@@ -575,9 +577,15 @@ export function stripe(b, x, y, z, w, axis = 'z', len = 'x') {
   };
   put(0.026, 0.03, C.BK); put(-0.012, 0.03, C.OR);
 }
-// the machine's fleet number on a white plate, and the toy brand plate
+// the machine's fleet number on a white plate, and the panel graphics
 export function number(b, n, x, y, z, axis = 'z', s = 1) { decal(b, 'n' + n, 0.24 * s, 0.165 * s, x, y, z, axis); }
-export function brand(b, x, y, z, axis = 'z', w = 0.5) { decal(b, 'brand', w, w / 4, x, y, z, axis); }
+export function emblem(b,x,y,z,size,axis='y',light=false) {
+  decal(b,light?'ridgeLight':'ridge',size,size*704/844,x,y,z,axis);
+}
+export function wordmark(b,x,y,z,axis,w,light=false) {
+  decal(b,light?'nameLight':'name',w,w*174/1216,x,y,z,axis);
+}
+export function brand(b, x, y, z, axis = 'z', w = 0.5, light = false) { decal(b, light?'brandLight':'brand', w, w * 81 / 336, x, y, z, axis); }
 export function warn(b, x, y, z, axis = 'z', s = 0.12) { decal(b, 'warn', s, s, x, y, z, axis); }
 export function chevrons(b, w, h, x, y, z, axis = '-z') { decal(b, 'chevron', w, h, x, y, z, axis); }
 
