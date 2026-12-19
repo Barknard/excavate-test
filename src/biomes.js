@@ -249,6 +249,7 @@ export class World {
     this._rv = { d: 1e9, ws: L, hw: 2, dep: 0.2 };
     this._cl = { E: 0, T: 0.5, M: 0.5 };
     this._clX = NaN; this._clZ = NaN;
+    this.units = 1;
     this.layout();
     // the tracks: first as lines only (the river finds its way round them, and the canyon's mesas keep clear of them
     // while it does), then each with a height profile along it: the land's own height (without the mesas), smoothed
@@ -419,9 +420,9 @@ export class World {
     if (!this.tracks) return 1e9;
     let trD = 1e9;
     for (const T of this.tracks) {
-      nearest(T, x, z, this._n);
+      nearest(T, x, z, this._n); this._n[0] *= this.units;
       let d = this._n[0];
-      const dp = Math.hypot(x - T.end[0], z - T.end[1]);
+      const dp = this.units * Math.hypot(x - T.end[0], z - T.end[1]);
       if (dp < PAD_R + TRACK_FADE && dp - PAD_R + TRACK_HW < d) d = Math.max(0, dp - PAD_R + TRACK_HW);
       if (d < trD) trD = d;
     }
@@ -438,7 +439,7 @@ export class World {
     if (tTerm <= 0) return 0;
     const slopeFade = smooth((slope - 0.44) / 0.22);
     if (slopeFade >= 1) return 0;
-    const yd = this.yardDist(x, z);
+    const yd = this.yardDist(x*this.units, z*this.units);
     const yardWob = (vnoise(x / 3.5, z / 3.5, s + 529) - 0.5) * 2.2;
     const yardClear = smooth((yd - (this.yard + 0.6 + yardWob)) / 3.6);
     if (yardClear <= 0) return 0;
@@ -684,8 +685,8 @@ export class World {
   trackNear(x, z, extra) {
     let best = 0;
     for (const T of this.tracks) {
-      nearest(T, x, z, this._n);
-      const d = Math.min(this._n[0], Math.hypot(x - T.end[0], z - T.end[1]) - PAD_R + TRACK_HW);
+      nearest(T, x, z, this._n); this._n[0] *= this.units;
+      const d = Math.min(this._n[0], this.units * Math.hypot(x - T.end[0], z - T.end[1]) - PAD_R + TRACK_HW);
       const v = 1 - smooth((d - TRACK_HW - extra * 0.4) / (extra * 0.6 + 0.01));
       if (v > best) best = v;
     }
@@ -797,9 +798,9 @@ export class World {
     // the tracks: the land eased toward each track's gentle profile
     let tr = 0, trH = h, trD = 1e9;
     for (const T of this.tracks) {
-      nearest(T, x, z, this._n);
+      nearest(T, x, z, this._n); this._n[0] *= this.units;
       let d = this._n[0], sAlong = this._n[1];
-      const dp = Math.hypot(x - T.end[0], z - T.end[1]);
+      const dp = this.units * Math.hypot(x - T.end[0], z - T.end[1]);
       if (dp < PAD_R + TRACK_FADE && dp - PAD_R + TRACK_HW < d) { d = Math.max(0, dp - PAD_R + TRACK_HW); sAlong = T.len[T.len.length - 1]; }
       if (d >= TRACK_HW + TRACK_FADE) continue;
       const v = 1 - smooth((d - TRACK_HW) / TRACK_FADE);
@@ -819,6 +820,9 @@ export class World {
     h += (crest*crest-.32)*(w[B.MOUNTAIN]*1.46+w[B.CANYON]*.65);
     const dune = .5+.5*Math.sin(x*1.12+z*.91+vnoise(x/8,z/7,s+1445)*3.8);
     h += w[B.DESERT]*(dune*dune-.36)*.46;
+    // Small ridges and hollows stay at machine scale as the watersheds expand.
+    if (this.units > 1) h += (fbm(x*this.units/23,z*this.units/21,s+1737)-.5) *
+      (.34+1.45*w[B.FOREST]+1.2*w[B.JUNGLE]+2.1*w[B.MOUNTAIN]+.8*w[B.DESERT]);
     if (tr > 0) {
       // Crown the road between two worn wheel paths.
       const rut = 1-smooth(Math.abs(trD-.88)/.39);
@@ -867,10 +871,10 @@ export class World {
     // each spot's water surface: the river's (and its pool's) beside them, the lake's level everywhere else
     out.ws = inPool || dpd < SP.r + LEVEE ? SP.ws : dr < hw + LEVEE ? rws : L;
     // the yard: dead level inside organic super-ellipse, smoothly feathered outside
-    const yDist = this.yardDist(x, z);
+    const yDist = this.yardDist(x*this.units, z*this.units);
     const yd = 1 - smooth((yDist - this.yard) / 6);
     h = h + (base - h) * yd;
-    const pile = yd > 0.99 ? this.pileAt(x, z, this._pile).p : null;
+    const pile = yd > 0.99 ? this.pileAt(x*this.units, z*this.units, this._pile).p : null;
     if (pile) h += this._pile.h;
     h = Math.max(1.2, h);
     out.h = h;
@@ -1059,7 +1063,7 @@ export class World {
         g = lakeOut<1.5 ? KIND.cobbles : KIND.coarsesand;
       } else if (w[B.SWAMP]>.20 && wet>.37 && grain+.3*puddle>.50) {
         g=KIND.peat; u=G.GREYCLAY; pack=72;
-      } else if (g===G.GRASS && (w[B.FOREST]+w[B.JUNGLE])>.16 && this.stand(x,z)+rag*.4>.53) {
+      } else if (g===G.GRASS && (w[B.FOREST]+w[B.JUNGLE])>.16 && this.stand(x*this.units,z*this.units)+rag*.4>.53) {
         g=G.SOIL; u=cl.M>.64 ? G.GREYCLAY : G.CLAY; pack=95;
       } else if ((g===G.GRAVEL || g===G.SOIL) && w[B.MOUNTAIN]+w[B.CANYON]>.17 && grain>.43) {
         g=KIND.cobbles;
@@ -1080,3 +1084,61 @@ export class World {
   }
 }
 
+
+// Both terrain resolutions query a single regional layout. Distances reported to
+// machines are in world units. Heights, working widths and stockpiles stay local.
+export class RegionalWorld {
+  constructor(seed,map,base,yard,scale) {
+    Object.assign(this,{seed,map,base,yard,scale});
+    const w=this.source=new World(seed,{x0:map.x0/scale,x1:map.x1/scale,z0:map.z0/scale,z1:map.z1/scale},base,yard);
+    w.units=scale;
+    const area=b=>b.x==null ? {...b} : {...b,x:b.x*scale,z:b.z*scale,r:b.r*scale};
+    this.biomes=w.biomes.map(area);
+    this.areas=w.areas.map(area);
+    this.peaks=w.peaks.map(area);
+    const l=w.lake;
+    this.lake={...l,x:l.x*scale,z:l.z*scale,rx:l.rx*scale,rz:l.rz*scale};
+    this.piles=w.piles;
+    this.water=w.water;
+    this._rv={};
+    // Densify paths for routing, flow and the map, leaving the climate solver
+    // on the original, compact, deterministic spline network.
+    function expand(t,pad,step,fields=[]) {
+      const pts=[], attrs={};
+      for (const name of fields) attrs[name]=[];
+      for(let i=1;i<t.pts.length;i++){
+        const [x,z]=t.pts[i-1], [u,v]=t.pts[i];
+        const n=Math.max(1,Math.ceil(Math.hypot(u-x,v-z)*scale/step));
+        for(let k=i===1?0:1;k<=n;k++){
+          pts.push([scale*lerp(x,u,k/n),scale*lerp(z,v,k/n)]);
+          for(const name of fields) attrs[name].push(lerp(t[name][i-1],t[name][i],k/n)*(name==='hw'?scale:1));
+        }
+      }
+      return {...line(pts,pad),...attrs};
+    }
+    w.tracks=w.tracks.map(t=>({...bucket(line([[0,0],...t.pts],2),2),end:t.end,to:t.to,prof:[base,...t.prof]}));
+    this.tracks=w.tracks.map(t=>{
+      const path=expand(t,12,1,['prof']);
+      return {...path,end:path.pts.at(-1),to:t.to};
+    });
+    const r=w.river;
+    this.river={...expand(r,48,2,['ws','dep','hw','bx','bz']),lake:r.lake,flow:r.flow,spring:area(r.spring)};
+  }
+  weights(x,z,out){return this.source.weights(x/this.scale,z/this.scale,out);}
+  climate(x,z,out){return this.source.climate(x/this.scale,z/this.scale,out);}
+  lakeAt(x,z){return this.source.lakeAt(x/this.scale,z/this.scale);}
+  trackNear(x,z,extra){return this.source.trackNear(x/this.scale,z/this.scale,extra);}
+  trackDist(x,z){return this.source.trackDist(x/this.scale,z/this.scale);}
+  snowProb(x,z,slope,dist){return this.source.snowProb(x/this.scale,z/this.scale,slope,dist);}
+  riverAt(x,z){
+    const o=Object.assign(this._rv,this.source.riverAt(x/this.scale,z/this.scale));
+    o.d*=this.scale; o.hw*=this.scale;
+    return o;
+  }
+  riverDist(x,z){return this.source.riverDist(x/this.scale,z/this.scale)*this.scale;}
+  yardDist(x,z){return this.source.yardDist(x,z);}
+  yardMask(x,z){return this.source.yardMask(x,z);}
+  pileAt(x,z,out){return this.source.pileAt(x,z,out);}
+  stand(x,z){return this.source.stand(x,z);}
+  sample(x,z,out,slope,heightOnly){return this.source.sample(x/this.scale,z/this.scale,out,slope,heightOnly);}
+}

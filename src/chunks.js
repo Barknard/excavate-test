@@ -10,7 +10,7 @@
 // The yard sits round the world's middle (0, 0), which is a chunk corner, so a 64 x 64 sim window centred on the
 // yard lines up with whole chunks. North is -z, east is +x.
 
-import { World, binWall, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
+import { RegionalWorld, binWall, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
 import { RainDamp } from './damp.js';
 import { Geology } from './geology.js';
 import { season } from './season.js';
@@ -65,7 +65,7 @@ return class Grid {
     this.core=core;
     this.seed = seed;
     this.seaLevel = WATER;
-    this.world = core?.world || new World(seed, { x0: MAP_X0, x1: MAP_X1, z0: MAP_Z0, z1: MAP_Z1 }, BASE, YARD);
+    this.world = core?.world || new RegionalWorld(seed, { x0: domain.MAP_X0, x1: domain.MAP_X1, z0: domain.MAP_Z0, z1: domain.MAP_Z1 }, BASE, YARD, 10);
     // coarse lattice: heights and the rock's top at the corners of the coarse cells ((LX+1) x (LZ+1)); per cell: the
     // kind on top (K) and under it (U), wetness (M), how packed (P), the least wetness it keeps (S, 255: open water)
     // and whether it is under water (Wm)
@@ -87,6 +87,7 @@ return class Grid {
     this.version = new Uint32Array(NCX * NCZ);   // bumps when a chunk's coarse ground changes (far meshes redraw)
     const t0 = typeof performance !== 'undefined' ? Date.now() : 0;
     this.generate();
+    this.current=channelGrid(this,{CS,LX,LZ,MAP_X0,MAP_Z0});
     this.genMs = Date.now() - t0;
     this.pristine = ['H', 'R', 'WS', 'K', 'U', 'M', 'P', 'S', 'Wm'].map((k) => [k, this[k].slice()]);
     this.H0 = this.pristine[0][1];   // the ground as laid (row 45: how deep each spot has been dug)
@@ -108,7 +109,7 @@ return class Grid {
       H[r * W + q] = v; this.WS[r * W + q] = o.ws;
       if (v > top) top = v;
     }
-    const geo = this.geo = new Geology(Wd), ga = {}, rockAt = new Uint8Array(H.length);
+    const geo = this.geo = this.core?.geo || new Geology(Wd), ga = {}, rockAt = new Uint8Array(H.length);
     if (geo.on) {
       const q0 = Math.max(0, Math.floor((geo.x0 - MAP_X0) / CS)), q1 = Math.min(LX, Math.ceil((geo.x1 - MAP_X0) / CS));
       const r0 = Math.max(0, Math.floor((geo.z0 - MAP_Z0) / CS)), r1 = Math.min(LZ, Math.ceil((geo.z1 - MAP_Z0) / CS));
@@ -436,6 +437,24 @@ return class Grid {
 
 }
 
+// One direction field for both the overview and the live water surface.
+// Rasterise once per resolution instead of scanning the full-width river
+// against every fine cell whenever the camera crosses a tile boundary.
+function channelGrid(store,{CS,LX,LZ,MAP_X0,MAP_Z0}){
+  const river=store.world.river, pts=river.pts;
+  const axes=new Float32Array(store.H.length*2), best=new Float32Array(store.H.length).fill(Infinity);
+  for(let n=1;n<pts.length;n++){
+    const [x,z]=pts[n], dx=x-pts[n-1][0],dz=z-pts[n-1][1];
+    const scale=.065/Math.max(.001,Math.hypot(dx,dz)), r=river.hw[n]+.55;
+    for(let j=Math.max(0,Math.floor((z-r-MAP_Z0)/CS));j<=Math.min(LZ,(z+r-MAP_Z0)/CS);j++)
+      for(let i=Math.max(0,Math.floor((x-r-MAP_X0)/CS));i<=Math.min(LX,(x+r-MAP_X0)/CS);i++){
+        const d=(MAP_X0+i*CS-x)**2+(MAP_Z0+j*CS-z)**2,k=j*store.W+i;
+        if(d>=best[k]||d>r*r)continue;
+        best[k]=d;axes[2*k]=dx*scale;axes[2*k+1]=dz*scale;
+      }
+  }
+  return {axes,x0:MAP_X0,z0:MAP_Z0,step:CS,width:store.W,rows:LZ+1};
+}
 const Basin = lattice(basin);
 export class ChunkStore extends lattice(domain) {
   constructor(seed=7) {
@@ -465,40 +484,5 @@ export class ChunkStore extends lattice(domain) {
   refInto(i,j,V,out){
     if(central(i/FINE,j/FINE))return this.core.refInto(i-BX*FINE,j-BZ*FINE,V,out);
     super.refInto(i,j,V,out);
-  }
-  generate(){
-    const seed=this.seed, inner=this.core, W=this.W;
-    this.top=inner.top;
-    const noise=(x,z,s,id)=>vnoise(x/s,z/s,seed+id);
-    // Bend and rotate the broad drainage bands to break up the noise grid.
-    const warp=(x,z,id)=>48*(noise(x,z,69,id)-.5)+12*(noise(x,z,23,id+1)-.5);
-    for(let j=0;j<=LZ;j++)for(let i=0;i<=LX;i++){
-      const x=MAP_X0+i*CS,z=MAP_Z0+j*CS,k=j*W+i;
-      const a=Math.max(-96,Math.min(96,x)), b=Math.max(-80,Math.min(96,z));
-      const t=Math.min(1,Math.hypot(x-a,z-b)/48), f=t*t*(3-2*t);
-      const u=.84*x+.54*z+warp(x,z,801), v=.84*z-.54*x+warp(x,z,803);
-      const wet=noise(u,v,163,711), ridge=1-Math.abs(noise(u,v,85,713)*2-1);
-      const hill=noise(u,v,270,717),stone=noise(x,z,18,719);
-      const y=Math.max(.4,.45+wet*5.9+stone*.74+15*hill*hill*ridge**2+noise(u,v,38,727)*1.25);
-      const h=this.H[k]=f===1?y:y*f+inner.heightAt(a,b)*(1-f);
-      this.WS[k]=f===1?WATER:WATER*f+inner.surfaceAt(a,b)*(1-f);
-      this.top=Math.max(this.top,h);
-      this.R[k]=Math.max(0,h-(h>12?.45:5));
-    }
-    for(let j=0;j<LZ;j++)for(let i=0;i<LX;i++){
-      const x=MAP_X0+(i+.5)*CS,z=MAP_Z0+(j+.5)*CS,c=j*LX+i,k=j*W+i;
-      const h=(this.H[k]+this.H[k+1]+this.H[k+W]+this.H[k+W+1])*.25;
-      const v=noise(x+warp(x,z,841),z+warp(x,z,843),55,743)*.82+.18*noise(x,z,16,845), wet=h<WATER, high=h>10+v*4;
-      const g=Basin.inMap(x,z)?inner.kindAt(x,z):
-        h<WATER+.55?(v<.36?KIND.peat:v>.68?KIND.cobbles:G.SAND):
-        h>15 || (season.now==='winter' && h>5+v*2)?G.SNOW:
-        high?(v<.45?G.ROCK:KIND.cobbles):v<.21?G.GRAVEL:v>.79?G.CLAY:G.GRASS;
-      this.K[c]=this.K0[c]=g;
-      this.U[c]=this.U0[c]=g===G.GRASS?G.SOIL:g===G.SNOW?G.GRAVEL:g;
-      this.Wm[c]=wet?1:0;
-      this.P[c]=g===G.GRAVEL?182:120;
-      this.M[c]=wet?255:g===G.SNOW?28:Math.max(14,Math.min(220,35+(4-h)*108+36*v));
-      this.S[c]=wet?255:this.M[c];
-    }
   }
 }

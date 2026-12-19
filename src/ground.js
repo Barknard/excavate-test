@@ -75,8 +75,8 @@ export class GroundQuery {
     this.plants = null;
     // the dirt tracks and their turning pads, as 1 unit cells over the map
     const w = store.world || {}, T = w.tracks || [];
-    // Tracks still belong to the central basin. Remote sites reuse this read-only lookup.
-    const reach=Math.min(bound,104);
+    // The shared road mask covers the full travel range, including remote sites.
+    const reach=bound;
     const x0 = Math.floor(-reach - 2), z0 = Math.floor(-reach - 2), nx = Math.ceil(2 * reach + 4), nz = nx;
     this.tx0 = x0; this.tz0 = z0; this.tnx = nx; this.tnz = nz;
     const tr = this.track = new Uint8Array(nx * nz);

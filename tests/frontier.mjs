@@ -67,3 +67,29 @@ test('open-front bunkers retain a fresh deposit and do not count the divider as 
   move(w,-781,736);move(w,0,0);
   assert.equal(volume(sand),amount);
 });
+
+test('regional centres, catchment and routes extend well outside the depot at both resolutions',()=>{
+  const store=new ChunkStore(123),w=store.world;
+  assert.equal(store.core.world,w);
+  assert.equal(w.scale,10);
+  for(const [i,b] of w.biomes.entries()){
+    if(!i)continue;
+    assert.ok(b.r>200 && Math.hypot(b.x,b.z)>350,b.name);
+    assert.ok(w.weights(b.x,b.z)[i]>.15,b.name);
+  }
+  for(const t of w.tracks){
+    assert.deepEqual(t.pts[0],[0,0]);
+    assert.ok(t.len.at(-1)>300);
+    assert.ok(w.trackDist(...t.end)<.01);
+    assert.ok(t.prof.every(Number.isFinite));
+  }
+  const r=w.river,i=Math.floor(r.pts.length*.51),p=r.pts[i];
+  assert.ok(w.riverAt(...p).d<.01 && r.hw[i]>8);
+  assert.ok(w.lake.rx>80 && w.lake.rz>60);
+  const s=new Sand(64,8);s.ox=p[0];s.oz=p[1];s.w.fill(.3);
+  s.shore=new Uint8Array(64*64).fill(254);
+  s.setRiver({pts:r.pts,current:store.current,live:true});
+  assert.ok(s.riverCN>1500 && s.riverFlow);
+  s.setRiver(null);
+  assert.ok(s.vx.every(x=>!x)&&s.vz.every(x=>!x));
+});

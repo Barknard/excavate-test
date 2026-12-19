@@ -119,7 +119,7 @@ export class Ambience {
     let brookOut = brook, seaOut = sea;
     if (this.world) {
       // the river runs all the time, held to its level in the sim: its babble comes from how near it is
-      const rd = this.world.riverDist(f.x, f.z), riv = Math.max(0, Math.min(1, 1 - (rd - 2.4) / 9));
+      const rv = this.world.riverAt(f.x, f.z), rd = Math.max(0,rv.d-rv.hw+2.4), riv = Math.max(0, Math.min(1, 1 - (rd - 2.4) / 9));
       brookOut = Math.max(brook, riv * (0.45 + 0.55 * near));
       seaOut = Math.max(0, sea - riv * 0.7);
       const W = this.world.weights(f.x, f.z);

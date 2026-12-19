@@ -2903,6 +2903,30 @@ export class Sand {
     }
     this.riverCN = 0; this.riverFlow = false;
     if (P === null) return;
+    // On the expanded map a level reach can span the entire window. Blend
+    // the same current as distant water into wet cells. The solver and dam
+    // handling below use the separate physical velocities for erosion.
+    const field=this.river?.current;
+    if(field){
+      const {axes,x0,z0,step,width,rows}=field, stride=width*2;
+      for(let j=0;j<n;j++){
+        const z=(this.oz+(j+.5-n/2)*dx-z0)/step, b=Math.floor(z), f=z-b;
+        if(b<0||b>=rows-1)continue;
+        for(let i=0,k=j*n;i<n;i++,k++){
+          if(w[k]<=0 || sh[k]<254)continue;
+          const x=(this.ox+(i+.5-n/2)*dx-x0)/step,a=Math.floor(x),t=x-a;
+          if(a<0||a>=width-1)continue;
+          const p=(b*width+a)*2,q=p+stride;
+          const u=(1-f)*((1-t)*axes[p]+t*axes[p+2])+f*((1-t)*axes[q]+t*axes[q+2]);
+          const v=(1-f)*((1-t)*axes[p+1]+t*axes[p+3])+f*((1-t)*axes[q+1]+t*axes[q+3]);
+          if(!u&&!v)continue;
+          list[this.riverCN++]=k;U[k]=u;V[k]=v;vx[k]+=u;vz[k]+=v;
+          this.wdirty[Math.floor(j/B)*nb+Math.floor(i/B)]=1;
+        }
+      }
+      this.riverFlow=this.riverCN>0;
+      return;
+    }
     // each held water cell near the course (list): how far from it (D), how far along it (S), which way it runs (U, V)
     let cn = 0;
     const R = RIVER_REACH, H = this.size / 2, x0 = this.ox - H, z0 = this.oz - H;

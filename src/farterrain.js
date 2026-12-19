@@ -79,19 +79,8 @@ return class MeshGrid {
     this.wflow = new THREE.BufferAttribute(new Float32Array(WV * 2), 2);
     wgeo.setAttribute('flow', this.wflow);
     // Continue the river's direction beyond the solver. Leave ponds and lakes still.
-    if(!store.core) {
-      const river=store.world.river, pts=river.pts;
-      const axes=new Float32Array(store.H.length*2), best=new Float32Array(store.H.length).fill(Infinity);
-      for(let n=1;n<pts.length;n++){
-        const [x,z]=pts[n], dx=x-pts[n-1][0],dz=z-pts[n-1][1];
-        const scale=.065/Math.max(.001,Math.hypot(dx,dz)), r=river.hw[n]+.55;
-        for(let j=Math.max(0,Math.floor((z-r-MAP_Z0)/CS));j<=Math.min(LZ,(z+r-MAP_Z0)/CS);j++)
-          for(let i=Math.max(0,Math.floor((x-r-MAP_X0)/CS));i<=Math.min(LX,(x+r-MAP_X0)/CS);i++){
-            const d=(MAP_X0+i*CS-x)**2+(MAP_Z0+j*CS-z)**2,k=j*store.W+i;
-            if(d>=best[k]||d>r*r)continue;
-            best[k]=d;axes[2*k]=dx*scale;axes[2*k+1]=dz*scale;
-          }
-      }
+    {
+      const axes=store.current.axes;
       for(let i=0;i<WV;i++){
         const k=(wpos[i*3+2]-MAP_Z0)/CS*store.W+(wpos[i*3]-MAP_X0)/CS;
         this.wflow.array[i*2]=axes[k*2]; this.wflow.array[i*2+1]=axes[k*2+1];

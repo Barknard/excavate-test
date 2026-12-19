@@ -35,8 +35,11 @@
 // other. partLocal() below helps a catchGrain: the grain in the own frame of the part that holds the load.
 
 import * as THREE from 'three';
-import { toonGradient } from './toon.js';
+import { streamMesh, streamRecipe } from './cargolook.js';
 import { GROUND } from './sim.js';
+import { KIND } from './materials.js';
+const cohesive = m => m===KIND.concrete || m===KIND.asphaltemulsion;
+const downAxis=new THREE.Vector3(0,-1,0);
 import { feet } from './contact.js';
 import { Mpm, MPM } from './mpm.js';
 
@@ -85,9 +88,7 @@ export class Grains {
   constructor(sand, particles) {
     this.sand = sand;
     this.particles = particles;
-    const geo = new THREE.IcosahedronGeometry(1, 0);    // 20 flat faces: a chunky little lump
-    const mat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient() });
-    this.mesh = new THREE.InstancedMesh(geo, mat, MAX);
+    this.mesh = streamMesh(MAX);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false; this.mesh.receiveShadow = false;
@@ -316,7 +317,9 @@ export class Grains {
     this.gm[i] = mat >= 0 && mat < GROUND.length ? mat : -1;
     this.rc[i] = -1;
     if (to && vol > 0 && state === FLY) this.aim(i, to);
-    this.colour(i, moist, g);
+    const loose = g===8 ? 1 : g;
+    streamRecipe(this.mesh,i,loose,moist);
+    this.colour(i, moist, loose);
     return i;
   }
 
@@ -356,9 +359,11 @@ export class Grains {
   drop(x, y, z, vol, moist, n, spread = 0.4, mat = -1, to = null) {
     n = Math.max(1, Math.round(n * FEWER));
     const each = vol > 0 ? vol / n : 0;
+    const drift=cohesive(mat) ? .075 : .5;
+    if(cohesive(mat))spread*=.31;
     for (let k = 0; k < n; k++) {
       // staggered heights, so a pour arrives as a stream rather than all at once
-      this.spawn(x + this.rnd(spread), y + Math.random() * 0.5, z + this.rnd(spread), this.rnd(0.5), -0.3 - Math.random() * 0.8, this.rnd(0.5), this.size(moist), each, moist, FLY, mat, to);
+      this.spawn(x + this.rnd(spread), y + Math.random() * 0.5, z + this.rnd(spread), this.rnd(drift), -0.3 - Math.random() * 0.8, this.rnd(drift), this.size(moist), each, moist, FLY, mat, to);
     }
   }
 
@@ -367,7 +372,8 @@ export class Grains {
   // drop): the caller picks n from how much sand goes this frame (about GRAIN_VOL each, see stream users).
   stream(x, y, z, vx, vy, vz, vol, moist, n, jit = 0.2, mat = -1, to = null) {
     if (!(vol > 0) || n < 1) return;
-    const each = vol / n, sj = 0.25 + jit;
+    if(cohesive(mat))jit*=.31;
+    const each = vol / n, sj = (cohesive(mat) ? .045 : .25) + jit;
     for (let k = 0; k < n; k++) {
       this.spawn(x + this.rnd(jit), y + this.rnd(jit * 0.5), z + this.rnd(jit), vx + this.rnd(sj), vy + this.rnd(sj * 0.6), vz + this.rnd(sj), this.size(moist), each, moist, FLY, mat, to);
     }
@@ -575,7 +581,7 @@ export class Grains {
         this.ang[i] += this.spin[i] * dt;
         // on its way to a bed or a bucket: caught there, its sand goes into the load (what does not fit falls on)
         const ri = this.rc[i];
-        let caught = false;
+
         if (ri >= 0 && 3 - this.t[i] > CATCH_AGE) {
           const o = this.recv[ri];
           if (o.catchGrain(x, y, z, frame)) {
@@ -584,13 +590,13 @@ export class Grains {
             const took = v > 0 ? o.takeGrain(v, this.moist[i], this.gm[i]) : 0;
             this.vol[i] = Math.max(0, v - took);
             if (this.vol[i] <= 1e-9) {
-              // it sinks into the heap: a short rest where it landed
-              this.vol[i] = 0; this.st[i] = REST; this.t[i] = 0.18;
-              caught = true;
+              // Already merged into the heap. A world-space rest here leaves
+              // loose fragments hovering behind a moving bucket.
+              this.vol[i] = 0; this.kill(i); continue;
             }
           }
         }
-        const g = caught ? -Infinity : s.drawnAt(x, z);   // (row 67: the ground as drawn, so it lands on it, not in it)
+        const g = s.drawnAt(x, z);   // (row 67: the ground as drawn, so it lands on it, not in it)
         if (y - this.r[i] * 0.6 < g) {
           if (!this.bounced[i] && V[i3 + 1] < -2.4 && s.sample(s.w, x, z) < 0.02) {
             // one hop: it skips off the sand and loses most of its speed
@@ -661,7 +667,10 @@ export class Grains {
         y -= this.r[i] * 0.8 * dt / 0.35;
       }
       P[i3] = x; P[i3 + 1] = y; P[i3 + 2] = z;
-      this._q.setFromAxisAngle(this._a.set(this.ax[i3], this.ax[i3 + 1], this.ax[i3 + 2]), this.ang[i]);
+      // Viscous parcels stretch along their trajectory instead of tumbling.
+      if (st===FLY && cohesive(this.gm[i]))
+        this._q.setFromUnitVectors(downAxis,this._a.set(V[i3],V[i3+1],V[i3+2]).normalize());
+      else this._q.setFromAxisAngle(this._a.set(this.ax[i3], this.ax[i3 + 1], this.ax[i3 + 2]), this.ang[i]);
       this._m.compose(this._pos.set(x, y, z), this._q, this._s.set(scale, scale * 0.85, scale));
       this.mesh.setMatrixAt(i, this._m);
       hi = i;
@@ -673,7 +682,7 @@ export class Grains {
     // send the GPU only the grains in use (the pool's live end), not all 720
     const im = this.mesh.instanceMatrix;
     im.clearUpdateRanges(); im.addUpdateRange(0, (hi + 1) * 16); im.needsUpdate = true;
-    if (this.colorsDirty) { const ic = this.mesh.instanceColor; ic.clearUpdateRanges(); ic.addUpdateRange(0, (hi + 1) * 3); ic.needsUpdate = true; this.colorsDirty = false; }
+    if (this.colorsDirty) { this.mesh.geometry.attributes.recipe.needsUpdate = true; const ic = this.mesh.instanceColor; ic.clearUpdateRanges(); ic.addUpdateRange(0, (hi + 1) * 3); ic.needsUpdate = true; this.colorsDirty = false; }
     return this.alive > 0 || pts;
   }
 }

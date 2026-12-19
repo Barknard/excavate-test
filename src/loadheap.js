@@ -53,6 +53,7 @@ export class LoadHeap {
     // a column of h (metres) holds h * per of load
     this.per = this.cap / (this.fullH * N);
     this.h = new Float32Array(N); this.fl = new Float32Array(N);
+    this.look = new Float32Array(N*4);
     this.texture = new Float32Array(N * 3);
     this.families = new Float32Array(N * 3);
     this.col = new Float32Array(N * 3); this.wet = new Float32Array(N); this.lump = new Float32Array(N); this.tn = new Float32Array(N).fill(0.75); this.ch = new Float32Array(N);
@@ -63,18 +64,35 @@ export class LoadHeap {
     this.pv = 1; this.pr = 2.3; this.rk = 1; this.cf = 1; this.lv = 1; this.ea = 1; this.ec = 1; this.es = 0; this.nc = 1; this.co = new Float32Array(8); this.fr = 0; this.lph = 0; this.idle = 99; this.px = 0; this.pz = this.l / 2; this.ox = 0; this.oz = 0;
     this.dirty = true; this.rng = o.seed || ((Math.imul(++SEEDS, 0x85ebca6b) ^ (Math.random() * 4294967296)) | 1);   // (its own dice, each game its own)
     // the mesh: (nx+1) x (nz+1) corners
-    const V = (nx + 1) * (nz + 1);
+    // Close the exposed cut at the lip down to the shell. The perimeter
+    // follows the curved floor, even when the bucket tips towards the camera.
+    const topCount=(nx+1)*(nz+1), edge=this.edge=[];
+    for(let i=0;i<nx;i++) edge.push(i);
+    for(let j=0;j<nz;j++) edge.push(j*(nx+1)+nx);
+    for(let i=nx;i>0;i--) edge.push(nz*(nx+1)+i);
+    for(let j=nz;j>0;j--) edge.push(j*(nx+1));
+    const V = topCount + edge.length;
+    this.foot = new Float32Array(topCount);
+    for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++)
+      this.foot[j*(nx+1)+i] = this.floorFn ? this.floorFn(i*this.dx-this.w/2,j*this.dz) : 0;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('surfaceLook',new THREE.BufferAttribute(new Float32Array(V*4),4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('families', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('cargo', new THREE.BufferAttribute(new Float32Array(V * 4), 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    const idx = new Uint16Array(nx * nz * 6);
+    this.transfer=[g.attributes.families,g.attributes.cargo,g.attributes.surfaceLook];
+    const idx = new Uint16Array((nx * nz + edge.length) * 6);
     let m = 0;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
       idx[m++] = a; idx[m++] = c; idx[m++] = b; idx[m++] = b; idx[m++] = c; idx[m++] = d;
+    }
+    for(let k=0;k<edge.length;k++){
+      const n=(k+1)%edge.length;
+      idx[m++]=edge[k]; idx[m++]=edge[n]; idx[m++]=topCount+k;
+      idx[m++]=edge[n]; idx[m++]=topCount+n; idx[m++]=topCount+k;
     }
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     if (!MTL) MTL = cargoMaterial();
@@ -103,17 +121,21 @@ export class LoadHeap {
   add(vol, x, z, moist, mat) {
     if (!(vol > 0)) return;
     const nx = this.nx, nz = this.nz, g = GROUND[mat] || GROUND[0];
-    const gc = g.gcol, type = cargoTypes[mat] || cargoTypes[0];
+    const gc = (mat===8 ? GROUND[1] : g).gcol, type = cargoTypes[mat] || cargoTypes[0];
     const blend = Math.min(2, Math.max(0, moist * 2)), loIndex = blend < 1 ? 0 : 1;
     _c.set(gc[loIndex]).lerp(_wet.set(gc[loIndex+1]), blend-loIndex);
     const tn = 0.9 + this.rnd() * 0.2;
     // its kind's angle of repose for a fresh heap: dry, damp (steepest), soaked (slumps)
     const lo = g.loose || [34, 44, 30], ang = moist < 0.5 ? lo[0] + (lo[1] - lo[0]) * moist * 2 : lo[1] + (lo[2] - lo[1]) * Math.min(1, (moist - 0.5) * 2);
     // (gravel rolls: its pieces run on past where sand would stop, so its heap lies lower and wider)
-    const tA = Math.tan(ang * Math.PI / 180) * this.pv * (1 - 0.12 * (g.roll || 0));
+    const liquid = g.name==='asphalt emulsion', paste = type[9];
+    const tA = liquid ? .001 : Math.tan(ang * Math.PI / 180) * (.77-.26*paste) * this.pv * (1 - 0.12 * (g.roll || 0));
     // how far past that it holds before it gives (its cohesion: a dry sand bite keeps a soft hump, damp soil a lump)
-    const cA = 0.012 * (g.coh || 2) * (0.5 + Math.min(1, moist) * 1.5) * this.cf;   // (this.cf: each pour packs its own way)
-    const r = Math.max(this.dx, this.dz) * this.pr * this.rk * (0.85 + this.rnd() * 0.3);
+    const cA = .018 * Math.min(this.dx,this.dz) * (1-paste) * (g.coh || 2) * (0.5 + Math.min(1, moist) * 1.5) * this.cf;   // (this.cf: each pour packs its own way)
+    // Distribute bulk prefills over their footprint. A whole bite arriving
+    // in a single frame should never build a needle several metres high.
+    const r = Math.max(Math.max(this.dx,this.dz)*this.pr*this.rk*(.85+this.rnd()*.3),
+      Math.min(this.w,this.l)*(.68*Math.sqrt(vol/this.cap)+.46*paste));
     const ci = (x + this.w / 2) / this.dx - 0.5, cj = z / this.dz - 0.5;
     const rc = Math.ceil(r / Math.min(this.dx, this.dz)) + 1;
     let sw = 0;
@@ -133,13 +155,14 @@ export class LoadHeap {
       this.h[q] = h0 + a;
       // the top takes the colour of what fell on it
       const c3 = q * 3;
+      for(let j=0;j<4;j++) this.look[4*q+j]+=(type[6+j]-this.look[4*q+j])*k;
       for (let j=0; j<3; j++) this.families[c3+j] += (type[j+3]-this.families[c3+j])*k;
       for (let j=0; j<3; j++) this.texture[c3+j] += (type[j]-this.texture[c3+j])*k;
       this.col[c3] += (_c.r * tn - this.col[c3]) * k; this.col[c3 + 1] += (_c.g * tn - this.col[c3 + 1]) * k; this.col[c3 + 2] += (_c.b * tn - this.col[c3 + 2]) * k;
       this.wet[q] += (moist - this.wet[q]) * k;
       this.tn[q] += (tA - this.tn[q]) * k; this.ch[q] += (cA - this.ch[q]) * k;
       // clods: a few centimetres in a dry load, fist-sized lumps in a wet one (each deposit its own)
-      this.lump[q] = Math.min((0.025 + 0.07 * moist) * (g.lump || 1), this.lump[q] + a * (0.25 + moist) * (g.lump || 1) * this.rnd() * 3);
+      this.lump[q] = Math.min((1-paste)*(.018 + .046 * moist) * (g.lump || 1), this.lump[q] + a * (0.25 + moist) * (g.lump || 1) * this.rnd() * 3);
     }
     this.total += vol;
     this.dirty = true;
@@ -260,6 +283,7 @@ export class LoadHeap {
           H[q] -= m; H[p] += m; T[q] -= m; T[p] += m; moved += m;
           const kq = m / (H[p] + 1e-6), q3 = q * 3, p3 = p * 3;
           C[p3] += (C[q3] - C[p3]) * kq; C[p3 + 1] += (C[q3 + 1] - C[p3 + 1]) * kq; C[p3 + 2] += (C[q3 + 2] - C[p3 + 2]) * kq;
+          for(let i=0;i<4;i++) this.look[4*p+i]+=(this.look[4*q+i]-this.look[4*p+i])*kq;
           for (let i=0; i<3; i++) this.families[p3+i] += (this.families[q3+i]-this.families[p3+i])*kq;
           for (let i=0; i<3; i++) this.texture[p3+i] += (this.texture[q3+i]-this.texture[p3+i])*kq;
           W[p] += (W[q] - W[p]) * kq; TN[p] += (TN[q] - TN[p]) * kq; CH[p] += (CH[q] - CH[p]) * kq;
@@ -324,7 +348,11 @@ export class LoadHeap {
     const i = Math.floor((x + this.w / 2) / this.dx), j = Math.floor(z / this.dz);
     if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return -1e9;
     const q = j * this.nx + i;
-    return this.fl[q] + this.h[q];
+    if (!this.mesh.visible || !this.h[q]) return this.fl[q]+this.h[q];
+    // Catch at the same two triangles the player sees.
+    const a=j*(this.nx+1)+i,b=a+1,c=a+this.nx+1,d=c+1,v=this.cv;
+    const u=(x+this.w/2)/this.dx-i,t=z/this.dz-j;
+    return u+t<=1 ? v[a]*(1-u-t)+v[b]*u+v[c]*t : v[b]*(1-t)+v[c]*(1-u)+v[d]*(t+u-1);
   }
 
   pick(out) {
@@ -350,28 +378,42 @@ export class LoadHeap {
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
       // the corner: mean of the sand round it; bare corners sit a little under the floor
       let s = 0, c = 0, f = 0, r = 0, gg = 0, b = 0, k = 0, soil=0, grit=0, detail=0, wet=0, gravel=0, rock=0, asphalt=0;
+      let freq=0, rounded=0, fibre=0, paste=0;
       for (let b2 = -1; b2 <= 0; b2++) for (let a2 = -1; a2 <= 0; a2++) {
         const ii = i + a2, jj = j + b2; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
         const q = jj * nx + ii; f += F[q]; k++;
         if (H[q] > 1e-4) {
+          freq+=this.look[4*q]; rounded+=this.look[4*q+1]; fibre+=this.look[4*q+2]; paste+=this.look[4*q+3];
           gravel+=this.families[q*3]; rock+=this.families[q*3+1]; asphalt+=this.families[q*3+2];
           soil+=this.texture[q*3]; grit+=this.texture[q*3+1]; detail+=this.texture[q*3+2]; wet+=this.wet[q];
           s += H[q] + L[q] * (0.5 + 0.5 * Math.sin(q * 12.9898 + this.lph)); c++; r += this.col[q * 3]; gg += this.col[q * 3 + 1]; b += this.col[q * 3 + 2]; }
       }
       const v = j * (nx + 1) + i, fl = f / k;
       // a corner on the heap's edge (some neighbours bare) sits lower, so the heap's rim slopes to the floor
-      cv[v] = c ? fl + s / k : fl - 0.03;
+      const floor=this.foot[v];
+      cv[v] = c ? Math.max(floor+.001, fl+s/k) : floor-.009;
       if (c) {
         any = true;
         g.attributes.families.setXYZ(v,gravel/c,rock/c,asphalt/c);
+        g.attributes.surfaceLook.setXYZW(v,freq/c,rounded/c,fibre/c,paste/c);
         const a = v*4;
         cargo[a]=soil/c; cargo[a+1]=grit/c; cargo[a+2]=detail/c; cargo[a+3]=wet/c;
         // Stable sub-cell relief. Only affect the display, never the load balance.
-        const scale = Math.min(.023, s/k*.18) * (grit+.32*soil)/c;
-        cv[v] += scale * Math.sin(47.36*v+this.lph);
+        const scale = Math.min(.048, s/k*.24) * (.94*grit+.48*soil)/c * (1-paste/c);
+        cv[v]=Math.max(floor+.001,cv[v]+scale*Math.sin(47.36*v+this.lph+Math.cos(1.83*v)*3.1));
+        // Taper exposed edges to the lip. Retain the physical columns for
+        // actual receiving, slosh and discharge through the opening.
+        const slope=.69+.27*soil/c+.14*grit/c;
+        const rim=Math.min(this.wX+slope*Math.min(i,nx-i)*this.dx,
+          this.wZ0+slope*j*this.dz,this.wZ1+slope*(nz-j)*this.dz);
+        cv[v]=Math.min(cv[v],Math.max(floor+.002,rim));
       }
       pos[v * 3] = -this.w / 2 + i * this.dx; pos[v * 3 + 1] = cv[v]; pos[v * 3 + 2] = j * this.dz;
-      if (c) { col[v * 3] = r / c; col[v * 3 + 1] = gg / c; col[v * 3 + 2] = b / c; }
+      // Contact darkening at the shell and the toe of the heap.
+      const gap=Math.min(i*this.dx,(nx-i)*this.dx,j*this.dz,(nz-j)*this.dz);
+      const light=(1-.39*Math.exp(-gap/.084))*(1-.31*Math.exp(-Math.max(0,cv[v]-floor)/.045));
+      if (c) { col[v*3]=r*light/c; col[v*3+1]=gg*light/c; col[v*3+2]=b*light/c; }
+      else { col[v*3]=col[v*3+1]=col[v*3+2]=.032; }
     }
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
       const v = j * (nx + 1) + i;
@@ -379,6 +421,15 @@ export class LoadHeap {
       const ax = hl - hr, az = hd - hu, ay = 2 * Math.min(this.dx, this.dz), l = Math.hypot(ax, ay, az);
       nor[v * 3] = ax / l; nor[v * 3 + 1] = ay / l; nor[v * 3 + 2] = az / l;
     }
+    for(let i=0;i<this.edge.length;i++){
+      const a=this.edge[i],b=this.foot.length+i;
+      for(const attr of this.transfer)
+        attr.copyAt(b,attr,a);
+      pos[b*3]=pos[a*3];pos[b*3+1]=Math.min(cv[a],this.foot[a]-.003);pos[b*3+2]=pos[a*3+2];
+      for(let t=0;t<3;t++) col[b*3+t]=col[a*3+t]*.51;
+      g.attributes.normal.setXYZ(b,i<nx?0:i<nx+nz?1:i<2*nx+nz?0:-1,0,i<nx?-1:i<nx+nz?0:i<2*nx+nz?1:0);
+    }
+    g.attributes.surfaceLook.needsUpdate = true;
     g.attributes.families.needsUpdate = true;
     g.attributes.cargo.needsUpdate = true;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.color.needsUpdate = true;

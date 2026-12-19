@@ -461,7 +461,7 @@ export class Preserve {
     // (off the map's edge: it runs out there too)
     if (b === P.length - 1 && !R.lake) sink.push({ x: P[b][0], z: P[b][1], ws: R.ws[b], r: R.hw[b] });
     // (pts: its whole course, for the current drawn where it runs into the lake)
-    s.setRiver(a < 0 ? null : { sx: P[a][0], sz: P[a][1], ex: P[b][0], ez: P[b][1], pts: P, live: true, src, sink });
+    s.setRiver(a < 0 ? null : { sx: P[a][0], sz: P[a][1], ex: P[b][0], ez: P[b][1], pts: P, live: true, src, sink, current:this.store.current });
   }
 
   // every frame, before the terrain updates (main.js). Returns true while something is still changing.
@@ -612,11 +612,11 @@ export class Preserve {
     const RP = Wd.river.pts, mid = RP[Math.floor(RP.length / 2)];
     const areas = [
       { kind: 'meadow', x: -13, z: -22, r: 6 }, { kind: 'meadow', x: 13, z: 30, r: 6 },
-      { kind: 'forest', ...at('forest', -4, 2), r: 11 }, { kind: 'jungle', ...at('jungle', 0, -4), r: 10 },
-      { kind: 'mountain', ...at('mountain', 0, 13), r: 8 }, { kind: 'canyon', ...at('canyon', -2, 2), r: 10 },
-      { kind: 'desert', ...at('desert', -2, 2), r: 10 }, { kind: 'lake', x: L.x, z: L.z, r: 9 },
-      { kind: 'beach', x: L.x - L.rx * 0.82, z: L.z - L.rz * 0.82, r: 4 }, { kind: 'river', x: mid[0], z: mid[1], r: 5 },
-      { kind: 'swamp', ...at('swamp', 0, 0), r: 8 },
+      { kind: 'forest', ...at('forest', -4, 2), r: 60 }, { kind: 'jungle', ...at('jungle', 0, -4), r: 55 },
+      { kind: 'mountain', ...at('mountain', 0, 13), r: 44 }, { kind: 'canyon', ...at('canyon', -2, 2), r: 55 },
+      { kind: 'desert', ...at('desert', -2, 2), r: 55 }, { kind: 'lake', x: L.x, z: L.z, r: 55 },
+      { kind: 'beach', x: L.x - L.rx * 1.06, z: L.z - L.rz * 0.25, r: 4 }, { kind: 'river', x: mid[0], z: mid[1], r: 5 },
+      { kind: 'swamp', ...at('swamp', 0, 0), r: 48 },
     ];
     const inWin = (x, z) => s.inside(x, z, 0.3);
     const height = (x, z) => (inWin(x, z) ? s.heightAt(x, z) : st.heightAt(x, z));

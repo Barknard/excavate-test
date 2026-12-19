@@ -26,8 +26,8 @@
 //   inFlight()                  sand in the points (for tests)
 
 import * as THREE from 'three';
-import { cargoMaterial, cargoTypes } from './cargolook.js';
-import { toonGradient } from './toon.js';
+import { cargoMaterial, cargoTypes, streamMesh, streamRecipe } from './cargolook.js';
+
 import { GROUND, frictionTan } from './sim.js';
 
 export const MPM = typeof location !== 'undefined' && /[?&]grains=mpm\b/.test(location.search || '');
@@ -86,18 +86,15 @@ export class Mpm {
     this.owe = 0; this.oweAge = 0; this.oweP = new Float64Array(4); this.pushed = 0;
     this.stepMs = 0; this.melted = 0; this.dropped = 0; this.overflow = 0;
     this.frame = 0;
-    // drawing: one chunky lump per point, one draw call
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const mtl = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient() });
     this.pushCap = PUSH_CAP; this.pv = PVOL / (sand.dx * sand.dx);
-    this.mesh = new THREE.InstancedMesh(geo, mtl, N);
+    this.mesh = streamMesh(N);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
     const c = new THREE.Color(1, 1, 1);
     for (let i = 0; i < N; i++) { this.mesh.setMatrixAt(i, HIDE); this.mesh.setColorAt(i, c); }
     this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0; this.mesh.visible = false;   // (an empty mesh is no draw call)
-    this.gcol = GROUND.map((g) => g.gcol.map((h) => new THREE.Color(h)));
+    this.gcol = GROUND.map((g,i) => (i===8 ? GROUND[1] : g).gcol.map((h) => new THREE.Color(h)));
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
     this._c = new THREE.Color();
     // the skin: one smooth surface over the packed points (the board's filled body), one draw call; lone points stay lumps
@@ -108,6 +105,7 @@ export class Mpm {
     sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(V * V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     sg.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(V * V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     sg.setAttribute('cargo', new THREE.BufferAttribute(new Float32Array(V * V * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    sg.setAttribute('surfaceLook',new THREE.BufferAttribute(new Float32Array(V*V*4),4).setUsage(THREE.DynamicDrawUsage));
     sg.setAttribute('families', new THREE.BufferAttribute(new Float32Array(V * V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     sg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V * V * 3), 3).setUsage(THREE.DynamicDrawUsage));
     sg.setIndex(new THREE.BufferAttribute(new Uint16Array(SK * SK * 6), 1).setUsage(THREE.DynamicDrawUsage));
@@ -627,7 +625,8 @@ export class Mpm {
     const ox = Math.round((ax / k) / SKD) * SKD - SK * SKD / 2, oz = Math.round((az / k) / SKD) * SKD - SK * SKD / 2;
     // Keep the surface of a dense moving pour consistent with the truck and ground.
     const attrs=g.attributes.cargo.array, family=g.attributes.families.array;
-    attrs.fill(0); family.fill(0);
+    const detail=g.attributes.surfaceLook.array;
+    attrs.fill(0); family.fill(0); detail.fill(0);
     H.fill(-1e9); Wt.fill(0); Cc.fill(0); Mk.fill(0); M2.fill(0);
     let i0 = V, i1 = -1, j0 = V, j1 = -1;   // (the covered box: the loops below stay in it)
     const R = DX * 0.95, R2 = R * R, rc = Math.ceil(R / SKD), lift = DX * 0.62 * 0.55;
@@ -650,6 +649,7 @@ export class Mpm {
           family[q*3+j]+=look[3+j]*w;
         }
         attrs[q*4+3]+=this.moist[p]*w;
+        for(let j=0;j<4;j++) detail[q*4+j]+=look[6+j]*w;
         Wt[q] += w; Cc[q * 3] += col.r * tn * w; Cc[q * 3 + 1] += col.g * tn * w; Cc[q * 3 + 2] += col.b * tn * w;
       }
     }
@@ -701,6 +701,7 @@ export class Mpm {
       pos[q * 3] = X; pos[q * 3 + 1] = y; pos[q * 3 + 2] = Z;
       const w = Wt[q] || 1;
       for(let j=0;j<3;j++) { attrs[q*4+j]/=w; family[q*3+j]/=w; }
+      for(let j=0;j<4;j++) detail[q*4+j]/=w;
       attrs[q*4+3]/=w;
       colA[q * 3] = Cc[q * 3] / w; colA[q * 3 + 1] = Cc[q * 3 + 1] / w; colA[q * 3 + 2] = Cc[q * 3 + 2] / w;
     }
@@ -720,7 +721,7 @@ export class Mpm {
     }
     g.setDrawRange(0, m);
     this.skin.visible = m > 0;
-    g.attributes.cargo.needsUpdate = g.attributes.families.needsUpdate = true;
+    g.attributes.surfaceLook.needsUpdate = g.attributes.cargo.needsUpdate = g.attributes.families.needsUpdate = true;
     g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; g.attributes.color.needsUpdate = true; g.index.needsUpdate = true;
   }
 
@@ -742,8 +743,10 @@ export class Mpm {
       S.set(r * k, r * k * (0.8 - 0.2 * pk), r * k);
       m.compose(P, q, S); M.setMatrixAt(i, m);
       const gc = this.gcol[this.mat[i]] || this.gcol[0], w = this.moist[i];
+      streamRecipe(M,i,this.mat[i],w,true);
       this.grainTint(gc,w).multiplyScalar(0.92 + this.tint[i] * 0.16); M.setColorAt(i, c);
     }
+    M.geometry.attributes.recipe.needsUpdate=true;
     M.count = this.n; M.visible = this.n > 0;
     M.instanceMatrix.needsUpdate = true; if (M.instanceColor) M.instanceColor.needsUpdate = true;
   }
