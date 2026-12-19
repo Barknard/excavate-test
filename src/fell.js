@@ -59,6 +59,16 @@ const BIG = [...Object.keys(TREES), 'boulder'];
 // what a rock breaks into here (a pebble: gravel ground). Same names as the rock breaker's, so it can work on them
 const BREAKS = { boulder: ['rock', 'rock2', 'pebble'], rock2: ['rock', 'pebble'], rock: ['pebble', 'pebble'], pebble: [] };
 const ROCKS = new Set(Object.keys(BREAKS));
+// A buried stone stays at its seat until excavated. Disable pickup,
+// wheel contact and breaking while hidden. Never use the prize pop-up.
+export function stoneCovered(t,surface){
+  const cover=surface-(t.y+(t.sink||0));
+  if(cover>t.spec.h+.025){
+    t.st='buried';t.vy=0;t.float=false;return true;
+  }
+  if(t.st==='buried'){t.st='out';t.vy=0;}
+  return false;
+}
 const DIGGERS = new Set(['bulldozer', 'loader', 'skidsteer', 'excavator', 'backhoe', 'snowplow']);   // (the rock breaker has its hammer)
 const TOOLS = new Set(['loader', 'skidsteer', 'excavator']);
 
@@ -763,6 +773,7 @@ export class Destruction {
     F.remove('boulder', i);
     const s = it.s[i];
     const t = this.addToy('boulder', 'boulder', it.x[i], it.z[i], it.y[i] - SINK * s, it.yaw[i], s, Array.from(k.cols.subarray(i * 3, i * 3 + 3)));
+    stoneCovered(t,this.ground(t.x,t.z));
     const o = this.obs.get(BIG.indexOf('boulder') * 1048576 + i);
     if (o) { t.lastPressF = o.lastPressF; t.toolF = o.toolF; t.hitT = o.hitT; }   // a push or a bucket already on it goes on as one
     return t;
@@ -899,6 +910,7 @@ export class Destruction {
   place(t, snap) {
     const o = t.obj;
     o.position.set(t.x, t.y, t.z);
+    if(!snap && ROCKS.has(t.k) && this.ground(t.x,t.z)>t.y+t.sink+.012){t.turning=false;return;}
     let nx = 0, nz = 0;
     if (!t.float && t.k !== 'tree') {   // (a tree stands up straight whatever the slope)
       const d = Math.max(0.3, t.spec.r * 0.6);
@@ -917,10 +929,14 @@ export class Destruction {
     const s = this.sand;
     for (let k = this.toys.length - 1; k >= 0; k--) {
       const t = this.toys[k];
-      if (t.st !== 'out') continue;
+      if (t.st !== 'out' && t.st!=='buried') continue;
+      const stone=ROCKS.has(t.k);
+      const surface=stone?this.ground(t.x,t.z):0;
+      const cover=stone?surface-t.y-t.sink:0;
+      if(stone && stoneCovered(t,surface))continue;
       let moved = false;
       // machines push it along (a boulder is too heavy: they bump it instead), and roll over a pebble (it crushes)
-      if (t.soft) for (const m of this.fleet) {
+      if (t.soft && cover<.04) for (const m of this.fleet) {
         if (!m._flMoved || !m.root) continue;
         const p = m.root.position, R = (m._reach || 3) + t.spec.r + 0.3;
         if (Math.abs(p.x - t.x) > R || Math.abs(p.z - t.z) > R) continue;
@@ -945,7 +961,7 @@ export class Destruction {
         if (s.inside(t.x, t.z)) { t.x += s.sample(s.vx, t.x, t.z) * 0.6 * dt; t.z += s.sample(s.vz, t.x, t.z) * 0.6 * dt; }
         t.yaw += Math.sin(this.time * 0.4 + t.z) * dt * 0.2;
         moved = true;
-      } else if (t.y > rest + 0.004 || t.vy > 0) {
+      } else if (t.y > rest + 0.004 || t.vy > 0 || (stone && t.vy<0 && t.y>rest)) {
         t.vy -= 9.8 * dt; t.y += t.vy * dt;
         if (t.y <= rest) {
           if (t.vy < -1.6) {
@@ -956,7 +972,7 @@ export class Destruction {
           t.y = rest; t.vy = 0;
         }
         moved = true;
-      } else if (t.y < rest - 0.004) {
+      } else if (!stone && t.y < rest - 0.004) {
         t.y = rest;   // ground piled under it lifts it
         moved = true;
       } else if ((t.chk -= dt) <= 0) {
@@ -1003,7 +1019,10 @@ export class Destruction {
         t.crush = Math.max(t.crush, pen / Math.max(0.05, tr));
         moved = true;
       }
-      if (moved && t.k !== 'pebble' && t.vy === 0 && t.y <= this.ground(t.x, t.z) - t.sink + 0.01) t.vy = 0.6;
+      if(moved && ROCKS.has(t.k)){
+        // A real horizontal push can roll a stone up a gentle slope.
+        t.y=Math.max(t.y,Math.min(t.y+.035,this.ground(t.x,t.z)-t.sink));
+      }
     }
     return moved;
   }

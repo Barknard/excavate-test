@@ -559,11 +559,14 @@ export class Flora {
         for (let i = k.start[c]; i < k.start[c + 1]; i++) {
           if (Math.abs(it.x[i] - s.ox) > half || Math.abs(it.z[i] - s.oz) > half) continue;
           if (!it.alive[i]) continue;
-          const y = s.heightAt(it.x[i], it.z[i]);
+          const surface=s.heightAt(it.x[i],it.z[i]);
+          // Let fill occlude stationary stones. Their current seat only
+          // moves down when the ground is removed from beneath them.
+          const y=ROCKY.has(name)?Math.min(it.y[i],surface):surface;
           if (Math.abs(y - it.y[i]) < 0.02) continue;
           it.y[i] = y; this.matrix(k, i); k.dirty = true; moved = true;
           // dug out from under it, or (a small one) buried: fell.js decides what happens
-          if (this.onGround) {
+          if (this.onGround && !ROCKY.has(name)) {
             const d = y - it.y0[i], sz = it.s[i];
             if (d < -(k.small ? 0.12 : 0.5) * Math.max(0.7, sz)) this.onGround(name, i, 'under');
             else if (k.small && d > 0.3) this.onGround(name, i, 'over');

@@ -1,6 +1,6 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'193-haulers1';
+const CACHE = PREFIX+'194-layers2';
 const FILES = ['./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',

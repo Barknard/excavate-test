@@ -3,7 +3,7 @@
 // with incremental block-throttled updates (< 0.4 ms/frame) and shared material profiles.
 import * as THREE from 'three';
 import { Fragments, grains, mineral, pieceScale, noise } from './granular.js';
-import { gradeRadius } from './materials.js';
+import { gradeRadius,stoneKind } from './materials.js';
 import { BLOCK, GROUND } from './sim.js';
 
 const MAX_GRASS = 3200;
@@ -255,7 +255,9 @@ export class SurfaceScatter {
         sx=sz=.2+rAsp*.23;
         sy=(.078+.19*rSize)*(.58+s.rough[k]/235)*Math.min(1,(190-s.pack[k])/54);
       }
-      pos.set(wx, s.heightAt(wx,wz) - sy * (kind===4 ? .10 : .29), wz);
+      if(s.mat[k]!==matIdx)continue;
+      const seat=s.drawnAt(wx,wz,false,stoneKind(matIdx));
+      pos.set(wx, seat - sy * (kind===4 ? .10 : .29), wz);
       quat.setFromUnitVectors(up, nrm);
       qYaw.setFromAxisAngle(up, rYaw);
       quat.multiply(qYaw);
@@ -346,13 +348,14 @@ export class SurfaceScatter {
             // Bury individual pieces at staggered depths. A dig exposes
             // new faces without rerolling the whole patch each time.
             const anchor=key+Math.imul(t+1,0x9e3779b1);
-            const layer=Math.floor(s.h[k]/Math.max(.112,2.6*p.radius)+noise(anchor+55));
+            const layer=Math.floor((s.h[k]-s.fresh[k])/Math.max(.112,2.6*p.radius)+noise(anchor+55));
             const id=anchor^Math.imul(layer,0x85ebca6b);
             const x=wx+dx*((noise(key+5)+.754877*t+.16*noise(anchor+53))%1);
             const z=wz+dx*((noise(key+19)+.56984*t+.16*noise(anchor+87))%1);
             const size=gradeRadius(g,noise(id+31)),depth=size*p.thick;
             const exposed=Math.min(1,(quota-t-offset)/Math.max(.04,.23*quota))*Math.min(1,(110-pk)/55);
-            const y=s.drawnAt(x,z)+depth*(exposed*(.98+.45*noise(id+71))-(p.cover<.3?1.49:1.09));
+            const seat=s.drawnAt(x,z,false,stoneKind(g));
+            const y=seat+depth*(exposed*(.98+.45*noise(id+71))-(p.cover<.3?1.49:1.09));
             batch.put(id,g,s.m[k],x,y,z,size,-Math.atan(az)*.72,noise(id+318)*6.28,Math.atan(ax)*.72,.84+.16*noise(id+344));
           }
     }

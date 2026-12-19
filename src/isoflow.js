@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {KIND,gradeRadius} from './materials.js';
+import {cargoMaterial} from './cargolook.js';
+import {KIND,gradeRadius,cargoTypes} from './materials.js';
 import {Fragments,grains,noise,mineral} from './granular.js';
 
 // Surface nets on occupied samples only. Contour the union of nearby parcels
@@ -22,17 +23,13 @@ export class FlowSurface {
     this.source=new Float64Array(24000);
     this.ids=new Uint8Array(this.source.length);
     this.tone=new Float32Array(3*64);
-    const mat=new T.MeshPhongMaterial({vertexColors:true,side:T.DoubleSide,shininess:19,specular:0x28251e});
-    mat.onBeforeCompile=s=>{
-      const link='varying vec3 vStream;\n';
-      s.vertexShader=link+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-        vStream=position;`);
-      s.fragmentShader=link+s.fragmentShader.replace('#include <color_fragment>',`
-        #include <color_fragment>
-        vec3 p=floor(vStream*131.);
-        float grit=fract(sin(dot(p,vec3(12.13,14.49,78.2)))*18431.32);
-        diffuseColor.rgb*=.91+.16*grit;`);
-    };
+    this.wet=new Float32Array(cargoTypes.length);
+    for(const [name,n] of [['cargo',4],['surfaceLook',4],['families',3]]){
+      g.setAttribute(name,new T.BufferAttribute(new Float32Array(LIMIT*n),n).setUsage(T.DynamicDrawUsage));
+    }
+    const mat=cargoMaterial();
+    mat.side=T.DoubleSide;
+    mat.defines={...mat.defines,FLOWING:1};
     this.mesh=new T.Mesh(g,mat);
     this.mesh.name='Flowing paste';this.mesh.visible=false;this.mesh.frustumCulled=false;
     this.clear();
@@ -46,6 +43,7 @@ export class FlowSurface {
     this.blobs++;
     mineral(c,g,wet,1);
     const t=g*3;
+    this.wet[g]=wet;
     this.tone[t]=c.r;this.tone[t+1]=c.g;this.tone[t+2]=c.b;
     const a=x/RES,b=y/RES,d=z/RES,r=radius/RES,f=1/(r*r);
     for(let k=Math.ceil(d-r);k<=d+r;k++){
@@ -70,7 +68,11 @@ export class FlowSurface {
     let i=this.vertices.get(key);
     if(i===undefined){
       i=this.count++;this.vertices.set(key,i);this.sum[i]=0;
-      const a=i*3;
+      const a=i*3,kind=t/3,look=cargoTypes[kind];
+      const attrs=this.mesh.geometry.attributes;
+      attrs.cargo.setXYZW(i,look[0],look[1],look[2],this.wet[kind]);
+      attrs.families.setXYZ(i,look[3],look[4],look[5]);
+      attrs.surfaceLook.setXYZW(i,look[6],look[7],look[8],look[9]);
       for(let b=0;b<3;b++){
         this.pos[a+b]=this.normal[a+b]=0;this.col[a+b]=this.tone[t+b];
       }

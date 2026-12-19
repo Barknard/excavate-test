@@ -31,7 +31,7 @@ const DOUBLE_FIELDS = ['ox', 'oz', 'bound', 'roughOff', 'seaLevel', 'seaIn', 'se
 // The kinds of ground and all their numbers live in materials.js (the one material table).
 import { fillTerrain } from './framework/kernel.js';
 import { Layers } from './framework/earth.js';
-import { GROUND, KIND, feelOf, packEase, GRADES, strengthAt, cuttingEffort } from './materials.js';
+import { GROUND, KIND, feelOf, packEase, GRADES, strengthAt, cuttingEffort, stoneKind } from './materials.js';
 import { GroundQuery } from './ground.js';
 import { season } from './season.js';
 const KIND_ASPHALT = KIND.asphalt;
@@ -476,7 +476,14 @@ export class Sand {
   // (a b / c d split along b-c, terrain.js and windowterrain.js), not the bilinear sample. Grains, specks and anything
   // sitting on the ground use it so they rest on what is drawn, not a little in it (row 67). Outside the box: the far
   // ground, as sample.
-  drawnAt(x, z, water = false) {
+  // Use the same triangle and weights as the drawn mesh. When seating
+  // aggregate, exclude dust and any newer fine layer over the stone.
+  stoneSeat(k) {
+    const cap=!stoneKind(this.mat[k]) && stoneKind(this.under[k]) ? this.top[k] : 0;
+    return this.h[k]-this.fresh[k]-cap;
+  }
+
+  drawnAt(x, z, water = false, stone = false) {
     const n = this.n, h = this.h, w = this.w;
     if (this.far !== null && !this.inside(x, z)) return this.far.sample(h, x, z) + (water ? this.far.sample(w, x, z) : 0);
     const hs = this.size / 2;
@@ -485,6 +492,10 @@ export class Sand {
     fj = fj < 0 ? 0 : fj > n - 1.001 ? n - 1.001 : fj;
     const i = fi | 0, j = fj | 0, fx = fi - i, fz = fj - j, a = j * n + i, b = a + 1, c = a + n, d = c + 1;
     let ha = h[a], hb = h[b], hc = h[c], hd = h[d];
+    if(stone){
+      ha=this.stoneSeat(a); hb=this.stoneSeat(b);
+      hc=this.stoneSeat(c); hd=this.stoneSeat(d);
+    }
     if (water) { if (w[a] > 0.004) ha += w[a]; if (w[b] > 0.004) hb += w[b]; if (w[c] > 0.004) hc += w[c]; if (w[d] > 0.004) hd += w[d]; }
     return fx + fz <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fz : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
   }
@@ -1907,7 +1918,11 @@ export class Sand {
             : fp >= 0.35 ? (g === 3 || g === 10 ? 0.032 : (g === 1 || g === 5 || g === 8 ? 0.075 : 0.18))
             : (g === 3 || g === 10 ? 0.12 : (g === 1 || g === 4 || g === 5 || g === 8 ? 0.16 : 0.22));
           let amount = Math.min(rock !== null ? hk - rock[k] : hk, maxEx * rate, wet ? maxEx * rate : maxEx * Math.min(rate, G_CHUNK[g] * (0.65 + Math.random() * 0.5)));
-          // what slides is the top layer, or mostly what lies under it when the slide cuts deeper than the top
+          // A veneer of loose fill can slide off the stone underneath.
+          // Re-evaluate the base with its own strength on the next pass.
+          if(g!==under[k] && stoneKind(under[k]) && !stoneKind(g))amount=Math.min(amount,top[k]);
+          if(amount<=0)continue;
+          // What slides is the top layer, or the substrate for a deep slide.
           const gd = under[k] !== g && top[k] < amount * 0.5 ? under[k] : g;
           const roll = Math.min(0.28, G_ROLL[gd]);
           for (let q = 0; q < 8; q++) {

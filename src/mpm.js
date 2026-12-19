@@ -522,7 +522,7 @@ export class Mpm {
       }
       if (!s.inside(px, pz, 0.05) || py < -50) { this.melt(p); continue; }
       const g = s.heightAt(px, pz);
-      if (py < g - DX) x[p3 + 1] = g;   // (fell through: put it back on top)
+      if (py < g - DX) { this.melt(p); continue; } // a covered parcel joins the bed once
       if (this.still[p] > MELT || this.age[p] > MAXAGE) this.melt(p);
     }
     const ms = performance.now() - t0;

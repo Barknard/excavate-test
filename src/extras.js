@@ -16,7 +16,7 @@
 //   serialize() / load(saved)   rain.level (0..1, for tests)
 import * as THREE from 'three';
 import { toon, PartBuilder } from './toon.js';
-import { rubble } from './fell.js';   // row 61: a cracked rock's lost stone lies as gravel
+import { rubble, stoneCovered } from './fell.js';   // row 61: a cracked rock's lost stone lies as gravel
 
 const AZ = Math.PI / 4;                                  // the camera's direction (as in main.js)
 const TO_CAM = [Math.sin(AZ), Math.cos(AZ)];             // on the ground, toward the viewer
@@ -438,6 +438,9 @@ export class Extras {
   }
   placeToy(t) {
     t.obj.position.set(t.x, t.y, t.z);
+    if(toyRockVolume(t.k) && this.sand.heightAt(t.x,t.z)>t.y+.012){
+      t.q.copy(t.obj.quaternion);return;
+    }
     // lie along the slope of the sand under it
     const s = this.sand, d = 0.3;
     let nx = 0, nz = 0;
@@ -459,6 +462,15 @@ export class Extras {
       const sp = t.spec;
       if (t.st === 'held' || t.st === 'ride') continue;   // the crane carries it (crane.js places it), or it rides on the flatbed's deck
       if (s.inBounds && !s.inBounds(t.x, t.z)) continue;
+      const stone=!!toyRockVolume(t.k);
+      if(stone){
+        const was=t.st;
+        if(stoneCovered(t,s.heightAt(t.x,t.z))){
+          if(was!=='buried'){this.show(t.obj,false);busy=true;}
+          continue;
+        }
+        if(was==='buried'){this.show(t.obj,true);busy=true;}
+      }
       if (t.st === 'buried') {
         if ((t.chk -= dt) > 0) continue;
         t.chk = 0.2;
@@ -486,9 +498,10 @@ export class Extras {
       // out on the sand: machines nudge it aside
       let moved = false;
       const c = this.clearance(t.x, t.z, _dir) - sp.r * 0.6;
-      if (c < 0) {
+      if (c < 0 && (!stone || g-t.y<.04)) {
         t.x += _dir[0] * -c; t.z += _dir[1] * -c; t.yaw += -c * 1.5;
-        if (t.vy === 0 && t.y <= g + 0.01) t.vy = 0.9;
+        if(stone)t.y=Math.max(t.y,Math.min(t.y+.035,s.heightAt(t.x,t.z)));
+        else if (t.vy === 0 && t.y <= g + 0.01) t.vy = 0.9;
         moved = true;
       }
       const bx = s.bound != null ? 0 : (s.ox || 0), bz = s.bound != null ? 0 : (s.oz || 0);
@@ -502,11 +515,11 @@ export class Extras {
         t.x += s.sample(s.vx, t.x, t.z) * 0.7 * dt; t.z += s.sample(s.vz, t.x, t.z) * 0.7 * dt;
         t.yaw += Math.sin(time * 0.4 + t.bob) * dt * 0.3;
         moved = true;
-      } else if (t.y > g + 0.005 || t.vy > 0) {
+      } else if (t.y > g + 0.005 || t.vy > 0 || (stone && t.vy<0 && t.y>g)) {
         t.vy -= 9.8 * dt; t.y += t.vy * dt;
         if (t.y <= g) {
           if (sp.prop && t.vy < -1.6 && wd < 0.03) { this.particles.dust({ x: t.x, y: g + 0.05, z: t.z }, sp.heavy ? 2 : 1); this.soft(sp.heavy ? 0.05 : 0.03, sp.heavy ? 420 : 700); }
-          t.y = g; t.vy = t.vy < -2 && !sp.heavy ? -t.vy * 0.25 : 0;
+          t.y = g; t.vy = !stone && t.vy < -2 && !sp.heavy ? -t.vy * 0.25 : 0;
         }
         moved = true;
       } else if (sp.sink && t.y > g - sp.sink * s.sample(s.m, t.x, t.z) + 0.003) {

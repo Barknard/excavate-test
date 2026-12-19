@@ -44,7 +44,7 @@ const C_SAND = [0.86, 0.72, 0.47], C_SAND_WET = [0.62, 0.48, 0.3];
 // fine specks per kind of ground (sand, soil, gravel, clay), dry and wet
 // sand, soil, gravel, clay, snow, mud, rock, red rock, grass
 // Derive the entire palette from the registry, including later materials.
-const finePalette = i => GROUND.map(g => new THREE.Color(g.gcol[i]).convertLinearToSRGB().toArray());
+const finePalette = i => GROUND.map(g => new THREE.Color(g.col[i]).convertLinearToSRGB().toArray());
 const C_FINE = finePalette(0), C_FINE_WET = finePalette(2);
 const C_DUST = [0.9, 0.82, 0.66], C_DUST_LIGHT = [0.97, 0.92, 0.8];
 const C_SMOKE_LIGHT = [0.84, 0.83, 0.82];
@@ -372,6 +372,7 @@ export class Particles {
   // a falling thing reached the ground: it rests and fades instead of vanishing
   land(i, k, x, g, z) {
     this.kind[i] = SETTLE;
+    if(k===GRAIN && this.pos[i*3+1]<g-.12){this.kill(i);return;}
     this.pos[i * 3 + 1] = g + 0.01;
     this.life[i] = this.max[i] = k === GRAIN ? 0.28 : 0.16;
     this.peak[i] = this.alpha[i];
@@ -420,9 +421,9 @@ export class Particles {
         if (P[i3 + 1] < g) this.land(i, k, x, g, z);
       } else if (k === SETTLE) {
         this.alpha[i] = this.peak[i] * t;
-        // sand poured or pushed over it while it fades: it stays on top (row 67)
-        const g = this.ground(P[i3], P[i3 + 2]) + 0.01;
-        if (P[i3 + 1] < g) P[i3 + 1] = g;
+        // An already deposited speck can fall or be buried, never ride new fill.
+        const g=this.sand.drawnAt(P[i3],P[i3+2])+.01;
+        P[i3+1]=Math.min(P[i3+1],g);
         this.size[i] *= 1 - dt * 1.5;
       } else {
         // billows: drag, a slow rise, eased growth, and the breeze carrying them more as they age

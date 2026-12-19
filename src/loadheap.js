@@ -31,7 +31,7 @@ import { GrainLayer, field, noise } from './granular.js';
 import { SoftLoad, softKind } from './softload.js';
 import { Paste } from './paste.js';
 import { cargoMaterial, cargoTypes } from './cargolook.js';
-import { GROUND, GRADES, strengthAt } from './materials.js';
+import { GROUND, GRADES, strengthAt, stoneKind } from './materials.js';
 
 const _c = new THREE.Color(), _wet = new THREE.Color(), _hv = new THREE.Vector3();
 // slosh: a lean (push over g) under SLOSH_HOLD spills nothing; past it, this share of an edge's sand over the wall per
@@ -56,6 +56,7 @@ export class LoadHeap {
     // a column of h (metres) holds h * per of load
     this.per = this.cap / (this.fullH * N);
     this.h = new Float32Array(N); this.fl = new Float32Array(N);
+    this.substrate=new Array(N);
     this.covered=new Float32Array(N);this.patch=new Float32Array(N);
     this.hummock=new Float32Array(N);
     this.look = new Float32Array(N*4);
@@ -137,7 +138,7 @@ export class LoadHeap {
   freshSurface(){
     this.seed=(this.rng^Math.imul(this.sequence=(this.sequence||0)+1,0x85ebca6b))>>>0;
     const seed=this.seed;
-    this.covered.fill(0);
+    this.covered.fill(0);this.substrate.fill(null);
     this.layer.seed=seed;
     this.mesh.material.userData.origin.value.set(noise(seed)*34,noise(seed+1)*34);
     const size=Math.min(this.w,this.l);
@@ -150,6 +151,29 @@ export class LoadHeap {
 
   // Spread a catch around its actual impact. The envelope samples
   // different shoulders on each load, then normalises to the accepted amount.
+  // Store the buried mineral surface in local bed coordinates. This is a
+  // visual interface in a column, never extra volume in the load ledger.
+  capStone(q,mat,depth){
+    if(depth<=.001 || stoneKind(mat) || !stoneKind(this.kind[q]))return;
+    const i=3*q,j=4*q;
+    this.substrate[q]={height:depth,kind:this.kind[q],wet:this.wet[q],
+      color:this.col.slice(i,i+3),texture:this.texture.slice(i,i+3),
+      family:this.families.slice(i,i+3),look:this.look.slice(j,j+4),
+      slope:this.tn[q],cohesion:this.ch[q],below:this.substrate[q]};
+    this.kind[q]=mat;
+    this.layer.rebuild=true;
+  }
+  exposeStone(q){
+    let old=this.substrate[q];
+    if(!old || this.h[q]>old.height+1e-6)return;
+    while(old.below && this.h[q]<=old.below.height+1e-6)old=old.below;
+    this.substrate[q]=old.below;
+    this.kind[q]=old.kind;this.wet[q]=old.wet;
+    this.col.set(old.color,q*3);this.texture.set(old.texture,q*3);
+    this.families.set(old.family,q*3);this.look.set(old.look,q*4);
+    this.tn[q]=old.slope;this.ch[q]=old.cohesion;
+    this.layer.rebuild=true;
+  }
   add(vol, x, z, moist, mat) {
     if (!(vol > 0)) return;
     if(!GROUND[mat])mat=0;
@@ -205,6 +229,7 @@ export class LoadHeap {
       const q = j * nx + i, wv = T[q]; if (!wv) continue;
       T[q] = 0;
       const a = dh * wv / sw, h0 = this.h[q], k = a / (h0 + a + 1e-6);
+      if(a>.00005)this.capStone(q,mat===8?1:mat,h0);
       this.h[q] = h0 + a;
       this.covered[q]+=a;
       const skinDepth=.006+.44*grade.radius;
@@ -243,10 +268,10 @@ export class LoadHeap {
       for (let i = 0; i < nx; i++) row += this.h[j * nx + i];
       if (row <= 0) continue;
       const need = left / this.per, f = Math.min(1, need / row);
-      for (let i = 0; i < nx; i++) { const q = j * nx + i; this.h[q] -= this.h[q] * f; if (this.h[q] < 1e-5) { this.h[q] = 0; this.lump[q] = 0; } }
+      for (let i = 0; i < nx; i++) { const q = j * nx + i; this.h[q] -= this.h[q] * f; this.exposeStone(q); if (this.h[q] < 1e-5) { this.h[q] = 0; this.lump[q] = 0; } }
       left -= row * f * this.per;
     }
-    if (this.total < 1e-6) { this.total = 0; this.h.fill(0); this.lump.fill(0);
+    if (this.total < 1e-6) { this.total = 0; this.h.fill(0); this.lump.fill(0); this.substrate.fill(null);
       this.flowX.fill(0);this.flowZ.fill(0);this.layer?.clear();this.paste?.clear();this.motion=0;
       this.soft=false;this.skin?.update(this); }
     this.dirty = true;
@@ -358,10 +383,13 @@ export class LoadHeap {
           const drop = T[q] - T[p] - KT[k] - t * KD[k] - c - hold;
           if (drop <= 1e-4) continue;
           const mobility=hold ? .26+.74*drop/(drop+.063) : 1;
-          const m = Math.min(H[q], drop * (k < 4 ? 0.18 : 0.09)*mobility);
+          const available=this.substrate[q]?Math.max(0,H[q]-this.substrate[q].height):H[q];
+          const m = Math.min(available, drop * (k < 4 ? 0.18 : 0.09)*mobility);
+          if(m<=0){this.exposeStone(q);break;}
           const impulse=Math.min(.16,m*1.12);
           this.flowX[q]+=DI[k]*impulse;this.flowZ[q]+=DJ[k]*impulse;
           this.flowX[p]+=DI[k]*impulse;this.flowZ[p]+=DJ[k]*impulse;
+          if(m>.00005)this.capStone(p,this.kind[q],H[p]);
           if(H[p]<.0001 || m>H[p])this.kind[p]=this.kind[q];
           if(H[p]<.001 && this.layer)this.layer.rebuild=true;
           this.covered[p]+=m;
@@ -372,6 +400,7 @@ export class LoadHeap {
           for (let i=0; i<3; i++) this.families[p3+i] += (this.families[q3+i]-this.families[p3+i])*face;
           for (let i=0; i<3; i++) this.texture[p3+i] += (this.texture[q3+i]-this.texture[p3+i])*face;
           W[p] += (W[q] - W[p]) * face; TN[p] += (TN[q] - TN[p]) * kq; CH[p] += (CH[q] - CH[p]) * kq;
+          if(this.substrate[q] && H[q]<=this.substrate[q].height+1e-6){this.exposeStone(q);break;}
           if (H[q] <= 0) break;
         }
       }
@@ -416,7 +445,7 @@ export class LoadHeap {
       const q = j * nx + i, over = F[q] + H[q] - wt;
       if (over <= 0) continue;
       const m = Math.min(H[q], over * f);
-      H[q] -= m; out += m; sx += this.cx(i) * m; sz += this.cz(j) * m;
+      H[q] -= m; this.exposeStone(q); out += m; sx += this.cx(i) * m; sz += this.cz(j) * m;
     }
     if (out <= 0) return 0;
     this.sx = sx / out; this.sz = sz / out;

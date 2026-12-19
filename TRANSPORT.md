@@ -46,3 +46,11 @@ Sandbox deposits include peat over silt and coarse sand over cobbles. Quick buil
 Choose Tide (cabover) or Canyon (longnose) and press **Locate** to centre the view. Press **Load +** and select up to three available, empty machines. Each approaches the tail under its own drive profile. When the ramp retracts, issue a drive order on open terrain. Leave room for the trailer to cut inside turns. Stop on clear, firm ground and press **Unload**. Each passenger reverses and moves aside before the next is released. **Stow** cancels the remaining loading queue after a machine already on the ramp finishes.
 
 FleetMind shares profile access, assignments, approach planning and lane reservations. Normal travel, work orders and tool actions retain their own drivers. A blocked approach retries with a local detour and then releases the assignment. Tight spaces and occupied exits can still require repositioning.
+
+## Successive pours and buried stone
+
+Ground, stock bins, heaps in tools and vehicle beds, and the continuous stream surface share the material recipes in `src/materials.js` and grain shading in `src/earthlook.js`. The recipe controls grain relief, clods, fibre, stone roundness and damp sheen. Texture coordinates follow the world or the moving tool. Packed roads, turf, snow and cut faces keep their own responses. Close-up relief fades with distance.
+
+A new sand cap rests over existing stone. The ground solver limits a slide of fine fill to the available layer before reconsidering the exposed stone. Stationary rocks stay at their support height as sand rises, become unavailable while buried and settle down when the support is cut. Truck and bucket columns remember the stone surface beneath a finer layer. Their close-up fragments remain at their previous height until the new fill hides them. Restoring the surface adds no cargo.
+
+Run `node --test tests/burial.mjs` for the recipe, cover, slope, digging and container checks. For a visual check, place gravel, rubble and sand at three overlapping points in one truck. Tip or cut away the top layer, then repeat with sand over a boulder in each map. Check for lifting, a reveal bounce, or a change to a glossy surface. The model uses height columns and sampled visible pieces. It does not track the position of every individual buried grain.

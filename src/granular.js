@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { GROUND, KIND, GRADES as grains, gradeRadius } from './materials.js';
+import { GROUND, KIND, GRADES as grains, gradeRadius, stoneKind } from './materials.js';
 export {grains};
 const vec=new T.Vector3(), rot=new T.Quaternion(), angles=new T.Euler(), scl=new T.Vector3(), matrix=new T.Matrix4();
 const color=new T.Color();
@@ -147,7 +147,13 @@ export class GrainLayer {
     let used=0;
     for(const v of b){
       const q=this.cell(v.x,v.z);
-      if(h.h[q]<.001 || h.kind[q]!==v.g || h.covered[v.origin]>=v.bury)continue;
+      if(h.h[q]<.001)continue;
+      // Keep exposed crowns through a thin cap. The depth test in update
+      // hides each stone at its own height as the new surface rises.
+      const base=h.substrate[q];
+      const capped=v.seat!=null && base?.kind===v.g && h.kind[q]!==v.g;
+      if(capped ? h.h[q]-base.height>1.6*v.r*grains[v.g].thick :
+          h.kind[q]!==v.g || h.covered[v.origin]>=v.bury)continue;
       ids.add(v.slot);b[used++]=v;
     }
     b.length=used;
@@ -182,6 +188,11 @@ export class GrainLayer {
     head.fill(-1);
     for(let i=0;i<b.length;i++){
       const v=b[i],q=this.cell(v.x,v.z),p=grains[v.g],r=v.r;
+      if(v.seat!=null && h.kind[q]!==v.g && h.substrate[q]?.kind===v.g){
+        // Neither cap flow nor its slope can impart momentum to the base.
+        v.u=v.v=0;
+        continue;
+      }
       const k=(q/h.nx|0)*(h.nx+1)+q%h.nx, d=k+h.nx+1, cv=h.cv;
       const sx=(cv[k+1]+cv[d+1]-cv[k]-cv[d])/(2*h.dx);
       const sz=(cv[d+1]+cv[d]-cv[k]-cv[k+1])/(2*h.dz);
@@ -234,8 +245,15 @@ export class GrainLayer {
       const edge=Math.min(half-Math.abs(v.x),v.z,h.l-v.z);
       const thick=grains[v.g].thick, recess=Math.min(1,edge/(r*2));
       const soft=!!h.skin?.mesh.visible && grains[v.g].cover<.25;
-      const height=y+(noise(v.id+49)*.51+(soft?-.31:.036))*r*thick*
+      let height=y+(noise(v.id+49)*.51+(soft?-.31:.036))*r*thick*
         (v.g===KIND.peat && noise(v.id+114)>.45?.19:1);
+      if(stoneKind(v.g)){
+        // Surface smoothing uses neighbouring columns. A sand mound next
+        // door must not hoist the older stones on its interpolated shoulder.
+        height=Math.min(height,v.seat??Infinity);
+        v.seat=height;
+        if(height+r*thick<y || (h.kind[q]!==v.g && h.substrate[q]?.kind!==v.g))continue;
+      }
       // Project a soft occlusion footprint into the bed's own coordinates.
       // It rotates with the bucket and disappears with the last grain.
       const cx=128*((v.x-.18*r)/h.w+.5),cz=128*(v.z+.14*r)/h.l;
@@ -247,7 +265,8 @@ export class GrainLayer {
           if(w>0)shadow[z*128+x]=Math.max(30,shadow[z*128+x]*(1-w*(soft?.19:.76)));
         }
       }
-      this.batch.put(v.id,v.g,h.wet[q],v.x,height,v.z,r,
+      const wet=h.kind[q]===v.g?h.wet[q]:h.substrate[q]?.wet??h.wet[q];
+      this.batch.put(v.id,v.g,wet,v.x,height,v.z,r,
         -.65*Math.atan(v.sz)+.25*Math.sin(v.spin+v.ry),v.ry+.41*v.spin,
         .65*Math.atan(v.sx)+.23*Math.cos(v.spin+v.ry),.71+.29*recess);
     }

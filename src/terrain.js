@@ -2,7 +2,7 @@
 import { attachWaterOptics, optics } from './waterlook.js';
 import { earthMaps, earthUniforms, earthSurface } from './earthlook.js';
 import * as THREE from 'three';
-import { GRADES, KIND } from './materials.js';
+import { GRADES, KIND, cargoTypes } from './materials.js';
 import { BLOCK, WATER_PACE, GROUND } from './sim.js';
 import { toonGradient } from './toon.js';
 import { season } from './season.js';
@@ -32,6 +32,9 @@ const DIG_MAX = (255 / 64).toFixed(4);   // the dig byte's full scale in world u
 // with t1 = 0..1 over moisture 0..0.5 and t2 = 0..1 over 0.5..1. Linear in the table, so borders blend by weights.
 const frequency=g=>GRADES[g].frequency.toFixed(6);
 const NMAT = Math.max(11, GROUND.length);
+// Clods, grit, roundness and fibres use the same table as LoadHeap.
+const G_SURFACE = new Float32Array(cargoTypes.flatMap(t=>[t[0],t[1],t[7],t[8]]));
+const G_PASTE = new Float32Array(cargoTypes.map(t=>t[9]));
 const G_D = new Float32Array(NMAT * 3), G_E = new Float32Array(NMAT * 3), G_F = new Float32Array(NMAT * 3);
 export const G_SED = new Uint8Array(NMAT * 3);
 const GREY_FALLBACK = ['#8c918b', '#676f6b', '#464f4e'];
@@ -269,13 +272,23 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
         .replace('#include <common>', '#include <common>\nattribute vec4 gmat;\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;' + xV)
         .replace('#include <begin_vertex>', '#include <begin_vertex>' + xVm);
       // A spare byte selects the exact palette while the original attributes blend texture families.
-      sh.vertexShader = `varying vec3 vGrading; varying vec4 vPalette; varying float vCavity;
+      sh.vertexShader = `varying vec4 vSurfaceRecipe, vGrading, vPalette; varying float vCavity;
+        uniform vec4 uSurface[${NMAT}];
+        uniform float uPaste[${NMAT}];
         uniform vec3 uGD[${NMAT}], uGE[${NMAT}], uGF[${NMAT}];
       ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         float edgeCode = floor(${XK ? 'gmat4.w' : 'gmat3.z'}*255.+.5);
         vCavity = edgeCode < 128. ? edgeCode/127. : 0.;
         int palette = int(${familyCode} * 255.0 + 0.5);
-        vGrading=vec3(palette==14?1.:0.,palette==16?1.:0.,palette==18?1.:0.);
+        int recipe=palette;
+        if(recipe==0) {
+          float baseKind=dot(gmat.xyz,vec3(1.,2.,3.));
+          baseKind += ${XK ? 'dot(gmat2,vec4(4.,5.,6.,7.))+8.*gmat3.x+9.*gmat4.x+10.*gmat4.y' :
+            '6.*gmat2.z+9.*gmat2.w+10.*gmat3.x'};
+          recipe=int(baseKind+.5);
+        }
+        vSurfaceRecipe=uSurface[recipe];
+        vGrading=vec4(palette==14?1.:0.,palette==16?1.:0.,palette==18?1.:0.,uPaste[recipe]);
         // Vertex-scale aggregate stays anchored to world cells. Damp soil,
         // pavement and a packed surface increasingly suppress the relief.
         vec2 cell = floor(position.xz * 8.0 + .001);
@@ -296,7 +309,7 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
           vPalette = mix(vPalette,vec4(otherColor,1.),(1.+mod(edgeCode,4.))*.145);
         }
       `);
-      sh.fragmentShader = 'varying vec3 vGrading; varying vec4 vPalette;\n' + sh.fragmentShader;
+      sh.fragmentShader = 'varying vec4 vSurfaceRecipe, vGrading, vPalette;\n' + sh.fragmentShader;
       if (OLD_LOOK) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\nvarying vec4 vHPGR;\nvarying vec4 vXZD;\nvarying vec3 vMat;\nuniform float uContour;\nuniform vec3 uGD[${NMAT}];\nuniform vec3 uGE[${NMAT}];\nuniform vec3 uGF[${NMAT}];\nuniform vec3 uFloor;\nfloat sandHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }` + xF)
@@ -313,10 +326,8 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
             vec3 gcol = sw * (uGD[0] + uGE[0] * gt1 + uGF[0] * gt2) + gm.x * (uGD[1] + uGE[1] * gt1 + uGF[1] * gt2)
               + gm.y * (uGD[2] + uGE[2] * gt1 + uGF[2] * gt2) + gm.z * (uGD[3] + uGE[3] * gt1 + uGF[3] * gt2)${xC};
             gcol /= gtot;${xP}
-            float seam=mix(vPalette.a,smoothstep(.36,.63,vPalette.a+.24*(fineGrain-.5)),edge);
-          gcol=mix(gcol,vPalette.rgb/max(.001,vPalette.a),seam);
-          if(vGrading.z>.01)matTint*=mix(vec3(1.),rkT.g<.28?vec3(1.15,.54,.36):rkT.g<.61?vec3(.58,.79,.95):vec3(1.13,1.16,1.19),vGrading.z);
-          diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
+            gcol=mix(gcol,vPalette.rgb/max(.001,vPalette.a),vPalette.a);
+            diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
             float wall = 1.0 - dot(normalize(vNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
             diffuseColor.rgb *= (1.0 - 0.42 * (1.0 - exp(-0.6 * max(0.0, dig0 - 0.12))) * (1.0 - 0.6 * vColor.g)) * (1.0 - 0.2 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
             diffuseColor.rgb *= 1.03 - 0.1 * vPack * vPack;`)
@@ -525,13 +536,8 @@ float sandHash(vec2 p) {
             wetSheen += w1 * mix(0.03, 0.52, sWet);
           }
           if (w2 > 0.001) {
-            float stId = gvT.g;
-            vec3 stTone = stId < 0.25 ? vec3(0.80, 0.87, 0.98)
-                        : stId < 0.55 ? vec3(1.13, 1.07, 0.94)
-                        : stId < 0.80 ? vec3(0.72, 0.72, 0.76)
-                        : vec3(1.20, 1.17, 1.12);
             float gravAO = mix(0.55, 1.0, gvT.r);
-            vec3 grTint = mix(vec3(0.68, 0.66, 0.64), stTone, gvT.r);
+            vec3 grTint = gravelTint(gvT);
             matTint += (grTint - vec3(1.0)) * w2;
             sp += w2 * (gravAO + 0.05 * (fineGrain - 0.5));
             bumpXYZ.xz += w2 * (gvT.ba - 0.5) * 1.30;
@@ -594,7 +600,7 @@ float sandHash(vec2 p) {
           vec3 floorTexTint = floorRelief * mix(vec3(0.90, 0.92, 0.96), vec3(1.08, 1.05, 1.00), rkTri.g);
           float seam=mix(vPalette.a,smoothstep(.36,.63,vPalette.a+.24*(fineGrain-.5)),edge);
           gcol=mix(gcol,vPalette.rgb/max(.001,vPalette.a),seam);
-          if(vGrading.z>.01)matTint*=mix(vec3(1.),rkT.g<.28?vec3(1.15,.54,.36):rkT.g<.61?vec3(.58,.79,.95):vec3(1.13,1.16,1.19),vGrading.z);
+          if(vGrading.z>.01)matTint*=mix(vec3(1.),rubbleTint(rkT.g),vGrading.z);
           diffuseColor.rgb *= mix(gcol, uFloor, vColor.g) * (1.0 + vColor.b);
           diffuseColor.rgb *= mix(matTint * mix(sp, 1.0, 0.55 * packSmooth), floorTexTint, vColor.g);
           float mAmt = 0.35 * w0 + 1.0 * w1 + 0.9 * (w3 + w10) + 0.45 * w2 + 0.65 * (w6 + w7);
@@ -607,7 +613,8 @@ float sandHash(vec2 p) {
           diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;
           ${earthSurface}`)
           .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
-          specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);`)
+          specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);
+          specularStrength=mix(specularStrength,pourSheen(vSurfaceRecipe.y,vGrading.w,sWet,soilA.r),freshDetail);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           {
             vec3 bRight = normalize(viewMatrix[0].xyz);
@@ -632,6 +639,8 @@ float sandHash(vec2 p) {
           }`);
       }
       sh.uniforms.uContour = this.contour;
+      sh.uniforms.uSurface={value:G_SURFACE};
+      sh.uniforms.uPaste={value:G_PASTE};
       sh.uniforms.uGD = { value: G_D.subarray(0, NMAT * 3) }; sh.uniforms.uGE = { value: G_E.subarray(0, NMAT * 3) }; sh.uniforms.uGF = { value: G_F.subarray(0, NMAT * 3) };
       sh.uniforms.uFloor = { value: FLOOR };
       if (!OLD_LOOK) {

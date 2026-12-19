@@ -244,6 +244,12 @@ export const GRADES=Object.freeze(GROUND.map(g=>{
   return Object.freeze({radius,min,max,round,cover,friction,thick,relief,spread,hard,yieldShare,frequency});
 }));
 
+// Discrete mineral fragments settle under load. A new layer above a
+// stationary piece can cover it but cannot increase its support height.
+export function stoneKind(g){
+  return g===KIND.rock || g===KIND.redrock || g===KIND.rubble || g===KIND.cobbles ||
+    g===KIND.gravel || g===KIND.crushedstone || g===KIND.roadbase;
+}
 export function gradeRadius(g,u){
   const p=GRADES[g];
   return p.radius*(p.min+(p.max-p.min)*Math.min(1,Math.max(0,u)));
@@ -305,3 +311,22 @@ export function collectBite(o,parts,wet,toss){
     o.load+=rest;
   }
 }
+
+// Clod coverage, grain relief and surface texture strength. Keep the
+// simulation's colour, including the red/grey clays and the two rock types.
+const profiles = {
+  soil:[.86,.3,1], clay:[.73,.12,.55], 'grey clay':[.73,.12,.55],
+  peat:[1,.55,.94], silt:[.44,.06,.42], mud:[.96,.14,.55],
+  snow:[0,.04,.16], concrete:[.24,.08,.31], 'asphalt emulsion':[0,0,.04],
+  asphalt:[.08,.35,.64], 'coarse sand':[.08,.46,.82], sand:[.03,.16,.54],
+  gravel:[.06,.86,1], 'road base':[.32,.56,.89], 'crushed stone':[.03,.92,1],
+  cobbles:[0,1,1], rubble:[.38,1,1], rock:[.06,.81,.94], 'red rock':[.06,.81,.94]
+};
+// Texture repeats follow the same physical spacing as the pieces. The
+// atlases have 14 gravel cells and eight fractured faces across each tile.
+export const cargoTypes = GROUND.map((g,i) => [
+  ...(profiles[g.name] || profiles.soil), +(g.texture===2),
+  +(g.texture===6 || g.texture===7), +(g.texture===9 && g.name!=='asphalt emulsion'),
+  GRADES[i].frequency, g.texture===2?GRADES[i].round:0,
+  g.name==='peat'?1:g.name==='soil'||g.name==='grass'?.18:0, GRADES[i].yieldShare
+]);

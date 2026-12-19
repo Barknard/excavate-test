@@ -28,7 +28,57 @@ export function earthMaps() {
   return scans;
 }
 
+// One grain model for tool-local and world-space surfaces. Derivatives
+// arrive before the distance cutoff so the mip level stays stable on pans.
+export const pourGrain = `
+vec3 gravelTint(vec4 gv) {
+  vec3 stTone=gv.g<.25 ? vec3(.80,.87,.98) : gv.g<.55 ? vec3(1.13,1.07,.94) :
+              gv.g<.8 ? vec3(.72,.72,.76) : vec3(1.20,1.17,1.12);
+  return mix(vec3(.68,.66,.64),stTone,gv.r);
+}
+vec3 rubbleTint(float tone) {
+  return tone<.27 ? vec3(1.28,.69,.52) : tone<.58 ? vec3(.62,.69,.76) : vec3(1.36,1.31,1.19);
+}
+float pourSheen(float grit,float paste,float wet,float pore) {
+  return .009+.014*grit+(.19+.39*paste)*pow(clamp(wet,0.,1.),2.)*(.4+.6*pore);
+}
+void pouredTexture(vec2 bed,vec2 pebble,vec2 dx,vec2 dy,vec4 gv,float nearBed,
+    float sandOrPaste,float paste,float chips,float roundness,float fibres,float grit,
+    inout vec3 rgb,inout vec2 relief) {
+  if(nearBed<.001)return;
+  vec4 fleck=textureGrad(uSoilTex,bed*1.95,dx*1.95,dy*1.95);
+  mat2 fibreUV=mat2(.43,.9,-.9,.43)*mat2(.61,0.,0.,4.2);
+  vec4 fibre=textureGrad(uSoilTex,fibreUV*bed,fibreUV*dx,fibreUV*dy);
+  vec4 chipsFine=textureGrad(uGravelTex,bed*3.65,dx*3.65,dy*3.65);
+  rgb*=1.+sandOrPaste*nearBed*(.54*(fleck.g-.5)+.23*(chipsFine.r-.78))*(1.-smoothstep(.86,1.,paste));
+  float mottling = (fleck.g-.5)*(.31+.45*grit) + (fleck.r-.74)*.23;
+  rgb *= 1.+nearBed*(mottling*(1.-paste)+chips*(gv.r-.82)*.66+
+    fibres*(1.18*(fibre.r-.67)+.81*(fibre.g-.48)));
+  relief += nearBed*(fleck.ba-.5)*(.24+.43*grit)*(1.-paste);
+  relief += nearBed*(gv.ba-.5)*chips*.68;
+  relief += nearBed*(chipsFine.ba-.5)*.38*sandOrPaste*(1.-paste);
+  // Rounded pebbles have softened shoulders and shadow between pieces.
+  vec2 baseCell=floor(pebble), cell=fract(pebble), offset=vec2(0.);
+  float best=4., second=4., stoneID=0.;
+  if (roundness>.01 && nearBed>.01) {
+    for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) {
+      vec2 site=vec2(float(i),float(j)), p=baseCell+site;
+      vec2 seed=fract(sin(vec2(dot(p,vec2(17.41,39.6)),dot(p,vec2(47.13,13.73))))*43758.545);
+      vec2 df=cell-site-.14-.72*seed;
+      float d=dot(df,df);
+      if (d<best) {second=best; best=d; offset=df; stoneID=seed.x;}
+      else second=min(second,d);
+    }
+    float shoulder=smoothstep(.0,.19,second-best);
+    float amount=nearBed*roundness;
+    rgb*=mix(1.,(.77+stoneID*.54)*(.46+.68*shoulder),amount);
+    relief=mix(relief,offset*1.53+.17*(gv.ba-.5),amount);
+  }
+}
+`;
+
 export const earthUniforms = `
+${pourGrain}
 uniform float uScanLevel, uScansReady;
 uniform sampler2D uSandPhoto, uSandNormal, uClodPhoto, uClodNormal, uFacePhoto, uFaceNormal;
 varying float vCavity;
@@ -48,9 +98,16 @@ export const earthSurface = `
   vec2 uvX=dFdx(earthUV), uvY=dFdy(earthUV);
   vec2 clX=dFdx(clodUV), clY=dFdy(clodUV);
   float detail = (1.-smoothstep(.025,.095,max(length(uvX),length(uvY))));
+  float freshDetail=detail*loose*(1.-vColor.g)*(1.-w8);
+  float fineShare=clamp(1.-w2-w6-w7-w9-vSurfaceRecipe.x,0.,1.);
+  vec2 pouredNormal=bumpXYZ.xz;
+  pouredTexture(earthUV,patchUV*gf*14.,uvX,uvY,gvT,freshDetail,fineShare,vGrading.w,
+    w9+.63*(w6+w7),vSurfaceRecipe.z,vSurfaceRecipe.w,vSurfaceRecipe.y,diffuseColor.rgb,pouredNormal);
+  bumpXYZ.xz=pouredNormal;
   if (uScansReady>.5 && earthMask*detail>.005) {
     float exposed = smoothstep(.04,.42,wall) * (.38+.62*freshCut);
-    float tilled = clamp(.86*w1+.66*(w3+w10)+.84*w5+.48*loose+.24*freshCut,0.,1.);
+    float tilled = clamp(.86*w1+.66*(w3+w10)+.84*w5+.24*freshCut,0.,1.);
+    tilled=mix(tilled,vSurfaceRecipe.x,loose*(1.-freshCut));
     vec3 grainRgb = textureGrad(uSandPhoto,earthUV/2.55,uvX/2.55,uvY/2.55).rgb;
     vec3 clodRgb = vec3(.35,.25,.167);
     if (tilled>.005) clodRgb = textureGrad(uClodPhoto,clodUV,clX,clY).rgb;

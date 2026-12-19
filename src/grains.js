@@ -39,7 +39,7 @@ import { Pour } from './isoflow.js';
 import { noise } from './granular.js';
 import { streamMesh, streamRecipe } from './cargolook.js';
 import { GROUND } from './sim.js';
-import { KIND, gradeRadius, GRADES } from './materials.js';
+import { KIND, gradeRadius, GRADES, stoneKind } from './materials.js';
 const cohesive = m => m===KIND.concrete || m===KIND.asphaltemulsion;
 const downAxis=new THREE.Vector3(0,-1,0);
 import { feet } from './contact.js';
@@ -615,6 +615,11 @@ export class Grains {
       const i3 = i * 3;
       let x = P[i3], y = P[i3 + 1], z = P[i3 + 2];
       let scale = this.r[i];
+      // ROLL is a visual trace. Its volume has already been deposited.
+      // Remove an overtaken trace without putting it on the new surface.
+      if(st===ROLL && stoneKind(this.gm[i]) && s.drawnAt(x,z)>y-.32*scale){
+        this.kill(i);continue;
+      }
       if (st === FLY) {
         const xp = x, yp = y, zp = z;
         V[i3 + 1] -= GRAV * dt;
@@ -653,7 +658,7 @@ export class Grains {
         }
         const g = s.drawnAt(x, z);   // (row 67: the ground as drawn, so it lands on it, not in it)
         if (y - this.r[i] * 0.6 < g) {
-          if (!this.bounced[i] && !cohesive(this.gm[i]) && this.gm[i]!==KIND.mud && V[i3 + 1] < -2.4 && s.sample(s.w, x, z) < 0.02) {
+          if (yp>=g && !this.bounced[i] && !cohesive(this.gm[i]) && this.gm[i]!==KIND.mud && V[i3 + 1] < -2.4 && s.sample(s.w, x, z) < 0.02) {
             // one hop: it skips off the sand and loses most of its speed
             this.bounced[i] = 1;
             y = g + this.r[i] * 0.6;
@@ -673,6 +678,11 @@ export class Grains {
         x = ox + Math.max(-lim, Math.min(lim, x - ox)); z = oz + Math.max(-lim, Math.min(lim, z - oz));
         if (nM && this.bodyHit(i, x, y, z, NaN, yp, NaN, this.r[i], null)) { x = P[i3]; y = P[i3 + 1]; z = P[i3 + 2]; }
         const g = s.drawnAt(x, z), cr = this.r[i] * CR;
+        if(stoneKind(this.gm[i]) && yp<g){
+          // Hybrid pieces still own their volume. Transfer it exactly once.
+          this.deposit(x,z,this.vol[i],this.moist[i],this.gm[i]);
+          this.vol[i]=0;this.kill(i);continue;
+        }
         let sp2 = V[i3] * V[i3] + V[i3 + 2] * V[i3 + 2];
         if (y - cr <= g) {
           y = g + cr;
@@ -704,12 +714,13 @@ export class Grains {
         V[i3] += -gx * GRAV * 0.7 * dt; V[i3 + 2] += -gz * GRAV * 0.7 * dt;
         const f = Math.max(0, 1 - 2.6 * dt);
         V[i3] *= f; V[i3 + 2] *= f;
-        x = Math.max(-lim, Math.min(lim, x + V[i3] * dt)); z = Math.max(-lim, Math.min(lim, z + V[i3 + 2] * dt));
+        x = ox+Math.max(-lim, Math.min(lim, x-ox + V[i3] * dt)); z = oz+Math.max(-lim, Math.min(lim, z-oz + V[i3 + 2] * dt));
         if (nM && this.bodyHit(i, x, y, z, NaN, y, NaN, this.r[i], null)) { x = P[i3]; z = P[i3 + 2]; }
         // on the ground as drawn, lifted more on a slope so the lump sits on it rather than half in it (row 67)
         y = s.drawnAt(x, z) + this.r[i] * 0.7 * Math.min(1.6, Math.sqrt(1 + gx * gx + gz * gz));
         const sp = Math.hypot(V[i3], V[i3 + 2]);
         this.ang[i] += sp / this.r[i] * dt;
+        if(stoneKind(this.gm[i]))y=Math.min(y,P[i3+1]);
         // rolling into water: it sinks
         if (s.sample(s.w, x, z) > 0.02) { this.st[i] = REST; this.t[i] = 0.25; }
         else if ((this.t[i] -= dt) <= 0) { this.st[i] = REST; this.t[i] = 0.35; }
@@ -722,7 +733,7 @@ export class Grains {
         y -= this.r[i] * 0.8 * dt / 0.35;
       }
       P[i3] = x; P[i3 + 1] = y; P[i3 + 2] = z;
-      if(this.close && (st===ROLL || st===PILE) && this.gm[i]>=0 && this.pour.chunks.count<1800){
+      if(this.close && (st===ROLL || st===PILE || st===REST) && this.gm[i]>=0 && this.pour.chunks.count<1800){
         const g=this.gm[i], r=gradeRadius(g,noise(this.appearance[i]+248));
         this.pour.chunks.put(this.appearance[i],g,this.moist[i],x,g===KIND.sand?y-.055:y-scale*.45,z,
           r*Math.min(1,this.t[i]*9+.12),this.ang[i],i,.2);
