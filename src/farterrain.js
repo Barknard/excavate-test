@@ -1,3 +1,4 @@
+import {WATER_PACE} from './sim.js';
 // The Nature Preserve's far ground: every chunk of the map drawn from the regional grid (chunks.js), in one
 // mesh and one draw call per region, with the sandbox's own toon material and ground colours (a copy of terrain.js's). Chunks
 // whose detailed mesh is up in the sim window (windowterrain.js) are left out of it.
@@ -83,7 +84,7 @@ return class MeshGrid {
       const axes=store.current.axes;
       for(let i=0;i<WV;i++){
         const k=(wpos[i*3+2]-MAP_Z0)/CS*store.W+(wpos[i*3]-MAP_X0)/CS;
-        this.wflow.array[i*2]=axes[k*2]; this.wflow.array[i*2+1]=axes[k*2+1];
+        this.wflow.array[i*2]=axes[k*2]*WATER_PACE; this.wflow.array[i*2+1]=axes[k*2+1]*WATER_PACE;
       }
     }
     const wsedArr = new Uint8Array(WV * 4);

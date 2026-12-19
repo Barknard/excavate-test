@@ -31,7 +31,7 @@ const DOUBLE_FIELDS = ['ox', 'oz', 'bound', 'roughOff', 'seaLevel', 'seaIn', 'se
 // The kinds of ground and all their numbers live in materials.js (the one material table).
 import { fillTerrain } from './framework/kernel.js';
 import { Layers } from './framework/earth.js';
-import { GROUND, KIND, feelOf, packEase, GRADES, strengthAt, cuttingEffort, stoneKind } from './materials.js';
+import { GROUND, KIND, feelOf, packEase, GRADES, depositShape, depositWeight, strengthAt, cuttingEffort, stoneKind } from './materials.js';
 import { GroundQuery } from './ground.js';
 import { season } from './season.js';
 const KIND_ASPHALT = KIND.asphalt;
@@ -1168,7 +1168,7 @@ export class Sand {
     }
     const g = mat >= 0 && mat < GROUND.length ? mat | 0 : -1;
     const [ci, cj] = this.toCell(x, z);
-    const rc = Math.max(1.5, r / this.dx);
+    const rc = Math.max(1.5, r*(g<0?1:depositShape(g,moist).width) / this.dx);
     const i0 = Math.max(0, Math.floor(ci - rc)), i1 = Math.min(n - 1, Math.ceil(ci + rc));
     const j0 = Math.max(0, Math.floor(cj - rc)), j1 = Math.min(n - 1, Math.ceil(cj + rc));
     const centerK = this.idx(Math.round(Math.min(n - 1, Math.max(0, ci))), Math.round(Math.min(n - 1, Math.max(0, cj))));
@@ -1176,13 +1176,14 @@ export class Sand {
     const lump = G_LUMP[gUse];
     const sx = Math.random() * 1000, sz = Math.random() * 1000, lf = Math.max(1.2, rc * 0.45);
     const clod = (i, j) => { const v = vnoise(i / 2.2 + sz, j / 2.2 + sx); return v > 0.6 ? Math.min(32, (v - 0.6) * 80) : 0; };
+    const form=depositShape(gUse,moist);
     const spread=GRADES[gUse].spread, angle=sx*.57, ca=Math.cos(angle),sa=Math.sin(angle);
     const ratio=1+spread*(.32+.93*(sz%1));
     const shape=(i,j,d)=>{
       const u=(i-ci)*ca+(j-cj)*sa, v=(j-cj)*ca-(i-ci)*sa;
-      const lens=Math.hypot(u,v*ratio)/rc;
+      const lens=(Math.hypot(u,v*ratio)*(1-form.block)+Math.max(Math.abs(u),Math.abs(v*ratio))*form.block)/rc;
       const weight=Math.max(.08,1+lump*1.33*(vnoise(i/lf+sx,j/lf+sz)-.5));
-      return (1-d)*.15+Math.max(0,1-lens)*weight;
+      return (1-d)*.08+depositWeight(lens,weight-1,form)*weight;
     };
     let wsum = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -1755,7 +1756,7 @@ export class Sand {
     this.frame++;
     this.layers.update(dt, KIND.concrete, ICE_ON ? .72 : 1);
     if (this.layers.films.size && this.frame%6===0) this.stepFilm();
-    if (this.springs) this.stepSprings(dt * WATER_PACE);   // the preserve's live river (see setRiver)
+    if (this.springs && (!this.river?.background || this.waterOn)) this.stepSprings(dt * WATER_PACE);   // the preserve's live river (see setRiver)
     if (this.userSprings.length) this.stepUserSprings(dt);
     if (this.waterOn) this.stepWater(dt * WATER_PACE);
     if (this.frame % SEEP_EVERY === 0) this.seep(dt * WATER_PACE * SEEP_EVERY);
@@ -2879,13 +2880,13 @@ export class Sand {
     return got;
   }
 
-  addUserSpring(x, z, flow = 12, grade = this.heightAt(x,z)) {
+  addUserSpring(x, z, flow = 12, grade = this.heightAt(x,z), alreadyDrilled=false) {
     if (!this.inside(x, z)) return;
     const q = Math.max(0, Math.min(12, flow));
     if (!q) return;
     if (this.userSprings.length >= 8) this.userSprings.shift();
     const h0 = this.heightAt(x, z);
-    this.bore(x,z,.48,Math.max(.15,h0-.16),18,{});
+    if(!alreadyDrilled)this.bore(x,z,.48,Math.max(.15,h0-.16),18,{});
     // Pressure head follows the original collar grade. Measuring from the
     // bottom strands the outlet below the first slump of wet gravel.
     this.userSprings.push({ x,z,q,top:Math.max(.24,grade+.09),r:.48 });
@@ -3464,7 +3465,7 @@ export class Sand {
   // After the preserve's window slid (simwindow.js shift): the water's flow and its per-block state were moved over
   // with it; the blocks bi0..bi1 x bj0..bj1 (the new chunks and the seam beside them) are counted again and their water
   // woken, so it settles against the water that was already there. The rest of the water simply carries on (row 59).
-  waterAfterShift(bi0, bi1, bj0, bj1) {
+  waterAfterShift(bi0, bi1, bj0, bj1,rest=null) {
     const n = this.n, nb = this.nb, B = BLOCK, w = this.w;
     this.fDry.fill(0);   // (not moved over with the rest: every block is worked in full once more)
     for (let bj = bj0; bj <= bj1; bj++) for (let bi = bi0; bi <= bi1; bi++) {
@@ -3472,7 +3473,7 @@ export class Sand {
       let v = 0;
       for (let j = bj * B, je = Math.min(n, j + B); j < je; j++) for (let k = j * n + bi * B, ke = j * n + Math.min(n, bi * B + B); k < ke; k++) v += w[k];
       this.blockW[b] = v; this.wetBlock[b] = v > 0 ? 1 : 0;
-      if (v > 0) { this.wake[b] = W_WAKE; this.wdirty[b] = 1; }
+      if (v > 0) { this.wake[b] = rest?.[b]?0:W_WAKE; this.wdirty[b] = 1; }
     }
     let t = 0, on = false;
     for (let b = 0; b < nb * nb; b++) { t += this.blockW[b]; if (this.wake[b]) on = true; }

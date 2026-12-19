@@ -66,6 +66,7 @@
 // All sand edits are mass-conserving: sand is taken with sand.cutBelow and put back with sand.addMound (or evened out
 // with flattenRect). The only thing added from nowhere is the water truck's water (sand.addWater), and the gravel a
 // rock breaker leaves where it broke a rock up (the rock prop goes, a thin patch of gravel ground is what is left).
+import {Atlas,ATLAS} from './machines/atlas.js';
 import { SEMIS, Cabover, Longnose } from './machines/semi.js';
 import { mergeRig } from './merge.js';
 import { LogTruck } from './machines/logtruck.js';
@@ -107,7 +108,7 @@ import { registerVehicle, spawnVehicle } from './framework/fleet.js';
 import { Bramble, BRAMBLE } from './machines/bramble.js';
 import { Strata, STRATA } from './machines/strata.js';
 import { ROAD_CREW, Padfoot, Reclaimer, Spreader } from './machines/roadcrew.js';
-export const RECIPES = [...SEMIS, BRAMBLE, STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
+export const RECIPES = [...SEMIS, ATLAS, BRAMBLE, STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
 
 const recipeIds = new Map();
 for (const recipe of RECIPES) {
@@ -126,7 +127,7 @@ export const MACHINE_CLASSES = { Cabover, Longnose, Bulldozer, MotorGrader, Whee
 // one for each bed colour (yellow, red, blue, green: DUMP_TRUCKS in dumptruck.js), each its own machine with its own
 // orders, teamwork and tool bar button. The Nature Preserve's yard gets the same four (preserve.js parks them all).
 // The site manager's pickup comes first: it drives the site and plans the work before the rest start (foreman.js).
-export const SANDBOX_MACHINES = [PickupTruck, Cabover, Longnose, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : typeof location !== 'undefined' && new URLSearchParams(location.search).get('forge') === '1' ? Strata : Bramble];
+export const SANDBOX_MACHINES = [PickupTruck, Cabover, Longnose, Atlas, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : typeof location !== 'undefined' && new URLSearchParams(location.search).get('forge') === '1' ? Strata : Bramble];
 // the Nature Preserve's three machines join the fleet in the preserve (?preserve=1); in the sandbox only with the
 // hidden test address index.html?newmachines=1
 const newMachinesWanted = () => typeof location !== 'undefined' && /[?&](newmachines|preserve)=1\b/.test(location.search || '');
@@ -143,7 +144,7 @@ function discsOverlap(a, ah, ax, az, b, bh, bx, bz, margin) {
 // excavator), each facing its own random way. A fresh layout every time the game loads.
 export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTexture, around = { x: 0, z: 0 }, kinds, random = Math.random, piles = [], bays = [] }) {
   if (!kinds) kinds = newMachinesWanted() ? [...SANDBOX_MACHINES, ...NEW_MACHINES] : SANDBOX_MACHINES;
-  const H = sand.size / 2;
+  const H = sand.bound ?? sand.size / 2;
   const placed = [];
   // (patches: also keep off the ground patches; only the move off a patch asks this, see below)
   const fits = (S, x, z, heading, gap, bay=false) => {
@@ -151,7 +152,7 @@ export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTe
       const cx = x + Math.sin(heading) * zo, cz = z + Math.cos(heading) * zo;
       if (Math.abs(cx) > H - r - 1.6 || Math.abs(cz) > H - r - 1.6) return false;
       if (Math.hypot(cx - around.x, cz - around.z) < (bay?1.6:3) + gap + r) return false;
-      if ((!sand.far && sand.keepOff?.(cx,cz,r)) || sand.sample(sand.w,cx,cz)>.012) return false;
+      if ((!bay && !sand.far && sand.keepOff?.(cx,cz,r)) || sand.sample(sand.w,cx,cz)>.012) return false;
       if (piles.some(p=>Math.hypot(cx-p.x,cz-p.z)<r+p.r+.25)) return false;
     }
     for (const q of placed) if (discsOverlap(S.discs, heading, x, z, q.S.discs, q.heading, q.x, q.z, gap)) return false;
@@ -169,9 +170,10 @@ export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTe
   for (const C of order) {
     const S = C.SPEC;
     let spot = null;
+    if(S.kind==='mobilecrane')spot={x:-44.8,z:-9,heading:0};
     if(S.action==='transport'){
       const side=S.short?1:-1;
-      spot={x:side*6,z:side*24.6,heading:side*Math.PI/2};
+      spot={x:side*18,z:side*51.6,heading:side*Math.PI/2};
     }
     // The excavator has an assigned bay too. Use its track width at
     // departure instead of reserving its entire rotating arm sweep.

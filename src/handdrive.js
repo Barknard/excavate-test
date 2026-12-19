@@ -42,7 +42,7 @@ function ahead(m, dir, v) {
 }
 
 export function canHand(m) {
-  return !!m && m.kind !== 'crane' && !m.parked && (typeof m.moveBy === 'function' || typeof m.updateDrive === 'function');
+  return !!m && !m.anchored && m.kind !== 'crane' && !m.parked && (typeof m.moveBy === 'function' || typeof m.updateDrive === 'function');
 }
 
 export class HandDrive {

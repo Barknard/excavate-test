@@ -335,7 +335,18 @@ function shapes(m) {
 function placeS(m, x, z, h, out, tools = true) {
   const n = shapes(m), L = m._lp, use = tools === 'tall' ? n : tools === true ? m._nT : tools === false ? m._np : m._ns, s = Math.sin(h), c = Math.cos(h);
   let k = 0;
+  // Do not swing the tail as if welded to the cab in collision probes.
+  // Predict the hitch relative to the previous axle, just as the driver does.
+  const rig=m.transport && m.tow && use>=9;
+  const hx=rig?x+s*m.spec.pivot:0,hz=rig?z+c*m.spec.pivot:0;
+  const angle=rig?Math.atan2(hx-m.tow.x,hz-m.tow.z):0;
+  const sn=rig?Math.sin(angle):0,cs=rig?Math.cos(angle):0;
   for (let i = 0; i < use * 6; i += 6) {
+    if(rig && i>=(m.nBody-9)*6 && i<m.nBody*6){
+      const back=1.36+(i/6-m.nBody+9)*1.8;
+      out[k++]=hx-sn*back;out[k++]=hz-cs*back;out[k++]=L[i+2];
+      out[k++]=0;out[k++]=0;out[k++]=sn;out[k++]=cs;continue;
+    }
     const zc = L[i], xc = L[i + 1], w = L[i + 5];
     out[k++] = x + s * zc + c * xc; out[k++] = z + c * zc - s * xc; out[k++] = L[i + 2]; out[k++] = L[i + 3]; out[k++] = L[i + 4];
     if (w === 0) { out[k++] = s; out[k++] = c; } else { out[k++] = Math.sin(h + w); out[k++] = Math.cos(h + w); }

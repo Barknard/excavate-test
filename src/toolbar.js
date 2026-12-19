@@ -124,8 +124,8 @@ const HOLD = 1.2;   // seconds to hold the reset button, so a stray toddler tap 
 
 const TOOLS = [['shovel', 'Remove dirt: drag or hold to carve earth away'], ['push', 'Hand: pick up a rock, a stick or a toy, and set it down'],
   ['bucket', 'Bucket: drag to pour new ground, tap for a tower'], ['water', 'Water: drag or hold to pour water']];
-// row 81 (testing behind ?road=1 until the crew's road build lands): drag a road, the machines build it layer by layer
-if (globalThis.location && /[?&]road=1/.test(globalThis.location.search || '')) TOOLS.push(['road', 'Road: drag a road, the machines build it']);
+// Create Road draws a route for the eight construction passes.
+TOOLS.push(['road','Create Road · Drag at least 6 m across clear ground']);
 const SIZES = ['S', 'M', 'L', 'XL'];
 // by kind of ground (an index into GROUND in sim.js)
 import { GROUND as soils } from './materials.js';
@@ -145,6 +145,7 @@ export class Toolbar {
     for (const [id, tip] of TOOLS) {
       const b = this.button(TRAY[id], tip, () => onTool(id));
       b.classList.add('t-' + id);
+      if(id==='road')b.setAttribute('aria-label','Create Road');
       this.buttons.set(id, b); row1.appendChild(b);
       if (id === 'bucket' && onGround) {
         const g = this.groundBtn = this.button(GROUND_ICONS[0], () => GROUND_TIPS[Math.max(0, this.ground)], () => onGround());

@@ -17,7 +17,7 @@ import { Region } from './region.js';
 export const ROAD = { dirt: 6.0, clay: 5.2, sand: 4.4, gravel: 3.6, asphalt: 2.8 };
 export const LAYERS = [
   { id: 'dirt', width: ROAD.dirt, color: 0x9a7350 },
-  { id: 'clay', width: ROAD.clay, color: 0xb8684a },
+  { id: 'clay', width: ROAD.clay, color: 0xad8866 },
   { id: 'sand', width: ROAD.sand, color: 0xe2c48a },
   { id: 'gravel', width: ROAD.gravel, color: 0x9a9a96 },
   { id: 'asphalt', width: ROAD.asphalt, color: 0x3c3f44 },
@@ -130,7 +130,7 @@ export class RoadGhost {
     if (this.gone) return false;
     const was = this.show;
     this.show += Math.max(-dt * 1.5, Math.min(dt * 3, this.want - this.show));
-    this.mats.forEach((m, k) => { m.opacity = this.show * (0.3 + 0.12 * k); });
+    this.mats.forEach((m, k) => { m.opacity = this.show * (0.15 + 0.055 * k); });
     if (this.fading && this.show <= 0.001) { this.gone = true; this.mesh.visible = false; }
     return this.show !== was;
   }

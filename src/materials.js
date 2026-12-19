@@ -244,6 +244,34 @@ export const GRADES=Object.freeze(GROUND.map(g=>{
   return Object.freeze({radius,min,max,round,cover,friction,thick,relief,spread,hard,yieldShare,frequency});
 }));
 
+// Dimensionless game calibration. Form controls the *whole deposit*,
+// not just the colour of its skin. A given grade uses the same normalized
+// cross section on a bed and on the ground. Callers normalize the weights.
+export function depositShape(g,moist){
+  const m=GROUND[g],grade=GRADES[g];
+  const wet=Math.min(1,moist/Math.max(.01,m.mMax));
+  const bind=Math.max(0,1-Math.abs(wet-m.mPeak)/Math.max(.1,wet<m.mPeak?m.mPeak:1-m.mPeak));
+  const plate=g===KIND.clay||g===KIND.greyclay;
+  const roll=g===KIND.cobbles||g===KIND.gravel;
+  const soft=grade.yieldShare;
+  const block=plate?.75+bind*.25:g===KIND.peat?.56:g===KIND.rubble?.74:0;
+  return {block,soft,bind,width:1+soft*.64+(roll?.23:0)-block*.14-.14*bind*(1-grade.hard),
+    lobes:Math.min(.86,grade.spread*.94+block*.26+grade.relief*2),
+    peak:soft>.5?.25:plate?.53:g===KIND.snow?.62:roll?1.17:1.04+.19*bind};
+}
+export function depositWeight(d,noise,form){
+  if(d>=1)return 0;
+  const k=1-d;
+  return Math.pow(k,form.peak)*Math.max(.07,1+noise*form.lobes*1.6);
+}
+// A collision pair, rather than the falling material alone, determines
+// rebound. Damp fines and yielding beds absorb the impulse.
+export function restitution(g,bed,wet,pack){
+  const a=GRADES[g],b=GRADES[bed];
+  return (.025+.39*a.hard)*(.27+.47*b.hard+.26*pack/255)*
+    (1-b.yieldShare*.96)*(1-a.yieldShare)*(1-.73*Math.min(1,wet));
+}
+
 // Discrete mineral fragments settle under load. A new layer above a
 // stationary piece can cover it but cannot increase its support height.
 export function stoneKind(g){

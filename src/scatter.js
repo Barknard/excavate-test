@@ -2,6 +2,7 @@
 // Deterministic world-space hash lattice prevents popping across Nature Preserve chunk slides,
 // with incremental block-throttled updates (< 0.4 ms/frame) and shared material profiles.
 import * as THREE from 'three';
+import {scanByKind} from './strata.js';
 import { stoneContacts } from './earthlook.js';
 import { stampContact, Fragments, grains, mineral, pieceScale, noise } from './granular.js';
 import { gradeRadius,stoneKind } from './materials.js';
@@ -271,7 +272,7 @@ export class SurfaceScatter {
         col.multiplyScalar(.84+.30*rCol);
       }else{
         mineral(col,matIdx,this._gmo[slot],Math.floor(rCol*999983));
-        mesh.geometry.attributes.nature.setXYZ(outIdx,rCol,grade.round,1);
+        mesh.geometry.attributes.nature.setXYZW(outIdx,rCol,grade.round,1,scanByKind[matIdx]);
       }
       mesh.setColorAt(outIdx, col);
       outIdx++;

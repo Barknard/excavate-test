@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { getGravelTex, getRockTex, getSoilTex } from './terraintex.js';
+import {surfaceMaps,strataGLSL,scanByKind} from './strata.js';
 import { earthMaps, pourGrain } from './earthlook.js';
 import { GROUND } from './materials.js';
 export { cargoTypes } from './materials.js';
 
 export function cargoMaterial(heap=null) {
-  const m = new THREE.MeshPhongMaterial({vertexColors:true, specular:0x8a8278, shininess:28});
+  const m = new THREE.MeshPhongMaterial({vertexColors:true, specular:0x625e58, shininess:12});
   m.userData.shade={value:null};
   m.userData.origin={value:new THREE.Vector2()};
   m.onBeforeCompile = shader => {
@@ -63,6 +64,8 @@ export function cargoMaterial(heap=null) {
       vec2 pebble = (vBed*freq+uOrigin+.045*warp)*14.;
       pouredTexture(bed,pebble,gradX,gradY,gv,nearBed,sandOrPaste,paste,chips,
         vSurface.y,vSurface.z,vCargo.y,diffuseColor.rgb,relief);
+      depositScan(bed,gradX,gradY,vec4(vCargo.xy,vSurface.yz),vFamily,paste,vCargo.w,
+        nearBed,0.,warp.x+.5,diffuseColor.rgb,relief);
       if (uBedSize.x>0.) {
         vec2 at=vBed/uBedSize+vec2(.5,0.);
         float ao=texture2D(uContact,at).r;
@@ -134,22 +137,34 @@ export function streamMesh(n) {
   const geo=new THREE.BufferGeometry();
   for(const [name,v,w] of [['position',pos,3],['normal',norm,3],['piece',part,4],['color',colors,3]])
     geo.setAttribute(name,new THREE.Float32BufferAttribute(v,w));
+  geo.setAttribute('mineralLayer',new THREE.InstancedBufferAttribute(new Uint8Array(n),1).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('recipe',new THREE.InstancedBufferAttribute(new Float32Array(n*4),4).setUsage(THREE.DynamicDrawUsage));
   const mat=new THREE.MeshLambertMaterial({vertexColors:true});
   mat.onBeforeCompile=s=>{
-    s.vertexShader='attribute vec4 piece, recipe; varying vec3 vChip;\n'+s.vertexShader.replace('#include <beginnormal_vertex>',`
+    Object.assign(s.uniforms,surfaceMaps);
+    s.vertexShader='attribute vec4 piece, recipe; attribute float mineralLayer; varying vec4 vChip;\n'+s.vertexShader.replace('#include <beginnormal_vertex>',`
       #include <beginnormal_vertex>
       if(recipe.w>1.5 && piece.w==0.) objectNormal=normalize(vec3(position.x,position.y/recipe.w,position.z));
     `).replace('#include <begin_vertex>',`
-      vChip = position;
+      float parcel=fract(float(gl_InstanceID)*.61803399+piece.x*6.13+piece.z*3.63);
+      vChip=vec4(position+vec3(parcel*8.,piece.z,parcel*11.),mineralLayer);
       vec3 transformed = position;
       if(recipe.w>1.5) transformed.x -= .16*transformed.y;
       transformed.y *= recipe.w;
+      if(piece.w>0.){
+        transformed.xz*=vec2(.65+.7*parcel,1.35-.7*parcel);
+        transformed.z+=transformed.x*(parcel-.5)*.5;
+      }
       transformed = piece.w==0. ? transformed*recipe.x : transformed*(piece.w*recipe.y)+piece.xyz*recipe.z;`);
-    s.fragmentShader='varying vec3 vChip;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+    s.fragmentShader=strataGLSL+'varying vec4 vChip;\n'+s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       // Dapple individual grains in their own moving frame.
-      diffuseColor.rgb *= .78 + .39*fract(sin(dot(floor((vChip.xy+.51*vChip.z)*12.),vec2(12.9898,78.233)))*43758.5453);`);
+      vec2 grainUV=(vChip.xy+.51*vChip.z)*.13;
+      vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);
+      if(uBedReady>.5){
+        vec4 sampleGrain=fieldSample(grainUV,vChip.w,dx,dy);
+        diffuseColor.rgb*=clamp(1.+1.5*sampleGrain.r,.42,1.63);
+      }`);
   };
   return new THREE.InstancedMesh(geo,mat,n);
 }
@@ -157,5 +172,6 @@ export function streamRecipe(mesh,i,kind,wet,mpm=false) {
   const a=stream[kind]||stream[0], w=Math.min(1,wet);
   const factor=mpm ? Math.min(2,(GROUND[kind]?.grain||1)*1.46) : 1;
   const cohesion=a[2]>.6 ? w*.19 : 0;
+  mesh.geometry.attributes.mineralLayer.setX(i,scanByKind[kind]);
   mesh.geometry.attributes.recipe.setXYZW(i,(a[0]+cohesion)*factor,a[1]*factor,(a[2]-cohesion)*factor,a[3]);
 }

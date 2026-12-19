@@ -29,7 +29,7 @@ import { Convoy } from './convoy.js';
 
 export const PRESERVE = typeof location !== 'undefined' && /[?&]preserve=1(&|$)/.test(location.search || '');
 export const PRESERVE_SPAN = 1300;     // the widest close view (world units across the screen's short side)
-const ICON_SPAN = 100;                // wider than this, machines show as icons
+const ICON_SPAN = 100;                // wider than this, use the regional mesh
 const BOUND = 876;                     // machines stay this far each way from the world's middle
 // row 65 (reach): a touch nearer the window's edge than REACH_EDGE slides the window (so a brush there is not cut by
 // the window's wall), up to REACH_NOW slides at once in the touch's own frame; a held touch (pin) lets the window go
@@ -53,11 +53,11 @@ export function preserveSeed() {
 }
 
 export class Preserve {
-  constructor({ sand, seed = preserveSeed() }) {
+  constructor({ sand, seed = preserveSeed(), prepared=null }) {
     this.sand = sand;
     this.seed = seed;
     if (typeof console !== 'undefined' && !/[?&]seed=/.test((typeof location !== 'undefined' && location.search) || '')) console.info('nature preserve seed', seed, '(add &seed=' + seed + ' to the address to see this world again)');
-    this.store = new ChunkStore(seed);
+    this.store = prepared || new ChunkStore(seed);
     sand.rock = new Float32Array(sand.n * sand.n);   // the rock under the loose ground (mountain, canyon): see sim.js
     if (sand.roughSeed) sand.roughSeed(seed);         // the ground's soft and hard patches (where running water cuts first) move with the seed too
     this.win = new SimWindow(sand, this.store);
@@ -239,7 +239,7 @@ export class Preserve {
     cam.view='close';cam.perspective=false;
     const short=Math.min(innerWidth,innerHeight);
     const usable=Math.max(.48,1-(document.getElementById('tools')?.offsetHeight || 210)/innerHeight);
-    const extent=Math.max(46,32/usable);
+    const extent=Math.max(141,105/usable);
     cam.span=extent/THREE.MathUtils.clamp(short/700,.62,1);
     const offset=extent*(1-usable)*.5;
     cam.follow={depot:true,root:{position:new THREE.Vector3(offset,BASE,offset)}};
@@ -461,7 +461,7 @@ export class Preserve {
     // (off the map's edge: it runs out there too)
     if (b === P.length - 1 && !R.lake) sink.push({ x: P[b][0], z: P[b][1], ws: R.ws[b], r: R.hw[b] });
     // (pts: its whole course, for the current drawn where it runs into the lake)
-    s.setRiver(a < 0 ? null : { sx: P[a][0], sz: P[a][1], ex: P[b][0], ez: P[b][1], pts: P, live: true, src, sink, current:this.store.current });
+    s.setRiver(a < 0 ? null : { sx: P[a][0], sz: P[a][1], ex: P[b][0], ez: P[b][1], pts: P, live: true, background:!src.includes(spring), src, sink, current:this.store.current });
   }
 
   // every frame, before the terrain updates (main.js). Returns true while something is still changing.
@@ -514,7 +514,7 @@ export class Preserve {
     const fade = THREE.MathUtils.clamp((130 - span) / 34, 0, 1);
     const lines = this.terrain.contour.value * fade;
     if (lines !== this.shown.value) { this.shown.value = lines; busy = true; }
-    if (this.icons) busy = this.updateIcons(span > ICON_SPAN) || busy;
+    if (this.icons) busy = this.updateIcons(span > 164) || busy;
     busy = this.farGround(span > ICON_SPAN, slid) || busy;
     if (slid) this.floraDue = 1;
     if (this.floraDue && !slid && --this.floraDue === 0 && this.flora.resit()) busy = true;
@@ -683,7 +683,7 @@ export class Depot {
   full(p) { return this._full.get(p) || 0; }
   // the volume above the yard's level within its reach: the live ground in the sim window, the saved ground elsewhere
   amount(p) {
-    const s = this.sand, R = p.r - .125;
+    const s = this.sand, R = p.r - .27;
     if (s.inside(p.x, p.z, R)) {
       const [ci, cj] = s.toCell(p.x, p.z), rc = R / s.dx, n = s.n;
       let v = 0;
@@ -706,7 +706,7 @@ export class Depot {
   }
   scoopAt(p, x, z) {
     if (!p || this.amount(p) < 0.05 * this.full(p)) return null;
-    for(let u=2.05;u>=-2;u-=.3)for(const d of [0,-.85,.85,-1.55,1.55]){
+    for(let u=4.35;u>=-4.35;u-=.3)for(const d of [0,-.85,.85,-1.55,1.55]){
       const x=p.x+u*p.dx+d*p.dz,z=p.z+u*p.dz-d*p.dx;
       if(this.sand.heightAt(x,z)>BASE+.22 && this.sand.materialAt(x,z)===p.kind)return {x,z};
     }

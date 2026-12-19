@@ -23,7 +23,7 @@ export const MAP_X0 = -960, MAP_Z0 = -880, NCX = 120, NCZ = 110;
 export const MAP_X1 = MAP_X0 + NCX * CHUNK, MAP_Z1 = MAP_Z0 + NCZ * CHUNK;
 export const LX = NCX * CN, LZ = NCZ * CN;   // coarse cells across the map (480 x 440)
 export const BASE = 3.5;              // the ground level of the yard (the sandbox's fresh sand depth)
-export const YARD = 20;               // the gravel yard: super-ellipse half-width from (0, 0)
+export const YARD = 72;               // the gravel yard: super-ellipse half-width from (0, 0)
 export const PACK_MID = 128;
 export const domain = { CS,CN,MAP_X0,MAP_Z0,MAP_X1,MAP_Z1,NCX,NCZ,LX,LZ };
 export const basin = { CS:.5, CN:32, MAP_X0:-96, MAP_Z0:-80, MAP_X1:96, MAP_Z1:96, NCX:12, NCZ:11, LX:384, LZ:352 };
@@ -61,7 +61,7 @@ function crAt(A, W, q, rr, wx, wz, col) {
 }
 
 return class Grid {
-  constructor(seed = 7,core=null) {
+  constructor(seed = 7,core=null,defer=false) {
     this.core=core;
     this.seed = seed;
     this.seaLevel = WATER;
@@ -84,9 +84,15 @@ return class Grid {
     this.P = new Uint8Array(NC); this.S = new Uint8Array(NC); this.Wm = new Uint8Array(NC);
     this.K0 = new Uint8Array(NC); this.U0 = new Uint8Array(NC);
     this.fine = new Map();       // chunk index -> saved detail (only chunks that were played on)
+    this.modified=new Uint8Array(NCX*NCZ);
     this.version = new Uint32Array(NCX * NCZ);   // bumps when a chunk's coarse ground changes (far meshes redraw)
     const t0 = typeof performance !== 'undefined' ? Date.now() : 0;
-    this.generate();
+    if(!defer){
+      for(const _ of this.generate()){} // synchronous path for tools and tests
+      this.finish(t0);
+    }
+  }
+  finish(t0){
     this.current=channelGrid(this,{CS,LX,LZ,MAP_X0,MAP_Z0});
     this.genMs = Date.now() - t0;
     this.pristine = ['H', 'R', 'WS', 'K', 'U', 'M', 'P', 'S', 'Wm'].map((k) => [k, this[k].slice()]);
@@ -97,14 +103,15 @@ return class Grid {
   // the world as the seed made it again (the grown-ups' smooth button)
   reset() {
     for (const [k, a] of this.pristine) this[k].set(a);
-    this.fine.clear();
+    this.fine.clear();this.modified.fill(0);
     for (let c = 0; c < NCX * NCZ; c++) this.version[c]++;
   }
 
-  generate() {
+  *generate() {
     const Wd = this.world, W = this.W, H = this.H, R = this.R, o = {};
     let top = 0;
     for (let r = 0; r <= LZ; r++) for (let q = 0; q <= LX; q++) {
+      if(!q && !(r%8)) yield 0 + .38*r/LZ;
       const v = Wd.sample(MAP_X0 + q * CS, MAP_Z0 + r * CS, o, 0, true).h;
       H[r * W + q] = v; this.WS[r * W + q] = o.ws;
       if (v > top) top = v;
@@ -129,6 +136,7 @@ return class Grid {
     this.top = top;
     // the rock (it needs the slope: steep mountain sides are bare rock)
     for (let r = 0; r <= LZ; r++) for (let q = 0; q <= LX; q++) {
+      if(!q && !(r%8)) yield .38 + .18*r/LZ;
       const k = r * W + q, x = MAP_X0 + q * CS, z = MAP_Z0 + r * CS, wb = Wd.weights(x, z);
       if (wb[B.MOUNTAIN] < 0.002 && wb[B.CANYON] < 0.002) { R[k] = Math.max(0, H[k] - 8); continue; }   // no rock near the top here
       const gx = (H[r * W + Math.min(LX, q + 1)] - H[r * W + Math.max(0, q - 1)]) / (2 * CS);
@@ -138,6 +146,7 @@ return class Grid {
     }
     for (let k = 0; k < rockAt.length; k++) if (rockAt[k]) { this.GR[k] = H[k] - R[k]; R[k] = H[k]; }
     for (let r = 0; r < LZ; r++) for (let q = 0; q < LX; q++) {
+      if(!q && !(r%8)) yield .56 + .44*r/LZ;
       const k = r * W + q, a = H[k], b = H[k + 1], c = H[k + W], d = H[k + W + 1];
       const gx = ((b - a) + (d - c)) / (2 * CS), gz = ((c - a) + (d - b)) / (2 * CS);
       const slope = Math.hypot(gx, gz);
@@ -257,6 +266,11 @@ return class Grid {
   fillInto(cx, cz, A, n, o) {
     const ci = cz * NCX + cx;
     const saved = this.fine.get(ci);
+    // A fresh tile already has an equilibrium surface and an ambient current.
+    if(n===FINE){
+      A.ambient=!saved && !this.modified[ci];
+      A.momentum=saved?.momentum;
+    }
     if (saved) {
       this.touchFine(ci, saved);
       for (let j = 0; j < FINE; j++) {
@@ -348,7 +362,7 @@ return class Grid {
     }
     // Build the wall as a structural sill with actual depth and a continuous floor.
     // Both water and loose material can overtop it. The mesh covers only the sill.
-    if(!this.core && X0<29 && X0+CHUNK>-29 && Z0<18 && Z0+CHUNK>-18)
+    if(!this.core && X0<64 && X0+CHUNK>-64 && Z0<44 && Z0+CHUNK>-44)
       seedYard(A,n,o,X0,Z0,FINE,DXF,this.world.piles,BASE);
     this.dampIn(A, n, o);
     return wet;
@@ -383,6 +397,14 @@ return class Grid {
     };
     s.top = keep(layered, s.top, A.top, Float32Array);
     s.w = keep(wet, s.w, A.w, Float32Array);
+    // Preserve the dynamic velocities in the same bounded LRU as depth.
+    // Fluxes are recomputed. Ambient current is removed before eviction.
+    if(wet && A.ux && A.uz){
+      const prev=s.momentum;
+      s.momentum={};
+      for(const key of ['ux','uz','vx','vz'])
+        s.momentum[key]=keep(true,prev?.[key],A[key],Float32Array);
+    }else s.momentum=null;
     s.rock = keep(rocky, s.rock, A.rock, Float32Array);
     s.shore = keep(shored, s.shore, A.shore, Uint8Array);
     this.dampOut(s.m, s.mat, s.shore, N);
@@ -422,6 +444,7 @@ return class Grid {
       if (A.shore) this.S[c] = A.shore[k];
       this.Wm[c] = A.w[k] > 0.005 || A.w[k - 1] > 0.005 || A.w[k - n - 1] > 0.005 || A.w[k - n] > 0.005 ? 1 : 0;
     }
+    this.modified[cz*NCX+cx]=1;
     this.version[cz * NCX + cx]++;
   }
 }
@@ -448,12 +471,30 @@ function channelGrid(store,{CS,LX,LZ,MAP_X0,MAP_Z0}){
 }
 const Basin = lattice(basin);
 export class ChunkStore extends lattice(domain) {
-  constructor(seed=7) {
-    super(seed,new Basin(seed));
+  static async prepare(seed,report){
+    // Build one catchment, yielding between batches so the intro can paint.
+    const store=new ChunkStore(seed,true);
+    for(const grid of [store.core,store]){
+      const local=grid===store.core,t0=Date.now();
+      let due=performance.now()+28;
+      for(const fraction of grid.generate())if(performance.now()>=due){
+        await report(local ? .4*fraction : .4+.6*fraction);
+        due=performance.now()+28;
+      }
+      grid.finish(t0);
+    }
+    store.link();
+    return store;
+  }
+  constructor(seed=7,defer=false) {
+    super(seed,new Basin(seed,null,defer),defer);
+    if(!defer)this.link();
+  }
+  link(){
     this.geo=this.core.geo;
     this.core.damp=this.damp;
-    // Retain the two worked bin tiles even after a long trip exhausts the cache.
-    this.core.isChunkActive=(x,z)=>(z===4 && (x===5||x===6)) || this.isChunkActive?.(x+BX,z+BZ);
+    // Retain worked bin tiles even after a long trip exhausts the cache.
+    this.core.isChunkActive=(x,z)=>(z>=2 && z<=7 && (x===2||x===9)) || this.isChunkActive?.(x+BX,z+BZ);
   }
   reset(){super.reset();this.core.reset();}
   regionAt(x,z){return Basin.inMap(x,z)?this.core:this;}

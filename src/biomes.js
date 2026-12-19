@@ -19,7 +19,7 @@
 // Kinds of ground are indices into GROUND in sim.js: 0 sand, 1 soil, 2 gravel, 3 clay, 4 snow, 5 mud, 6 rock,
 // 7 red rock, 8 grass.
 
-import { GROUND, KIND, GRADES } from './materials.js';
+import { GROUND, KIND, GRADES, depositShape } from './materials.js';
 
 export const G = { SAND: 0, SOIL: 1, GRAVEL: 2, CLAY: 3, SNOW: 4, MUD: 5, ROCK: 6, RED: 7, GRASS: 8, GREYCLAY: 10 };
 export const WATER_LEVEL = 2.95;      // the lake, the river, the pond and the puddles (the yard is at 3.5)
@@ -124,35 +124,36 @@ const TRACK_KEYS = [
 ];
 // Bank centres and face directions are shared by both maps, structures,
 // terrain, dispatch and the material finder. Only bulk stock goes in bays.
+// Outside the vehicle lanes, with a cross aisle halfway down each bank.
 export const BANKS=[
-  {x:0,z:-7.5,dx:0,dz:1,keys:['sand','soil','gravel','rock']},
-  {x:-25,z:-10,dx:1,dz:0,keys:['peat','silt','grey clay']},
-  {x:-25,z:10,dx:1,dz:0,keys:['clay','mud','coarse sand']},
-  {x:25,z:-10,dx:-1,dz:0,keys:['road base','crushed stone','asphalt']},
-  {x:25,z:10,dx:-1,dz:0,keys:['cobbles','red rock','rubble']}
+  {x:-57,z:-21.8,dx:1,dz:0,keys:['sand','soil','gravel','rock']},
+  {x:-57,z:21.8,dx:1,dz:0,keys:['peat','silt','grey clay','clay']},
+  {x:57,z:-21.8,dx:-1,dz:0,keys:['mud','coarse sand','road base','crushed stone']},
+  {x:57,z:21.8,dx:-1,dz:0,keys:['asphalt','cobbles','red rock','rubble']}
 ];
 export const PILES=BANKS.flatMap(({x,z,dx,dz,keys},bank)=>keys.map((name,i)=>{
-  const u=(i-(keys.length-1)/2)*5;
-  return {kind:KIND[name.replaceAll(' ','')],name,x:x+dz*u,z:z-dx*u,r:2.5,dx,dz,bank};
+  const u=(i-(keys.length-1)/2)*10;
+  return {kind:KIND[name.replaceAll(' ','')],name,x:x+dz*u,z:z-dx*u,r:5,dx,dz,bank};
 }));
 export function pileRecipes(seed){
   return PILES.map(p=>{
     const slope=Math.tan(GROUND[p.kind].loose[0]*Math.PI/180)*PILE_STEEP;
     const key=seed+5549+97*p.kind,grade=GRADES[p.kind];
-    return {...p,slope,top:slope*p.r*.86,key,shoulder:(vnoise(1,2,key)-.5)*1.86,
+    const form=depositShape(p.kind,GROUND[p.kind].delivery.moisture);
+    return {...p,form,slope,top:slope*p.r*.86,key,shoulder:(vnoise(1,2,key)-.5)*1.86,
       lean:(vnoise(6,11,key)-.5)*.44,split:.36+grade.spread*1.26,relief:grade.relief};
   });
 }
 export function inBank(x,z,margin=0){
-  return BANKS.some(b=>Math.abs((x-b.x)*b.dx+(z-b.z)*b.dz)<=2.5+margin &&
-    Math.abs((x-b.x)*b.dz-(z-b.z)*b.dx)<=b.keys.length*2.5+margin);
+  return BANKS.some(b=>Math.abs((x-b.x)*b.dx+(z-b.z)*b.dz)<=5+margin &&
+    Math.abs((x-b.x)*b.dz-(z-b.z)*b.dx)<=b.keys.length*5+margin);
 }
 export function binWall(x,z){
   for(const bank of BANKS){
     const {dx,dz}=bank,u=(x-bank.x)*dz-(z-bank.z)*dx,v=(x-bank.x)*dx+(z-bank.z)*dz;
-    const half=bank.keys.length*2.5;
-    if(v>=-2.625&&v<2.5&&Math.abs(u)<half+.125&&
-      (v< -2.375||Math.abs(u+half-5*Math.round((u+half)/5))<.125))return true;
+    const half=bank.keys.length*5;
+    if(v>=-5.25&&v<5&&Math.abs(u)<half+.25&&
+      (v< -4.75||Math.abs(u+half-10*Math.round((u+half)/10))<.25))return true;
   }
   return false;
 }
@@ -160,14 +161,14 @@ export function binWall(x,z){
 export function seedYard(A,n,o,x0,z0,width,dx,piles,base){
   const floor=A.rock||A.binBase, out={};
   for(const bank of BANKS){
-    const hz=bank.keys.length*2.5+.5, rx=bank.dx?3:hz,rz=bank.dx?hz:3;
+    const hz=bank.keys.length*5+.5, rx=bank.dx?5.5:hz,rz=bank.dx?hz:5.5;
     const i0=Math.max(0,Math.floor((bank.x-rx-x0)/dx)),i1=Math.min(width,Math.ceil((bank.x+rx-x0)/dx));
     const j0=Math.max(0,Math.floor((bank.z-rz-z0)/dx)),j1=Math.min(width,Math.ceil((bank.z+rz-z0)/dx));
     for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
       const x=x0+(i+.5)*dx,z=z0+(j+.5)*dx,k=o+j*n+i;
       const wall=binWall(x,z),heap=stockAt(piles,x,z,out),p=heap.p;
       const g=wall?KIND.concrete:p?.kind??KIND.gravel;
-      A.h[k]=base+(wall?2.14:heap.h);
+      A.h[k]=base+(wall?3.21:heap.h);
       if(floor)floor[k]=wall?A.h[k]:base;
       A.mat[k]=g;A.under[k]=wall?g:KIND.gravel;
       A.top[k]=wall||g===KIND.gravel?0:heap.h;A.pack[k]=wall?255:p?20:190;
@@ -178,7 +179,7 @@ export function seedYard(A,n,o,x0,z0,width,dx,piles,base){
 }
 function stockAt(piles,x,z,out){
     for (const p of piles) {
-      const dx=(x-p.x)*p.dz-(z-p.z)*p.dx, dz=(x-p.x)*p.dx+(z-p.z)*p.dz;
+      const dx=((x-p.x)*p.dz-(z-p.z)*p.dx)/1.82, dz=((x-p.x)*p.dx+(z-p.z)*p.dz+1.55)/1.36;
       if(Math.abs(dx)>=2.48 || dz<=-2.49 || dz>=2.5)continue;
       // Two overlapping drops in each bay, biased to different sides.
       const a=dx-p.shoulder-p.lean*dz,b=dz+.81;
@@ -186,7 +187,14 @@ function stockAt(piles,x,z,out){
       const second=1.5-.25*(a+1.65*p.split)**2-.28*(b-1.04)**2;
       const rough=fbm(dx*1.15,dz*1.15,p.key)-.5;
       const face=p.slope*(2.46-dz)*(1+.16*rough)-.065*(dx+p.lean)**2;
-      out.h=Math.max(0,Math.min(Math.max(crown,second)+rough*(.19+4*p.relief),face));
+      const {block,lobes,width,soft}=p.form;
+      const broken=vnoise(dx*2.37,dz*2.37,p.key+37)-.5;
+      const rim=Math.max(0,1-Math.abs(dx)*.4);
+      const bench=1.54-.43*Math.max(Math.abs(a),Math.abs(b)*.72);
+      const peak=Math.max(crown,second)*(1-block)+block*bench;
+      const shoulder=.54*rim*Math.max(0,1-Math.abs(dz+.4+p.lean));
+      const section=peak*(1.16-.22*width)+shoulder*lobes+rough*(.13+6*p.relief)+broken*lobes*.48;
+      out.h=1.35*Math.max(0,Math.min(2.12,section*(1-soft*.21)+.19,face));
       if(!out.h)continue;
       out.p = p;
       return out;
@@ -922,7 +930,7 @@ export class World {
     const yd = 1 - smooth((yDist - this.yard) / 6);
     h = h + (base - h) * yd;
     const wx=x*this.units,wz=z*this.units;
-    const bay=Math.abs(wx)<29 && Math.abs(wz)<19 && inBank(wx,wz,.5);
+    const bay=Math.abs(wx)<64 && Math.abs(wz)<44 && inBank(wx,wz,.5);
     if(bay)h=base;
     const pile = bay ? this.pileAt(wx,wz,this._pile).p : null;
     if (pile) h += this._pile.h;

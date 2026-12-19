@@ -43,9 +43,19 @@ import { PRESERVE, PRESERVE_SPAN, Preserve } from './preserve.js';   // the Natu
 import { Weather } from './weather.js';   // weather hook: clouds, showers that make puddles, sunny spells that dry them
 import { playlog } from './playlog.js';   // row 64: frame times, draw calls, stuck machines and errors, saved from the parent panel
 
-// The site is huge: 64 x 64 units of sand. At the starting zoom you have to zoom out about four times
-// before the edges come into view.
-const N = 512, SIZE = 64, DEPTH = 0.9 + BED;
+// Keep startup responsive during regional generation. Hidden tabs can finish too.
+import {preserveSeed} from './preserve.js';
+import {ChunkStore} from './chunks.js';
+function phase(p,label){
+  window.__loadStep?.(p,label);
+  return new Promise(resolve=>setTimeout(resolve,0));
+}
+import {earthMaps} from './earthlook.js';
+import {prepareScans} from './strata.js';
+await phase(.18,'Preparing the site');
+earthMaps();
+const bedMaps=prepareScans();
+const N = PRESERVE ? 512 : 768, SIZE = PRESERVE ? 64 : 128, DEPTH = 0.9 + BED;
 // every new sandbox is a different one (?seed=123 in the address brings one back, for tests)
 const URL_SEED = (() => { const m = /[?&]seed=(\d+)/.exec(location.search || ''); return m ? +m[1] : 0; })();
 const newRandSeed = () => {
@@ -99,11 +109,33 @@ particles.audio = audio;   // row 69: worked-ground looks also make their touch 
 // river rework: no seed passed, so the preserve picks a new random world each visit (?seed=123 brings one back)
 import {pileRecipes,seedYard} from './biomes.js';
 import {Depot} from './preserve.js';
-const preserve = PRESERVE ? new Preserve({ sand }) : null;
+// Exercise hydraulic flux, wet-dry edges and saturated settling before
+// control passes to the player, without touching the playable world.
+await phase(.19,'Preparing water flow');
+{
+  const probe=new Sand(96,12);
+  probe.h.fill(DEPTH);
+  probe.addWater(0,0,1.4,24);
+  for(let i=0;i<18;i++)probe.step(1/60);
+}
+const regionSeed=PRESERVE?preserveSeed():0;
+const prepared=PRESERVE?await ChunkStore.prepare(regionSeed,p=>
+  phase(.2+p*.51,p<.4?'Mapping the valley':p<.73?'Tracing river currents':'Setting shorelines and soil')):null;
+await phase(.72,'Shaping the yard');
+const preserve = PRESERVE ? new Preserve({ sand,seed:regionSeed,prepared }) : null;
 const piles=preserve?.store.world.piles || [];
 function seedSandboxYard(seed){
   piles.splice(0,piles.length,...pileRecipes(seed));
   sand.binBase=new Float32Array(sand.h.length);
+  // Grade just the parking strips and two through-loading lanes. Leave the
+  // geological patches in the open play court and between bays untouched.
+  for(let j=0;j<sand.n;j++)for(let i=0;i<sand.n;i++){
+    const x=Math.abs((i+.5)*sand.dx-H)/2,z=Math.abs((j+.5)*sand.dx-H)/2;
+    const side=Math.max(x,z),along=Math.min(x,z);
+    if(!((z>22.1 && z<30.8 && x<24)||(Math.abs(side-18)<3.35 && along<20.4)))continue;
+    const k=j*sand.n+i;
+    sand.h[k]=DEPTH;sand.setWaterCell(k,0);sand.m[k]=.06;sand.setGround(k,2);sand.pack[k]=198;
+  }
   seedYard(sand,sand.n,0,-sand.size/2,-sand.size/2,sand.n,sand.dx,piles,DEPTH);
 }
 function sandboxDepot(){return new Depot(sand,{world:{piles},heightAt:(x,z)=>sand.heightAt(x,z)});}
@@ -114,7 +146,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.52);color:#fff8ec;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.3a · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.4 · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -161,7 +193,7 @@ function centralSpot(radius,other) {
     const x=Math.cos(a)*d,z=Math.sin(a)*d;
     if(other && Math.hypot(x-other.x,z-other.z)<6.8) continue;
     if(sand.keepOff?.(x,z,radius) || sand.sample(sand.w,x,z)>.012) continue;
-    if(piles.length && z<1.8 && Math.abs(x)<12)continue;
+    if(piles.length && Math.max(Math.abs(x),Math.abs(z))>7.5)continue;
     if(piles.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+radius)) continue;
     return {x,z,heading:parkingRandom()*Math.PI*2};
   }
@@ -169,6 +201,7 @@ function centralSpot(radius,other) {
 }
 const bays=planDepot(sand,parkingRandom,preserve || /[?&]newmachines=1/.test(location.search)?23:19,piles);
 const HOME=bays.pop() || centralSpot(3);
+await phase(.81,'Parking the fleet');
 const excavator = spawnVehicle('excavator', { sand, audio, particles, terrain, home: { ...HOME } });
 import {FleetMind} from './fleetmind.js';
 import {transportPanel} from './transportpanel.js';
@@ -197,11 +230,25 @@ daylight.sessionLength = store.data.minutes * 60;
 // toys in the sand, castles, a seagull, crabs, a worker, mud and the odd shower
 const extras = new Extras({ sand, fleet, particles, audio, daylight, view: viewInfo, asleep: () => input.asleep });
 extras.load(savedSand ? store.data.extras : null);
+const atlas=fleet.find(m=>m.kind==='mobilecrane');
+atlas.extras=extras;
+const liftNote=document.createElement('div');
+liftNote.style.cssText='position:fixed;top:81px;left:50%;transform:translateX(-50%);pointer-events:none;max-width:92vw;background:#212930ed;color:#ffedbe;padding:10px 16px;border-radius:14px;font:600 15px system-ui;z-index:9';
+liftNote.hidden=true;document.body.appendChild(liftNote);
+let liftTimer;
+atlas.note=msg=>{clearTimeout(liftTimer);liftNote.textContent=msg;liftNote.hidden=false;liftTimer=setTimeout(()=>liftNote.hidden=true,4100);};
 crane.props = extras;   // the rocks, sticks and toys it can hook on to
 if (preserve) preserve.addDestruction({ scene, extras, particles, audio });   // the preserve: trees tip into logs, rocks crack (fell.js)
 // quick build: a picked scene (lake, road, hill, ...) is laid out in front of the camera and the fleet builds it (build.js)
 const builder = new Builder({ sand, extras, fleet, audio, depth: DEPTH, camera, canvas });
 scene.add(builder.group);
+import {RoadJob} from './roadjob.js';
+const road=new RoadJob(sand,fleet);
+builder.road=({pts})=>{
+  if(builder.work.active || preserve?.win.busy){road.tell('Wait for the current work to finish');return false;}
+  return road.start(pts);
+};
+builder.roadProject=road;
 // the site crew strolling about, and the machines' walkie-talkie chatter (team.js and the radio's own watch call it)
 const sitePlaying = () => daylight.running && !daylight.over && !daylight.paused && !input.asleep;
 const crew = new Crew({ sand, fleet, extras, view: viewInfo, playing: sitePlaying });
@@ -441,7 +488,7 @@ function layoutCamera() {
   daylight.setExtent(r);
   // haze only far beyond what is on screen, so the far edges melt away
   const reach = Math.max(hw, hh / Math.sin(cam.elev));
-  scene.fog.near = cam.view === 'whole' ? 1e4 : 60 + reach * 0.9;
+  scene.fog.near = cam.view === 'whole' ? 1e4 : 82 + reach * 0.9;
   scene.fog.far = cam.view === 'whole' ? 2e4 : scene.fog.near + 30 + reach;
   clampTarget(cam.target);
   placeCamera();
@@ -580,7 +627,11 @@ function updateCamera(dt) {
 
 // ---------------- what the finger does: a hand tool or a machine ----------------
 function select(s, keepView = false) {
+  if(s===atlas)atlas.note(atlas.held?'Tap the landing spot':'Atlas 8 · Move to open ground, then choose Hook');
+  if(s?.assignedTo===road){road.tell('Stop the road project to take over this machine',road.stage);return;}
   if(s?.assignedTo)s=s.assignedTo;
+  if(s==='road'&&!started){started=true;daylight.start();}
+  if(s==='road'&&!road.active)road.tell('Create Road · Drag at least 6 m across clear ground');
   // (row 93) null puts down the picked machine or tool: nothing picked, the machine's running orders carry on
   if (s === null) {
     if (input.sel === null) return;
@@ -611,13 +662,15 @@ function commanded(m) { builder.release(m, true); cam.follow = m; wakeRender(); 
 
 // ---------------- session and saving ----------------
 let started = false, dirtySave = false, saveClock = 0;
-let waterClock = 0;   // the water ripples' own clock: it runs only while the picture is drawn, so ripples never jump when a drag wakes it
+let lastAmbientDraw=0,waterClock = 0;   // one ripple phase for the overview and fine surface
 function saveNow() {
   store.save();   // settings only; the sand starts fresh on every visit
   dirtySave = false;
 }
 
 function endOfDay() {
+  if(road.active)road.stop();
+  if(atlas.anchored)atlas.stopNow();
   // the digger settles down right where it is and goes to sleep; taps only get a soft hush now
   // every machine settles down right where it is and goes to sleep; taps only get a soft hush now
   for (const m of fleet) { if(m.assignedTo)continue; m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
@@ -658,7 +711,7 @@ function resetSandbox() {
     updateBadge();
   }   // the preserve: its whole map as new
   extras.reset();
-  builder.clear();
+  road.stop();atlas.onStop();builder.clear();
   terrain.clearMarks();
   terrain.updateAll();
   scatter.update(true);
@@ -749,7 +802,7 @@ const toolbar = new Toolbar({
   onTuck(v) { store.data.trayTucked = v; store.save(); },
   // The tray shows the chosen ground on the bucket as well as its picker.
   onGround() { audio.unlock(); pickMaterial(input.bucketMat); },
-  onBuild(id) { audio.unlock(); if (!started) { started = true; daylight.start(); } if (!preserve || preserve.canBuild()) builder.build(id, buildArea()); wakeRender(); },
+  onBuild(id) { audio.unlock(); if (!started) { started = true; daylight.start(); } if(road.active)road.tell('Finish or stop the current road',road.stage);else if (!preserve || preserve.canBuild()) builder.build(id, buildArea()); wakeRender(); },
 });
 builder.onChange = (id) => { if (toolbar.markBuild) toolbar.markBuild(id); wakeRender(); };   // the card of the scene being built
 function setGround(g, save) {
@@ -763,7 +816,7 @@ toolbar.setMachines(fleet);
 binFinder(piles,(k,p)=>{
   setGround(k,true);select('bucket');
   if(p){
-    cam.view='close';cam.span=19;cam.perspective=false;
+    cam.view='close';cam.span=26;cam.perspective=false;
     cam.follow={depot:true,root:{position:new THREE.Vector3(p.x,DEPTH,p.z).addScaledVector(down,2)}};
     layoutCamera();
   }
@@ -797,6 +850,7 @@ canvas.addEventListener('webglcontextrestored', () => { glLost = false; last = p
 const world = new World({ seed: activeSeed });
 world.use('ground', step => sand.step(step))
   .use('worksites', step => preserve?.win.sites.step(step), 2)
+  .use('road',(dt,t)=>road.tick(dt,t))
   .use('fleet', (step, clock) => {
     let active = false;
     for (const machine of fleet) {
@@ -829,7 +883,10 @@ function frameBody(now) {
 
   const dtSim = Math.min(dt, world.dt * world.maxSteps);
   time += dtSim;
-  let busy = world.advance(dtSim, preserve ? 8 : Infinity);
+  fleet.mind.beginFrame();
+  let busy;
+  try { busy=world.advance(dtSim,8); }
+  finally { fleet.mind.scheduled=false; }
   if(cam.view!=='whole')loadView.setFromProjectionMatrix(
     loadProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   for(const m of fleet){
@@ -922,10 +979,15 @@ function frameBody(now) {
 
   // when nothing at all is moving, stop drawing to save the battery
   quiet = busy ? 0 : quiet + 1;
-  if (quiet > 30) { playlog.tick(dt, false); return; }
+  // A still camera must not freeze wind and current. Cap ambient-only
+  // draws at 30 Hz and keep dry or hidden scenes on the idle path.
+  waterClock += dt;
+  const visibleWater=cam.view!=='whole' && !document.hidden &&
+    (sand.waterTotal>0 || (preserve && preserve.store.waterAt(cam.target.x,cam.target.z)>.002));
+  if (quiet > 30 && (!visibleWater || now-lastAmbientDraw<32)) { playlog.tick(dt, false); return; }
   audio.listenAt(cam.target.x, cam.target.z, cam.span);   // sounds pan and fade with what is in view (lane A)
   drawScene();
-  waterClock += dt;
+  lastAmbientDraw=now;
   playlog.tick(dt, true);
 
   // if this device struggles, draw at a lower resolution instead of stuttering
@@ -939,12 +1001,13 @@ function frameBody(now) {
 // the preserve's window and quick build: the window holds still under a build; while a plan is still being placed it
 // follows the plan (wherever the player puts it on the map), and the check waits while the window slides (buildjob.js)
 if (preserve) {
-  preserve.buildHold = () => builder.work.active && !builder.work.placing;
+  preserve.buildHold = () => road.active || (builder.work.active && !builder.work.placing);
   preserve.buildDrop = () => { builder.work.drop(); builder.busy = false; wakeRender(); };
   // Following another vehicle must not dislodge an active plan from its grid.
   const focus0 = preserve.focus.bind(preserve);
   preserve.focus = () => {
     const W = builder.work;
+    if(road.active)return {x:sand.ox,z:sand.oz};
     if (W.placing) return W.placingAt();
     const b = W.buildAt();
     if (b) return b;
@@ -963,7 +1026,7 @@ if (cam.view==='close' && cam.span===CLOSE_SPAN) {
   const outer=Math.max(...fleet.map(m=>Math.hypot(m.home.x,m.home.z)));
   const short=Math.min(innerWidth,innerHeight);
   const usable=Math.max(.48,1-(document.getElementById('tools')?.offsetHeight || 210)/innerHeight);
-  const extent=(outer+4.5)*Math.max(2.1,1.43/usable);
+  const extent=Math.max(141,(outer+4.5)*1.78/usable);
   cam.span=Math.min(MAX_SPAN,extent/THREE.MathUtils.clamp(short/700,.62,1));
   cam.target.x=cam.target.z=extent*(1-usable)*.5;
   layoutCamera();
@@ -972,16 +1035,26 @@ if (new URLSearchParams(location.search).get('bramble')==='1') {
   const bramble=fleet.find(m=>m.kind==='bramble');
   if(bramble){ cam.view='close'; cam.follow=null; cam.target.copy(bramble.root.position); cam.target.x+=1;cam.target.z+=1; cam.span=8; layoutCamera(); }
 }
+await phase(.91,'Preparing materials');
+await Promise.race([bedMaps,new Promise(done=>setTimeout(done,4500))]);
+playlog.attach({ renderer, fleet, mode: preserve ? 'preserve' : 'sandbox', seed: preserve ? preserve.seed : undefined });
+// Settle the initial area before play. Future edits use the regular fixed step.
+for(let i=0;i<4;i++){
+  await phase(.92+i*.01,'Settling loose material');
+  sand.settle();
+}
 terrain.updateAll();
 scatter.update(true);
-playlog.attach({ renderer, fleet, mode: preserve ? 'preserve' : 'sandbox', seed: preserve ? preserve.seed : undefined });
-requestAnimationFrame((t) => { last = t; frame(t); });
+await phase(.96,'Lighting the scene');
+drawScene();
+window.__loadStep?.(1,'Ready');
 document.body.classList.add('ready');
+requestAnimationFrame((t) => { last = t; frame(t); });
 
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=196',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=197',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 

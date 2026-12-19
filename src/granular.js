@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {surfaceMaps,strataGLSL,scanByKind} from './strata.js';
 import { gravelTones, rubbleTones, GROUND, KIND, GRADES as grains, gradeRadius, stoneKind } from './materials.js';
 export {grains};
 const vec=new T.Vector3(), rot=new T.Quaternion(), angles=new T.Euler(), scl=new T.Vector3(), matrix=new T.Matrix4();
@@ -21,7 +22,17 @@ export function pieceScale(out,g,r,id){
   const p=grains[g],v=noise(id+409), w=noise(id+114);
   const blade=g===KIND.peat && w>.45;
   const slab=(g===KIND.rubble||g===KIND.redrock) && w<.48;
-  const stretch=blade?1.66:slab?1.26:.75+.57*v;
+  // Distinct shape families at the same sieve radius, with no change
+  // to the physical load volume. Rounded cobbles, flakes and fracture are
+  // also used by the scatter and the in-flight fragment batch.
+  if(g===KIND.cobbles)return out.set(r*(.94+.35*v),r*(.5+.44*w),r*(1.06-.23*v));
+  if(g===KIND.clay||g===KIND.greyclay)return out.set(r*(1.15+.34*v),r*(.2+.31*w),r*(.58+.41*w));
+  if(g===KIND.crushedstone||g===KIND.roadbase)return out.set(r*(.78+.63*v),r*(.39+.51*w),r*(1.16-.54*v));
+  if(g===KIND.rubble||g===KIND.redrock){
+    if(w<.35)return out.set(r*1.48,r*(.19+.16*v),r*(.51+.52*v));
+    if(w>.74)return out.set(r*(1.12+.55*v),r*.52,r*.44);
+  }
+  const stretch=blade?2.04:slab?1.26:.75+.57*v;
   const flat=blade?.23:slab?.52:.69+.57*w;
   return out.set(r*stretch,r*p.thick*flat,r*(blade?.14:slab?.66:1.22-.53*v));
 }
@@ -50,12 +61,12 @@ export function mineral(c,g,wet,id) {
 export class Fragments {
   constructor(max,subdivisions=1){
     const geo=new T.IcosahedronGeometry(1,subdivisions);
-    this.shape=new T.InstancedBufferAttribute(new Float32Array(max*3),3).setUsage(T.DynamicDrawUsage);
+    this.shape=new T.InstancedBufferAttribute(new Float32Array(max*4),4).setUsage(T.DynamicDrawUsage);
     geo.setAttribute('nature',this.shape);
     const m=new T.MeshLambertMaterial();
     m.onBeforeCompile=s=>{
-      const link='varying vec3 vFace; varying vec3 vStone; varying vec3 vNature;\n';
-      s.vertexShader=link+'attribute vec3 nature;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+      const link='varying vec3 vFace; varying vec3 vStone; varying vec4 vNature;\n';
+      s.vertexShader=link+'attribute vec4 nature;\n'+s.vertexShader.replace('#include <begin_vertex>',`
         vNature=nature;
         float jag=1.-nature.y;
         vec3 transformed=position;
@@ -66,18 +77,30 @@ export class Fragments {
         vec3 cut=normalize(vec3(.2+fract(nature.x*53.),fract(nature.x*17.)-.5,fract(nature.x*7.)-.5));
         transformed-=cut*max(0.,dot(cut,transformed)-.42-.36*fract(nature.x*39.))*jag;
         transformed.z+=jag*(nature.x-.5)*.53*transformed.x;
-        transformed.y+=.09*jag*transformed.z;
+        // Independent chipped corners and opposing fracture planes.
+        vec3 edge=vec3(-cut.z,cut.x,cut.y);
+        transformed-=edge*max(0.,dot(edge,transformed)-.35-.47*fract(67.*nature.x))*jag;
+        transformed.y+=jag*(.13*transformed.z+.21*(fract(nature.x*71.)-.5)*transformed.x);
+        transformed.x*=1.+.22*jag*transformed.z;
+        transformed.z*=1.-.2*jag*transformed.y;
         vStone=transformed;
       `).replace('#include <project_vertex>',`#include <project_vertex>
         vFace=mvPosition.xyz;`);
-      s.fragmentShader=link+s.fragmentShader.replace('#include <color_fragment>',`
+      Object.assign(s.uniforms,surfaceMaps);
+      s.fragmentShader=link+strataGLSL+s.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
-        vec3 spot=floor(vStone*(14.+9.*vNature.x));
-        float dust=fract(sin(dot(spot,vec3(13.7,23.1,71.5)))*18376.31);
+        // Different cuts through the mineral scan on each piece. Mips
+        // remove high-frequency speckle when a stone spans only a pixel.
+        vec2 uv=(vStone.xy+vec2(.59,-.73)*vStone.z)*.18+vNature.x*vec2(7.,19.);
+        vec2 uvx=dFdx(uv),uvy=dFdy(uv);
+        vec4 fleck=vec4(0.);
+        if(uBedReady>.5 && max(length(uvx),length(uvy))<.17)
+          fleck=fieldSample(uv,vNature.w,uvx,uvy);
         float a=vNature.z;
         float faceLight=smoothstep(-.22,.78,vStone.y);
         float occlusion=mix(.82,mix(.23,1.12,faceLight),a);
-        diffuseColor.rgb*=(.85+.30*dust)*occlusion;
+        diffuseColor.rgb*=clamp(1.+fleck.r*1.71,.34,1.76)*occlusion;
+        diffuseColor.rgb*=vec3(1.+.44*fleck.g,1.,1.-.41*fleck.g);
       `).replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
         vec3 face=normalize(cross(dFdx(vFace),dFdy(vFace)));
@@ -98,7 +121,7 @@ export class Fragments {
     rot.setFromEuler(angles.set(rx,ry,rz,'YXZ'));
     pieceScale(scl,g,r,id);
     this.mesh.setMatrixAt(i,matrix.compose(vec.set(x,y,z),rot,scl));
-    this.shape.setXYZ(i,noise(id),p.round,contact);
+    this.shape.setXYZW(i,noise(id),p.round,contact,scanByKind[g]);
     this.mesh.setColorAt(i,mineral(color,g,wet,id).multiplyScalar(shade));
   }
   finish(){

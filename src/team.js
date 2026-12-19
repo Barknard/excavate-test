@@ -21,7 +21,7 @@ export const awake = (m) => !!m && !m.parked && !asleep(m);
 // free to be asked: nothing to do, not parked, not on anyone's team (the child's own pairings too: teamup.js assist),
 // no work area of its own
 export function isFree(m) {
-  if (!m || m.assignedTo || m.transport?.locked || m.parked || m.parkWanted || m.helping || m.job || m.haulMate || m.area || m.assisting) return false;
+  if (!m || m.anchored || m.assignedTo || m.transport?.locked || m.parked || m.parkWanted || m.helping || m.job || m.haulMate || m.area || m.assisting) return false;
   if ((m.orders && m.orders.length) || m.target || m.queued) return false;
   return asleep(m) || m.state === 'ready';
 }
@@ -94,7 +94,7 @@ export function areasOf(fleet) {
 // nobody picked a dump spot. A pile that runs low is marked (pile.low), and the foreman sends a digger to dig more
 // of that kind and its trucks bring it back (foreman.js restock).
 export const DEPOT_TAKE = 30;    // a pile needs at least this much on it (about one truckload) to be taken from
-const DEPOT_REACH = 70;          // a pile farther than this from the work is not worth the drive
+const DEPOT_REACH = 140;          // a pile farther than this from the work is not worth the drive
 export const kindName = (mat) => (GROUND[mat] && GROUND[mat].name) || 'sand';
 // a pile's ground kind (the world lane's piles give a number, with a name beside it; a name alone works too)
 export function pileKind(P) {
@@ -117,7 +117,7 @@ export function depotOf(fleet) {
   const D = fleet && fleet.depot;
   return D && D.piles && D.piles.length && typeof D.amount === 'function' ? D : null;
 }
-const usable = (sand, P, x, z, reach = DEPOT_REACH) => sand.inside(P.x, P.z, 2) && Math.hypot(P.x - x, P.z - z) < reach;
+const usable = (sand, P, x, z, reach = DEPOT_REACH) => (sand.bound != null || sand.inside(P.x, P.z, 2)) && Math.hypot(P.x - x, P.z - z) < reach;
 // the pile a load of ground kind mat goes onto: that kind's pile, or none (a kind the depot does not keep stays put)
 export function depotPileFor(fleet, sand, mat, x, z) {
   const D = depotOf(fleet);

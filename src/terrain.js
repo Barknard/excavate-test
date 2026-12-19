@@ -168,7 +168,7 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
     geo.boundingBox = new THREE.Box3(new THREE.Vector3(-half, -1, -half), new THREE.Vector3(half, 12, half));
 
     this.contour = { value: 1 };   // elevation lines on (1) or off (0)
-    const mat = new THREE.MeshPhongMaterial({ vertexColors: true, map: this.marks, specular: new THREE.Color(0x8a8278), shininess: 28 });
+    const mat = new THREE.MeshPhongMaterial({ vertexColors: true, map: this.marks, specular: new THREE.Color(0x625e58), shininess:12 });
     // Pack all custom varyings into 5 vecs (XK) or 4 vecs (XR) so total varyings stay <= 12 (safe on WebGL2/Metal mobile).
     const xV = XK
       ? `\nattribute vec4 gmat2;\nattribute vec4 gmat3;\nattribute vec4 gmat4;\nvarying vec4 vMat2;\nvarying vec3 vM4D;\nuniform float uDamp[${NK * DAMP_KNOTS.length}];\nuniform float uDampOn;`
@@ -424,7 +424,9 @@ float sandHash(vec2 p) {
           if (w2 > 0.001) {
             float gravAO = mix(0.55, 1.0, gvT.r);
             vec3 grTint = gravelTint(gvT);
-            matTint += (grTint - vec3(1.0)) * w2;
+            // Packed fines fill the gaps between chips. Soften the regular
+            // cell tint to let the irregular scan carry the yard surface.
+            matTint += (grTint - vec3(1.0)) * w2 * (1.-.54*packSmooth);
             sp += w2 * (gravAO + 0.05 * (fineGrain - 0.5));
             bumpXYZ.xz += w2 * (gvT.ba - 0.5) * 1.30;
             wetSheen += w2 * mix(0.22 * (0.4 + 0.6 * gvT.r) + 0.08 * micaSpark, 0.62, sWet);
@@ -499,7 +501,7 @@ float sandHash(vec2 p) {
           diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;
           ${earthSurface}`)
           .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
-          specularStrength = clamp(wetSheen + 0.15 * smoothstep(0.6, 1.0, vPack), 0.02, 0.95);
+          specularStrength = min(.46,wetSheen*(.038+.47*smoothstep(.28,.95,sWet))*(.17+.83*soilA.r));
           specularStrength=mix(specularStrength,pourSheen(vSurfaceRecipe.y,vGrading.w,sWet,soilA.r),freshDetail);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           {

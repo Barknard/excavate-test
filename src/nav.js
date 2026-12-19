@@ -12,8 +12,8 @@ const TAU = Math.PI * 2;
 const wrap = (a) => { a = (a + Math.PI) % TAU; return a < 0 ? a + Math.PI : a - Math.PI; };
 
 // one move of signed length d with heading change d*k, from (x, z, h), exactly as moveBy does it in small slices
-export function advance(x, z, h, d, k, pivot, slices = SUB) {
-  const pz = d > 0 ? pivot : 0, sd = d / slices;
+export function advance(x, z, h, d, k, pivot, slices = SUB, articulated=false) {
+  const pz = d > 0 || articulated ? pivot : 0, sd = d / slices;
   // each slice starts at the heading the last one ended on, so its sine and cosine carry over (four calls a slice, not six)
   let sh = Math.sin(h), ch = Math.cos(h);
   for (let i = 0; i < slices; i++) {
@@ -109,6 +109,23 @@ export function* routeSearch(m, goal, opts = {}) {
   let nMach = 0;
   for (const o of m.fleet || []) if (o !== m && o.root) nMach += feet(o).length * 3;
   const discs = feet(m).map((d) => d.slice());
+  const rig=m.transport;
+  // The trailer lags the tractor. Project its axle group onto the
+  // kingpin circle at each search node, then test its own swept footprint.
+  const project=(n,x,z,h)=>{
+    const pinX=x+pivot*Math.sin(h),pinZ=z+pivot*Math.cos(h);
+    const angle=Math.atan2(pinX-n.bx,pinZ-n.bz);
+    const bend=wrap(h-angle);
+    if(Math.abs(bend)>1.035)return null;
+    const bx=pinX-rig.bogie*Math.sin(angle),bz=pinZ-rig.bogie*Math.cos(angle);
+    if(Math.max(Math.abs(bx-2.2*Math.sin(angle)),Math.abs(bz-2.2*Math.cos(angle)))>lim+.42)return null;
+    const c=Math.cos(bend),s=Math.sin(bend);
+    for(let i=0;i<9;i++){
+      const d=1.36+1.8*i,disc=discs[discs.length-9+i];
+      disc[0]=pivot-d*c;disc[2]=d*s;
+    }
+    return {bx,bz,bend};
+  };
   // pen is asked about every step tried, and most obstacles are nowhere near: a first pass picks the ones within
   // reach of any of the machine's circles (by the machine's middle), and only those are checked circle by circle.
   // They are summed in the same order as before, so the answer is exactly the same.
@@ -250,6 +267,11 @@ export function* routeSearch(m, goal, opts = {}) {
   const F = m.fleet && m.fleet.foreman;
   const GC = opts.groundCost !== undefined ? opts.groundCost : F ? F.groundCost(m) : null;
   const start = { x: p.x, z: p.z, h: m.heading, g: 0, f: 0, dir: 0, k: 0, d: 0, run: 0, up: null, pen: pen(p.x, p.z, m.heading) };
+  if(rig){
+    start.bx=p.x+pivot*Math.sin(m.heading)-rig.bogie*Math.sin(m.towAngle);
+    start.bz=p.z+pivot*Math.cos(m.heading)-rig.bogie*Math.cos(m.towAngle);
+    start.bend=wrap(m.heading-m.towAngle);
+  }
   start.f = heur(start.x, start.z, start.h) * 1.4;
   const open = new Heap();
   open.push(start);
@@ -297,9 +319,10 @@ export function* routeSearch(m, goal, opts = {}) {
   };
   const tryArc = (n, d, k) => {
     const pieces = Math.max(1, Math.ceil(Math.abs(d) / 0.35));
-    let x = n.x, z = n.z, h = n.h, pp = n.pen;
+    let x = n.x, z = n.z, h = n.h, pp = n.pen, trailer=n;
     for (let i = 0; i < pieces; i++) {
-      [x, z, h] = advance(x, z, h, d / pieces, k, pivot, 2);
+      [x, z, h] = advance(x, z, h, d / pieces, k, pivot, 2, !!rig);
+      if(rig && !(trailer=project(trailer,x,z,h)))return null;
       if (!inside(x, z)) return null;
       const q = pen(x, z, h);
       if (q > pp + 1e-4 && q > 1e-3) return null;
@@ -311,24 +334,42 @@ export function* routeSearch(m, goal, opts = {}) {
     return { x, z, h, g: n.g + Math.abs(d), dir, k, d, up: n, pen: pp, run };
   };
 
+  // Interleaved searches must not erase one another's visited states.
+  const local=opts.sliceMs || rig ? new Set() : null;
+  const poseKey=(k,node)=>rig ? k*13+6+Math.round(node.bend*5) : k;
+  const visited=k=>local?local.has(k):SEEN[k]===ST;
+  let until=opts.sliceMs ? clock()+opts.sliceMs : Infinity;
   const maxExp = opts.maxExp || (goalTaken ? TAKEN_EXP : MAX_EXP);
   while (open.size && exp < maxExp) {
     const n = open.pop();
-    const nk = n.dir ? key(n.x, n.z, n.h, n.dir) : -1;
-    if (nk >= 0) { if (SEEN[nk] === ST) continue; SEEN[nk] = ST; }
+    const nk = n.dir ? poseKey(key(n.x, n.z, n.h, n.dir),n) : -1;
+    if (nk >= 0) { if (visited(nk)) continue; if(local)local.add(nk);else SEEN[nk] = ST; }
     exp++;
-    if (exp % (opts.slice || 600) === 0) yield null;
+    if (exp % (opts.slice || 600) === 0 || (opts.sliceMs && (exp&7)===0 && clock()>=until)){
+      yield null;
+      until=opts.sliceMs?clock()+opts.sliceMs:Infinity;
+    }
     if (n !== start && atGoal(n.x, n.z, n.h, n.dir, n.run)) { found = n; break; }
     const hh = heur(n.x, n.z, n.h);
     if (hh < bestH) { bestH = hh; best = n; }
+    if(rig && n===start && !rear && face===undefined){
+      const dx=gx-n.x,dz=gz-n.z;
+      const side=dx*Math.cos(n.h)-dz*Math.sin(n.h),run=dx*Math.sin(n.h)+dz*Math.cos(n.h);
+      if(run>3 && run<35 && Math.abs(side)<1.5){
+        const direct=tryArc(n,run,2*side/(run*(run-2*pivot)));
+        if(direct){found=direct;break;}
+      }
+    }
     if (hh < 4.5) { const s = shot(n); if (s) { found = s; break; } }
     for (const dir of [1, -1]) for (const k of ks) {
       const d = dir * STEP;
-      const [x, z, h] = advance(n.x, n.z, n.h, d, k, pivot);   // heading change d*k
+      const [x, z, h] = advance(n.x, n.z, n.h, d, k, pivot, SUB, !!rig);
+      const trailer=rig && project(n,x,z,h);
+      if(rig && !trailer)continue;
       if (!inside(x, z)) continue;
       const q = pen(x, z, h);
       if (q > n.pen + 1e-4 && q > 1e-3) continue;
-      if (SEEN[key(x, z, h, dir)] === ST) continue;
+      if (visited(poseKey(key(x, z, h, dir),trailer))) continue;
       // backing is fine for a few metres; a long way in reverse looks odd, so it costs more the further it goes
       const run = n.dir === dir ? n.run + STEP : STEP;
       if (dir < 0 && run > 10) continue;
@@ -337,8 +378,10 @@ export function* routeSearch(m, goal, opts = {}) {
       if (n.dir && n.dir !== dir) g += flipC;
       // a steady hand on the wheel: swinging the steering from side to side costs, so routes come out smooth
       else if (n.dir) g += Math.abs(n.k - k) * R * 0.45;
+      if(rig) g+=.55*trailer.bend**2+(dir<0?.74:0)+(n.dir && n.dir!==dir?3:0);
       const hc = heur(x, z, h);
       const c = { x, z, h, g, f: g + hc * (hc > 10 ? 2.2 : 1.6), dir, k, d, up: n, pen: q, run };
+      if(rig)Object.assign(c,trailer);
       open.push(c);
     }
   }
@@ -384,10 +427,16 @@ export function* routeSearch(m, goal, opts = {}) {
 // to just drive (no leg needed) or no way was found. legSteps(m, x, z, base) turns it into drive steps.
 const GRID = 1, WIDE_MARGIN = 30, SLOPE_W = 0.62, SLOPE_T = 1.05, WADE_W = 0.32, WADE_T = 0.6, MIN_LEG = 6;
 export const routeStats = { plans: 0, legs: 0, straight: 0, none: 0, ms: 0 };
-export function groundRoute(m, gx, gz, opt = {}) {
+export function groundRoute(m,gx,gz,opt={}){
+  const search=groundSearch(m,gx,gz,opt);
+  let result;
+  do result=search.next();while(!result.done);
+  return result.value;
+}
+function* groundSearch(m, gx, gz, opt = {}) {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   routeStats.plans++;
-  let out = searchGround(m, gx, gz, opt);
+  let out = yield* searchGround(m, gx, gz, opt);
   // no way inside the usual box round start and goal (a long ridge, a river), on a drive that already got stuck once
   // (opt.wide: stuckTick marks the drive it backs out of): look again over a much wider box, on two-metre squares to
   // keep the work down, so the way round its end is found instead of the machine nosing along the near side of it
@@ -398,7 +447,7 @@ export function groundRoute(m, gx, gz, opt = {}) {
   // when the straight line itself runs over ground this machine cannot climb: without it the drive heads straight at
   // the face and crawls up it until the stuck watch backs it off
   if (out === null && !opt.wide && opt.margin === undefined && m.spec.steer === 'wheel' && lineHard(m, gx, gz)) opt = { ...opt, wide: true };
-  if (out === null && opt.wide && opt.margin === undefined) { out = searchGround(m, gx, gz, { ...opt, margin: WIDE_MARGIN, coarse: true }); if (out) routeStats.wide = (routeStats.wide || 0) + 1; }
+  if (out === null && opt.wide && opt.margin === undefined) { out = yield* searchGround(m, gx, gz, { ...opt, margin: WIDE_MARGIN, coarse: true }); if (out) routeStats.wide = (routeStats.wide || 0) + 1; }
   routeStats.ms += (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
   if (out === null) routeStats.none++; else if (out.length <= 1) routeStats.straight++; else routeStats.legs += out.length - 1;
   return out && out.length > 1 ? out : null;
@@ -415,7 +464,8 @@ function lineHard(m, gx, gz) {
   }
   return false;
 }
-function searchGround(m, gx, gz, opt) {
+function* searchGround(m, gx, gz, opt) {
+  let until=clock()+.48;
   const s = m.sand, p = m.root.position, F = m.fleet && m.fleet.foreman;
   const dist = Math.hypot(gx - p.x, gz - p.z);
   if (!s || dist < MIN_LEG) return [];
@@ -519,6 +569,7 @@ function searchGround(m, gx, gz, opt) {
   g[S0] = 0; open.push({ c: S0, f: hh(si, sj) });
   let found = false, best = S0, bh = Infinity, n = 0;
   while (open.size && n < 8000) {
+    if((n&7)===0 && clock()>=until){yield;until=clock()+.48;}
     const { c } = open.pop();
     if (shut[c]) continue;
     shut[c] = 1; n++;
@@ -560,6 +611,7 @@ function searchGround(m, gx, gz, opt) {
     let b = path.length - 1;
     const ai = path[a] % W, aj = (path[a] - ai) / W;
     for (; b > a + 1; b--) {
+      if((b&3)===0 && clock()>=until){yield;until=clock()+.48;}
       const bi = path[b] % W, bj = (path[b] - bi) / W;
       const pathCost = (pre[b] - pre[a]) / Math.max(GR, Math.hypot(bi - ai, bj - aj) * GR);
       if (lineCost(at, ai, aj, bi, bj, pathCost * 1.05 + 0.05) < Infinity) break;
@@ -607,7 +659,9 @@ function lineCost(at, ai, aj, bi, bj, cap) {
 // the drive steps for a trip to (x, z): a step to each leg's end but the last, then the trip's own step (base, which
 // keeps its own tol, face, rear and so on). One step, base alone, when the way is clear.
 export function legSteps(m, x, z, base, opt) {
-  const r = groundRoute(m, x, z, opt);
+  return stepsFrom(groundRoute(m,x,z,opt),base);
+}
+function stepsFrom(r,base){
   if (!r) return [base];
   const steps = [];
   for (let q = 0; q < r.length - 1; q++) steps.push({ k: 'drive', x: r[q].x, z: r[q].z, tol: 1.3, leg: true, noRoute: true, maxT: 40 });
@@ -624,11 +678,22 @@ const PLAN_BUDGET = 4, BUDGET_WIN = 60, spent = [];
 const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 export function legsFor(m, s) {
   if (!s || s.k !== 'drive' || s.noRoute || s.leg || s.trip || s.legsDone || !m.root || !m.sand) return null;   // a trip: travel.js plans it
+  const mind=m.fleet?.mind;
+  if(mind?.scheduled || s.legSearch){
+    const pos=m.root.position;
+    if(Math.hypot(s.x-pos.x,s.z-pos.z)<MIN_LEG*2){s.legsDone=true;return null;}
+    s.legSearch??=groundSearch(m,s.x,s.z,s.wide?{wide:true}:{});
+    const result=mind.plan(m,s,'legSearch');
+    if(!result.done)return []; // hold this step until the coarse route is ready
+    s.legSearch=null;s.legsDone=true;
+    return result.value?stepsFrom(result.value,s).slice(0,-1):null;
+  }
   const now = clock();
   while (spent.length && now - spent[0].t > BUDGET_WIN) spent.shift();
   // row 92: a child's own move (machine.js goTo: its target is the order, p.go) plans now, ahead of the budget; the
   // crew's drives wait their turn behind it
   const kid = !!(m.target && m.target.go && m.target.order);
+  if (spent.length && now-spent.at(-1).t<10 && spent.at(-1).ms>0.25) return null;
   if (!kid && spent.reduce((a, q) => a + q.ms, 0) >= PLAN_BUDGET) return null;
   s.legsDone = true;
   spent.push({ t: now, ms: 0 });

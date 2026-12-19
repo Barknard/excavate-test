@@ -1000,6 +1000,7 @@ export class Audio {
     if (id === "strata") return this.liftVoice(at);
     const A = this;
     gain = Math.max(0, Math.min(1, gain));
+    if (id==='mobilecrane')id='dumptruck';
     if (id==='cabover')id='flatbed';
     if (id==='longnose')id='dumptruck';
     if (id === 'loader') id = 'wheelloader';

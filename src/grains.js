@@ -39,7 +39,7 @@ import { Pour } from './isoflow.js';
 import { noise } from './granular.js';
 import { streamMesh, streamRecipe } from './cargolook.js';
 import { GROUND } from './sim.js';
-import { KIND, gradeRadius, GRADES, stoneKind } from './materials.js';
+import { KIND, gradeRadius, GRADES, stoneKind, strengthAt, GROUND as media, restitution } from './materials.js';
 const cohesive = m => m===KIND.concrete || m===KIND.asphaltemulsion;
 const downAxis=new THREE.Vector3(0,-1,0);
 import { feet } from './contact.js';
@@ -66,7 +66,7 @@ const GRAV = 10.5;
 // a roof slides off it
 const MBODY = 56, MDRUM = 160, BODY_TOP = 2.0, ROOF_SLIDE = 1.6;
 // grain colours per kind of ground: dry, damp, soaked
-const GCOL = GROUND.map((g) => g.col.map((h) => new THREE.Color(h)));
+import {mineral} from './granular.js';
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const CATCH_AGE = 0.08;   // a grain is caught only after this long in the air (it starts at the lip, right by the load)
 const _cv = new THREE.Vector3();
@@ -283,11 +283,8 @@ export class Grains {
   }
 
   colour(i, moist, g = 0) {
-    const c = this._c, k = Math.max(0, Math.min(1, moist)), C = GCOL[g] || GCOL[0];
-    if (k < 0.5) c.copy(C[0]).lerp(C[1], k / 0.5); else c.copy(C[1]).lerp(C[2], (k - 0.5) / 0.5);
-    const j = 0.9 + this.rnd(g === 2 ? 0.3 : 0.16);   // gravel stones vary more, light and dark; a touch darker than the ground, so a grain reads against the sand under it
-    c.r *= j; c.g *= j; c.b *= j;
-    this.mesh.setColorAt(i, c);
+    const id=this.appearance[i];
+    this.mesh.setColorAt(i,mineral(this._c,g,moist,id));
     this.colorsDirty = true;
   }
 
@@ -662,7 +659,14 @@ export class Grains {
             // one hop: it skips off the sand and loses most of its speed
             this.bounced[i] = 1;
             y = g + this.r[i] * 0.6;
-            V[i3 + 1] *= -0.28; V[i3] *= 0.5; V[i3 + 2] *= 0.5; this.spin[i] *= 0.6;
+            const cell=s.cellAt(x,z),k=this.gm[i],grade=GRADES[k];
+            // The camera may cross an entire region during a single fall.
+            const wet=cell<0?s.sample(s.m,x,z):s.m[cell];
+            const packed=cell<0?s.sample(s.pack,x,z):s.pack[cell];
+            const bounce=restitution(k,s.materialAt(x,z),Math.max(this.moist[i],wet),packed);
+            V[i3 + 1]*=-bounce;
+            const retain=.84-.65*grade.friction;
+            V[i3]*=retain;V[i3+2]*=retain;this.spin[i]*=retain;
           } else {
             P[i3] = x; P[i3 + 2] = z;
             this.land(i, x, g, z);
@@ -689,9 +693,10 @@ export class Grains {
           if (V[i3 + 1] < 0) V[i3 + 1] = 0;
           // on the ground: it slides down a slope steeper than its kind lies at (damp sand stands steeper), else stops
           const gx = (s.drawnAt(x + e, z) - s.drawnAt(x - e, z)) / (2 * e), gz = (s.drawnAt(x, z + e) - s.drawnAt(x, z - e)) / (2 * e);
-          const sl = Math.sqrt(gx * gx + gz * gz), rest = 0.62 + Math.min(1, this.moist[i]) * 0.35;
+          const sl = Math.sqrt(gx * gx + gz * gz), mat=this.gm[i], grade=GRADES[mat],
+            rest=Math.tan(strengthAt(mat,media[mat].loose,this.moist[i])*Math.PI/180);
           if (sl > rest) { const a = GRAV * 0.5 * (sl - rest) / sl * dt; V[i3] -= gx * a; V[i3 + 2] -= gz * a; }
-          const f = Math.max(0, 1 - (14 + this.moist[i] * 10) * dt);
+          const f = Math.max(0, 1 - (3+17*grade.friction+grade.yieldShare*7+this.moist[i]*6)*dt);
           V[i3] *= f; V[i3 + 2] *= f;
           sp2 = V[i3] * V[i3] + V[i3 + 2] * V[i3 + 2];
         }
@@ -712,7 +717,7 @@ export class Grains {
         const gx = (s.heightAt(x + e, z) - s.heightAt(x - e, z)) / (2 * e);
         const gz = (s.heightAt(x, z + e) - s.heightAt(x, z - e)) / (2 * e);
         V[i3] += -gx * GRAV * 0.7 * dt; V[i3 + 2] += -gz * GRAV * 0.7 * dt;
-        const f = Math.max(0, 1 - 2.6 * dt);
+        const f = Math.max(0, 1 - (1+4.6*GRADES[this.gm[i]].friction+this.moist[i]*2)*dt);
         V[i3] *= f; V[i3 + 2] *= f;
         x = ox+Math.max(-lim, Math.min(lim, x-ox + V[i3] * dt)); z = oz+Math.max(-lim, Math.min(lim, z-oz + V[i3 + 2] * dt));
         if (nM && this.bodyHit(i, x, y, z, NaN, y, NaN, this.r[i], null)) { x = P[i3]; z = P[i3 + 2]; }
@@ -759,7 +764,7 @@ export class Grains {
     // send the GPU only the grains in use (the pool's live end), not all 720
     const im = this.mesh.instanceMatrix;
     im.clearUpdateRanges(); im.addUpdateRange(0, (hi + 1) * 16); im.needsUpdate = true;
-    if (this.colorsDirty) { this.mesh.geometry.attributes.recipe.needsUpdate = true; const ic = this.mesh.instanceColor; ic.clearUpdateRanges(); ic.addUpdateRange(0, (hi + 1) * 3); ic.needsUpdate = true; this.colorsDirty = false; }
+    if (this.colorsDirty) { this.mesh.geometry.attributes.mineralLayer.needsUpdate=this.mesh.geometry.attributes.recipe.needsUpdate = true; const ic = this.mesh.instanceColor; ic.clearUpdateRanges(); ic.addUpdateRange(0, (hi + 1) * 3); ic.needsUpdate = true; this.colorsDirty = false; }
     return this.alive > 0 || pts;
   }
 }

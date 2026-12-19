@@ -898,7 +898,7 @@ export class Machine {
     const pos = this.root.position;
     const nh = this.heading + dh;
     // the rear axle follows its own track (no swinging out of the tail); crawlers and articulated machines pivot mid-way
-    const pz = d > 0 ? this.spec.pivot || 0 : 0, mh = this.heading + dh / 2;   // (backing pivots mid-way: it keeps the steering simple)
+    const pz = d > 0 || this.transport ? this.spec.pivot || 0 : 0, mh = this.heading + dh / 2;   // (backing pivots mid-way: it keeps the steering simple)
     let nx = pos.x + Math.sin(this.heading) * pz + Math.sin(mh) * d - Math.sin(nh) * pz;
     let nz = pos.z + Math.cos(this.heading) * pz + Math.cos(mh) * d - Math.cos(nh) * pz;
     [nx, nz] = this.clampXZ(nx, nz);
@@ -916,6 +916,7 @@ export class Machine {
     movedNow(this);
     pos.x = nx; pos.z = nz;
     this.heading = wrapAngle(nh);
+    this.axleTravel=d;
     this.v = moved;
     this.turn = dh;
     this.reversing = d < 0;
@@ -1028,8 +1029,8 @@ export class Machine {
     const pos = this.root.position;
     if (!s.route && s.search) {
       // still thinking it over (a long plan runs a slice per frame): stand still meanwhile
-      const r = s.search.next();
-      if (!r.done) return 0;
+      const r = this.fleet?.mind?.plan(this,s) ?? s.search.next();
+      if (!r.done) {s.t-=dt;return 0;}
       s.search = null;
       return this.takeRoute(s, r.value, speed);
     }
@@ -1043,8 +1044,8 @@ export class Machine {
       } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < 0.3)) {
         s.routeDone = true; return undefined;
       }
-      s.search = routeSearch(this, goal, { lim: LIM, ignore: s.ignore, partial: true });
-      const r = s.search.next();
+      s.search = routeSearch(this, goal, { lim: LIM, ignore: s.ignore, partial: true, sliceMs:.65 });
+      const r = this.fleet?.mind?.plan(this,s) ?? s.search.next();
       if (!r.done) { s.maxT = (s.maxT || 0) + 1; return 0; }
       s.search = null;
       const out = this.takeRoute(s, r.value, speed);
@@ -1069,7 +1070,7 @@ export class Machine {
     const v = Math.min(rem, dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3));
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
     if (moved === 0 && v > 1e-6) return 0;   // something in the way: the blocked logic above deals with it
-    s.rd += v * this.grip;
+    s.rd += this.transport ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {
       s.ri++; s.rd = 0;
       // pushed off the plan (a bump, the edge, grip): plan again from here

@@ -1,9 +1,26 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'196-gravel4';
-const FILES = ['./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+const CACHE = PREFIX+'197-roadcrew';
+const FILES = ['./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
+  './src/strata.js',
+  './media/ground/asphalt_01_Diffuse.webp',
+  './media/ground/asphalt_01_nor_gl.webp',
+  './media/ground/brown_mud_03_Diffuse.webp',
+  './media/ground/brown_mud_03_nor_gl.webp',
+  './media/ground/forest_floor_Diffuse.webp',
+  './media/ground/forest_floor_nor_gl.webp',
+  './media/ground/gravel_stones_Diffuse.webp',
+  './media/ground/gravel_stones_nor_gl.webp',
+  './media/ground/mud_cracked_dry_03_Diffuse.webp',
+  './media/ground/mud_cracked_dry_03_nor_gl.webp',
+  './media/ground/river_small_rocks_Diffuse.webp',
+  './media/ground/river_small_rocks_nor_gl.webp',
+  './media/ground/rock_ground_Diffuse.webp',
+  './media/ground/rock_ground_nor_gl.webp',
+  './media/ground/sand_02_Diffuse.webp',
+  './media/ground/sand_02_nor_gl.webp',
   './src/earthlook.js', './src/waterlook.js',
   './media/ground/sandy_gravel_diff_1k.jpg',
   './media/ground/sandy_gravel_nor_gl_1k.jpg',

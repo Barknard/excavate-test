@@ -49,6 +49,7 @@ export class SimWindow {
     }
     this.job = null;           // the slide under way: { ax, d, cx0, cz0, incoming: [[cx, cz]], prepared }
     this.onShift = null;       // (ax, d, outgoing, incoming) after a shift (the terrains rebuild)
+    this.atRest=new Uint8Array(sand.nb*sand.nb);
     this.stats = { slides: 0, prepMs: 0, shiftMs: 0, maxPrepMs: 0, maxShiftMs: 0 };
   }
 
@@ -72,10 +73,14 @@ export class SimWindow {
     if (this.sites.sites.size) {
       const cx = Math.floor((x-MAP_X0)/CHUNK), cz = Math.floor((z-MAP_Z0)/CHUNK);
       const q = this.sites.owners.get(cz*NCX+cx)?.sand;
-      if (q && q.inside(x,z)) return q.sample(arr===s.h ? q.h : arr===s.w ? q.w : arr===s.m ? q.m : q.mat,x,z);
+      if (q && q.inside(x,z)) return q.sample(arr===s.h ? q.h : arr===s.w ? q.w : arr===s.m ? q.m : arr===s.pack ? q.pack : q.mat,x,z);
     }
     if (arr === s.h) return st.heightAt(x, z);
     if (arr === s.w) return st.waterAt(x, z);
+    if(arr===s.pack){
+      const grid=st.regionAt(x,z);
+      return grid.P[grid.cellOf(x,z)]??0;
+    }
     return arr === s.m ? st.moisture(x,z) : 0;
   }
 
@@ -239,6 +244,9 @@ export class SimWindow {
     if(!jump){shiftArray(this.touched, ax, d, SLOTS, 1); shiftArray(this.sig, ax, d, SLOTS, 1);}
     if (s.ice) { s.iceStale = true; s.iceVer++; }   // (row 95: the ice's cells moved; sim.js iceCells finds them again)
     this.place();
+    // On the overlapping seam retain sleeping and disturbed blocks separately.
+    const rest=this.atRest;
+    for(let b=0;b<rest.length;b++)rest[b]=s.wake[b]?0:1;
     // the new chunks come in
     let wet = false;
     for (let k=0;k<J.incoming.length;k++){
@@ -257,10 +265,22 @@ export class SimWindow {
         if (st.live) {
           const q=st.live.s, off=st.live.base+j*q.n;
           for (const name of LIVE_ARRAYS) s[name].set(q[name].subarray(off,off+S),b);
-        } else for (const name of FLOW_ARRAYS) s[name].fill(0, b, b + S);
+        } else for(const name of FLOW_ARRAYS){
+          const from=st.momentum?.[name];
+          if(from)s[name].set(from.subarray(a,a+S),b);
+          else s[name].fill(0,b,b+S);
+        }
       }
       for (let bj = sz * BS; bj < sz * BS + BS; bj++) for (const name of WATER_BLOCKS) s[name].fill(0, bj * nb + sx * BS, bj * nb + sx * BS + BS);
       if (s.fillRough) s.fillRough(sx * S, sz * S, sx * S + S, sz * S + S);
+      // Unworked landscape is already at rest. Edits still wake adjoining
+      // cells normally. Keep the old seam's real active flags on overlap.
+      for(let bj=sz*BS;bj<(sz+1)*BS;bj++){
+        const offset=bj*nb+sx*BS, calm=st.ambient&&!st.live;
+        rest.fill(calm?1:0,offset,offset+BS);
+        s.awake.fill(calm?0:1,offset,offset+BS);
+      }
+      st.momentum=null;
       wet = wet || st.wet;
       if (st.live) {
         for (let bj=sz*BS; bj<(sz+1)*BS; bj++)
@@ -270,13 +290,12 @@ export class SimWindow {
       st.live=null;
       this.sig[sz * SLOTS + sx] = st.sig;
     }
-    // wake the new chunks and the old edge beside them, so the seam settles; the new chunks' meshes are built whole
+    // Recount wet blocks along the new edge and the seam.
     const lo = ax === 'x' ? (d > 0 ? nb - BS - 1 : 0) : 0, hi = ax === 'x' ? (d > 0 ? nb - 1 : BS) : nb - 1;
     const lo2 = ax === 'z' ? (d > 0 ? nb - BS - 1 : 0) : 0, hi2 = ax === 'z' ? (d > 0 ? nb - 1 : BS) : nb - 1;
-    for (let bj = lo2; bj <= hi2; bj++) for (let bi = lo; bi <= hi; bi++) s.awake[bj * nb + bi] = 1;
+
     // the new chunks' water (and the seam's) is counted and woken; the water that stayed carries on as it was
-    s.waterAfterShift(lo, hi, lo2, hi2);
-    if (wet) this.calmSea(lo, hi, lo2, hi2);
+    s.waterAfterShift(lo, hi, lo2, hi2,rest);
     if (this.onShift) this.onShift(ax, d, outgoing, J.incoming);
   }
 

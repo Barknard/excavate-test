@@ -53,13 +53,14 @@ const JOBS = {
   snowplow: ['move', 'work'],
   rockbreaker: ['move', 'work'],
   flatbed: ['move', 'work'],
+  mobilecrane:['move','work'],
   crane: ['move', 'work'],
 };
 export function jobsFor(m) { return (m && JOBS[m.kind]) || []; }
 export function defaultJob(m) {
   const jobs = jobsFor(m);
   if (!jobs.length) return null;
-  if (m && m.kind === 'driller') return 'move';
+  if (m && (m.kind === 'driller'||m.kind==='mobilecrane')) return 'move';
   return jobs[0] === 'move' && jobs.length > 1 ? jobs[1] : jobs[0];
 }
 
@@ -595,7 +596,7 @@ class TaskWizard {
       const cur = R.job(m);
       for (const j of jobsFor(m)) {
         if (j === 'move' || j === 'drop' || j === 'team') continue;
-        const meta = j === 'work' ? WORK_META[m.kind] : null;
+        const meta = j === 'work' ? WORK_META[m.kind==='mobilecrane'?'crane':m.kind] : null;
         this.button(meta ? meta.svg : PICS[j], meta ? meta.colors : COLORS[j], meta ? meta.tip : TIP[j], () => {
           R.jobOf.set(m, j); if (m.setPour) m.setPour(j);
           R.light(m); if (R.onPick) R.onPick(m, j);
@@ -797,7 +798,7 @@ export class JobRing {
   syncWorkButton(m) {
     const b = this.buttons.work;
     if (!b) return;
-    const meta = (m && WORK_META[m.kind]) || null;
+    const meta = (m && WORK_META[m.kind==='mobilecrane'?'crane':m.kind]) || null;
     const svg = meta ? meta.svg : PICS.work;
     const colors = meta ? meta.colors : COLORS.work;
     const label = meta ? meta.label : LABEL.work;

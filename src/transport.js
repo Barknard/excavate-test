@@ -20,6 +20,7 @@ export class Transport {
     this.host=host;this.riders=[];this.queue=[];this.ramp=0;this.message='';
     this.open=false;this.unloading=false;this.task=null;
   }
+  get bogie(){return BOGIE;}
   get mind(){return this.host.fleet.mind;}
   get locked(){return this.open||this.ramp>0||!!this.task||this.queue.length>0;}
   get weight(){return this.riders.reduce((a,m)=>a+this.mind.profile(m).heft.mass,0);}
@@ -95,7 +96,7 @@ export class Transport {
     // Fan out, leaving the middle lane until the final machine.
     for(const side of (this.riders.length===1?[0,1,-1]:[1,-1,0])){
       for(const extra of [0,3,6,9]){
-        const d=STAGE+(side?2.9:0)+extra,x=side*4.8,p=this.point(d,x);
+        const d=STAGE+(side?2.9:0)+extra,x=side*4.05,p=this.point(d,x);
         if(!this.safe(p)||!this.clear(p,2.37))continue;
         if(!side && this.riders.length>1 && extra<6)continue;
         let ok=true;

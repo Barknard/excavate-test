@@ -109,6 +109,10 @@
     margin-left: calc(min(36vw, 300px) / -2); border: 3px solid #2a2118; border-radius: 10px; background: #fff3d6; overflow: hidden; box-sizing: border-box;
     opacity: 0; transition: opacity .6s ease; }
   #grow.live .gbar { opacity: .92; }
+  .boot-time { margin-top:14px; padding:7px 14px; border-radius:18px; color:#fff5dd; background:#202c2bda;
+    font:600 clamp(12px,1.6vw,15px)/1.3 system-ui; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #grow .boot-time { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom,0px) + min(6vh,44px) + 28px) }
+  #title.menu .boot-time, .boot-time:empty { display:none }
   #grow .gbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-right: 2px solid #2a2118;
     background: repeating-linear-gradient(-45deg, #ffc21a 0 12px, #2a2118 12px 24px); }
   @keyframes gr-drift { from { transform: scale(1); } to { transform: scale(1.09) translate(-1.6%, -1.1%); } }
@@ -175,7 +179,7 @@
 </style></head>
 <body>
 <canvas id="game"></canvas>
-<div id="title" aria-label="Excavate"><h1 aria-hidden="true"><span style="--i:0;--c:#ffc21a;--r:-14deg;--rr:-3deg">E</span><span style="--i:1;--c:#ff8a3d;--r:10deg;--rr:2deg">X</span><span style="--i:2;--c:#ff6f61;--r:-8deg;--rr:-2deg">C</span><span style="--i:3;--c:#7fd18f;--r:12deg;--rr:3deg">A</span><span style="--i:4;--c:#5fb8f0;--r:-10deg;--rr:-2deg">V</span><span style="--i:5;--c:#b69cf0;--r:9deg;--rr:2deg">A</span><span style="--i:6;--c:#ffc21a;--r:-12deg;--rr:-3deg">T</span><span style="--i:7;--c:#ff8a3d;--r:8deg;--rr:2deg">E</span></h1><div class="bar"><i></i></div><div class="pick">
+<div id="title" aria-label="Excavate"><h1 aria-hidden="true"><span style="--i:0;--c:#ffc21a;--r:-14deg;--rr:-3deg">E</span><span style="--i:1;--c:#ff8a3d;--r:10deg;--rr:2deg">X</span><span style="--i:2;--c:#ff6f61;--r:-8deg;--rr:-2deg">C</span><span style="--i:3;--c:#7fd18f;--r:12deg;--rr:3deg">A</span><span style="--i:4;--c:#5fb8f0;--r:-10deg;--rr:-2deg">V</span><span style="--i:5;--c:#b69cf0;--r:9deg;--rr:2deg">A</span><span style="--i:6;--c:#ffc21a;--r:-12deg;--rr:-3deg">T</span><span style="--i:7;--c:#ff8a3d;--r:8deg;--rr:2deg">E</span></h1><div class="bar"><i></i></div><div class="boot-time"></div><div class="pick">
 <button class="card" id="pickSandbox" style="--k:0" aria-label="Play in the sandbox"><span class="in"><span class="pic"><svg viewBox="0 0 200 150" aria-hidden="true">
   <rect width="200" height="150" fill="#bfe3f5"/>
   <path class="cloud" d="M26 40 a9 9 0 0 1 15 -7 a12 12 0 0 1 22 3 a8 8 0 0 1 1 16 h-36 a6.5 6.5 0 0 1 -2 -12z" fill="#fff"/>
@@ -256,11 +260,29 @@
 </svg><p>Turn sideways to play</p></div>
 <div id="nogl">This device's browser can't draw 3D graphics (WebGL 2 is off), so Excavate can't run here.</div>
 <script>
-  // loading progress for the title's bar: three quarters for the game's files arriving (counted as the browser fetches
-  // them), the rest from main.js as it builds the sandbox, full when the game is ready. The bar never runs ahead of it.
+  // Resource counts cover only bootstrapping. The regional generator reports its own completed rows.
   (function () {
-    var FILES = 32, seen = {}, n = 0, prog = 0.03;
-    function set(p) { prog = Math.max(prog, Math.min(1, p)); }
+    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.197.'+(/preserve=1/.test(location.search)?'valley':'yard');
+    var previous=0, started=performance.now(),estimate=0;
+    try { previous=+localStorage.getItem(key)||0; }catch(e){}
+    function set(p,stage) {
+      if(p<prog)return;
+      prog=Math.min(1,p);
+      if(stage)label=stage;
+      var ms=performance.now()-started;
+      if(p>=.31 && ms>500)estimate=ms/p;
+      if(p>=1 && !document.hidden)try{localStorage.setItem(key,String(Math.round(ms)));}catch(e){}
+    }
+    function timer(){
+      var ms=performance.now()-started;
+      var total=previous?(estimate ? .55*previous+.45*estimate : previous):estimate;
+      var left=Math.ceil((total-ms)/1000);
+      var eta=prog>=1?'':total&&left>0?' ~'+left+'s left':' '+Math.floor(ms/1000)+'s elapsed';
+      var text=label+'  ·  '+Math.floor(prog*100)+'%'+(eta?'  · '+eta:'');
+      document.querySelectorAll('.boot-time').forEach(el=>{if(el.textContent!==text)el.textContent=text;});
+      if(prog<1)setTimeout(timer,160);
+    }
+    timer();
     window.__loadStep = set;
     window.__loadProgress = function () { return document.body.classList.contains('ready') ? 1 : prog; };
     function count(list) {
@@ -268,11 +290,11 @@
         var u = list[i].name;
         if (!seen[u] && (u.indexOf('/src/') >= 0 || u.indexOf('/vendor/') >= 0)) { seen[u] = 1; n++; }
       }
-      set(0.75 * Math.min(1, n / FILES));
+      set(.17 * Math.min(1, n / FILES));
     }
     try {
       new PerformanceObserver(function (l) { count(l.getEntries()); }).observe({ type: 'resource', buffered: true });
-    } catch (e) { var tick = setInterval(function () { set(prog + 0.02); if (prog > 0.7) clearInterval(tick); }, 200); }
+    } catch (e) { /* Stage updates still work. */ }
   })();
   (function () {
     try { var c = document.createElement('canvas'), g = c.getContext('webgl2'); if (!g) throw 0; var lx = g.getExtension('WEBGL_lose_context'); if (lx) lx.loseContext(); }   // free the probe's GL context at once (iPad Safari allows only a few)
@@ -355,7 +377,7 @@
       g.id = 'grow'; g.setAttribute('aria-hidden', 'true');
       g.appendChild(svg.cloneNode(true));
       g.firstChild.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-      g.insertAdjacentHTML('beforeend', '<div class="gbar"><i></i></div>');
+      g.insertAdjacentHTML('beforeend', '<div class="gbar"><i></i></div><div class="boot-time"></div>');
       for (var k = 0, ev = ['pointerdown', 'touchstart', 'wheel']; k < ev.length; k++) g.addEventListener(ev[k], function (e) { e.stopPropagation(); }, { passive: true });
       document.body.appendChild(g);
       grown = g;
@@ -368,7 +390,8 @@
       var t0 = Date.now(), fill = g.querySelector('.gbar i'), shown = 0;
       (function grow() {
         var want = window.__loadProgress ? window.__loadProgress() : 1;
-        shown = Math.min(want, shown + Math.max(0.004, (want - shown) * 0.05));
+        shown = want;
+        if (fill) fill.style.transition="width .18s linear";
         if (fill) fill.style.width = (shown * 100).toFixed(1) + '%';
         if (ready() && shown >= 0.999 && Date.now() - t0 > 1600) { bye(g); return; }
         requestAnimationFrame(grow);
@@ -418,7 +441,8 @@
       (function grow() {
         // eases toward the real progress, so it moves smoothly even when everything arrived during the intro
         var want = window.__loadProgress ? window.__loadProgress() : 1;
-        shown = Math.min(want, shown + Math.max(0.006, (want - shown) * 0.06));
+        shown = want;
+        if (fill) fill.style.transition="width .18s linear";
         if (fill) fill.style.width = (shown * 100).toFixed(1) + '%';
         if (shown < 0.999 && !menu) requestAnimationFrame(grow);
       })();
@@ -544,8 +568,8 @@
     // Check the release URL after it starts so the browser checks this build now.
     window.addEventListener('load',function(){
       const badge=document.getElementById('build-badge');
-      if (badge && !badge.textContent.startsWith('b19.3a ') && navigator.onLine) {
-        navigator.serviceWorker.register('./sw.js?release=196',{updateViaCache:'none'}).catch(()=>{});
+      if (badge && !badge.textContent.startsWith('b19.4 ') && navigator.onLine) {
+        navigator.serviceWorker.register('./sw.js?release=197',{updateViaCache:'none'}).catch(()=>{});
       }
     },{once:true});
     navigator.serviceWorker.addEventListener('controllerchange', function () {

@@ -59,7 +59,7 @@ import { RoadLine, RoadGhost, ROAD } from './roadline.js';   // row 81: the road
 export const BRUSHES = { S: 0.3, M: 0.5, L: 0.8, XL: 1.3 };
 export const SIZES = ['S', 'M', 'L', 'XL'];
 export const TOOLS = ['shovel', 'push', 'bucket', 'water'];
-if (globalThis.location && /[?&]road=1/.test(globalThis.location.search || '')) TOOLS.push('road');   // row 81, testing
+TOOLS.push('road');
 
 const COMBO = ['R', 'L', 'R', 'L'], COMBO_GAP = 1500;
 const ASSIST_MS = 600;   // crew hook: a press on another machine held this long assists (assistPick)
@@ -600,7 +600,7 @@ export class Input {
       }
       if (this.isDrillMode(this.machine)) return;
       // the tower crane paints nothing: a drag is its job where the finger lifts (machineUp)
-      if (this.machine && this.machine.kind === 'crane') return;
+      if (this.machine && (this.machine.kind === 'crane'||this.machine.kind==='mobilecrane')) return;
       // paint the work patch: a fat stroke of orange marking paint, about as wide as the machine works
       const P = this.marker.paint;
       if (!P.painting) {
@@ -649,7 +649,7 @@ export class Input {
   toolUp(p, quick) {
     // toys hop, crabs hide, the gull flies off and the worker waves when tapped
     // (not with the crane picked: then a tap on a toy, rock or stick is for the hook)
-    const craneTap = p.mode === 'machine' && this.machine && this.machine.kind === 'crane';
+    const craneTap = p.mode === 'machine' && this.machine && (this.machine.kind === 'crane'||this.machine.kind==='mobilecrane');
     // (row 40) nor on a rock or a log the picked rock breaker or feller is about to work (workTap)
     const workPick = quick && p.cur && p.mode === 'machine' && !this.isMoveMode(this.machine) && !this.isDrillMode(this.machine) && !!this.pickWork(this.machine, p.cur, p.x, p.y);
     const poked = quick && p.cur && this.hooks.poke && !craneTap && !workPick ? this.hooks.poke(p.cur,p.mode) : false;
@@ -769,6 +769,14 @@ export class Input {
   }
   machineUp(p, quick) {
     const m = this.machine;
+    if(m?.kind==='mobilecrane'){
+      if(m.lifting){m.note('Hoist in motion · wait for the hook');return;}
+      if(m.held||!this.isMoveMode(m)){
+        const w=p.cur||this.worldAt(p.x,p.y);
+        if(w&&this.onMap(w)&&m.command(w)){this.audio.tock();this.hooks.commanded(m);}
+        return;
+      }
+    }
     if (!m) return;
     if (p.moveOrigin !== undefined && this.marker && this.marker.clearMovePreview) this.marker.clearMovePreview();
     if (this.isMoveMode(m)) {
@@ -1549,14 +1557,15 @@ export class Input {
     if (!R) return;
     this.roadDraw = null;
     let took = false;
+    if(!cancel && !R.line.ok)globalThis.excavate?.builder?.roadProject?.tell('Too short · draw at least 6 m');
     if (!cancel && R.line.ok) {
       const B = globalThis.excavate && globalThis.excavate.builder;
       const pts = R.line.pts.map((q) => ({ x: q.x, z: q.z }));
-      try { took = !!(B && typeof B.road === 'function' && B.road({ pts, widths: { ...ROAD } })); } catch (err) { took = false; }
+      try { took = !!(B && typeof B.road === 'function' && B.road({ pts, widths: { ...ROAD } })); } catch (err) { console.error(err); took = false; }
       playlog.event && playlog.event('road', { len: +R.line.length.toFixed(1), took });
     }
     // handed over: the build's own plan takes its place (kept a moment so there is no gap); otherwise it fades now
-    R.ghost.holdT = took ? 1.5 : 0;
+    R.ghost.holdT = took ? .42 : 0;
     this.roadGhosts.push(R.ghost);
     this.hooks.wake();
   }

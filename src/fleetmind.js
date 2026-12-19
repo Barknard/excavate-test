@@ -10,6 +10,31 @@ export class FleetMind {
     this.fleet=fleet;
     this.assignments=new Map();
     this.lanes=new Map();
+    this.routes=new Map();
+    this.completed=new WeakMap();
+  }
+  // A single fair queue per *display frame*, even on a four-tick catch-up.
+  // Only run searches requested by a live drive step. A cancelled order
+  // cannot install a stale plan on a different machine or a later order.
+  beginFrame(ms=2.4){
+    this.scheduled=true;
+    const end=performance.now()+ms;
+    while(this.routes.size && performance.now()<end){
+      const [search,job]=this.routes.entries().next().value;
+      this.routes.delete(search);
+      if(job.step[job.field]!==search || !job.m.steps.includes(job.step))continue;
+      const r=search.next();
+      if(r.done)this.completed.set(search,r);
+      else this.routes.set(search,job);
+    }
+  }
+  plan(m,step,field="search"){
+    const search=step[field];
+    if(!this.scheduled)return search.next();
+    const result=this.completed.get(search);
+    if(result){this.completed.delete(search);return result;}
+    if(!this.routes.has(search))this.routes.set(search,{m,step,field});
+    return {done:false};
   }
   profile(m){return profileOf(m);}
   idle(m){
@@ -48,12 +73,11 @@ export class FleetMind {
     this.lanes.set(owner,points);return true;
   }
   // Use the same discs for rechecking moving traffic as for planning.
-  clearStep(m,x,z){
-    const r=this.profile(m).size.box.hx;
+  clearStep(m,x,z,r=this.profile(m).size.box.hx){
     for(const o of this.fleet){
       if(o===m||o.carrier)continue;
       const q=o.root.position;
-      if(Math.hypot(q.x-x,q.z-z)>(o.transport?22:9))continue;
+      if(Math.hypot(q.x-x,q.z-z)>(o.transport?22:Math.max(9,(o.radius||2)+r+1)))continue;
       const sn=Math.sin(o.heading),cs=Math.cos(o.heading);
       for(const [d,w,u] of feet(o)){
         const dx=x-q.x-d*sn-u*cs,dz=z-q.z-d*cs+u*sn;
@@ -66,7 +90,7 @@ export class FleetMind {
   // The caller can resume the bounded search on subsequent simulation ticks.
   *approach(m,goal,blocked=[]){
     const p=m.root.position,s=m.sand,profile=this.profile(m);
-    const radius=Math.max(.74,profile.size.box?.hx||1);
+    const radius=Math.max(.74,(profile.size.box?.hx||1)+.35);
     const start={x:p.x,z:p.z,g:0,rank:0,h:m.heading};
     const length=Math.hypot(goal.x-p.x,goal.z-p.z);
     const step=Math.max(.74,length/92), lim=(s.bound||s.size/2)-radius-.4;
@@ -85,7 +109,7 @@ export class FleetMind {
       if(blocked.some(a=>(x-a.x)**2+(z-a.z)**2<a.r*a.r))return false;
       for(const b of BANKS){
         const u=(x-b.x)*b.dz-(z-b.z)*b.dx,v=(x-b.x)*b.dx+(z-b.z)*b.dz;
-        if(Math.abs(u)<2.5*b.keys.length+radius && Math.abs(v)<2.5+radius)return false;
+        if(Math.abs(u)<5*b.keys.length+radius && Math.abs(v)<5+radius)return false;
       }
       const zone=zones.get(id(Math.floor(x/span),Math.floor(z/span)));
       if(zone)for(const d of zone)if((x-d.x)**2+(z-d.z)**2<d.r*d.r)return false;

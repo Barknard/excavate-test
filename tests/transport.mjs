@@ -73,9 +73,9 @@ test('a wet, obstructed or moving loading site rejects extension and an empty ra
 test('both orientations of bulk bins support dispatch, restock, layered cuts and a fixed floor',async()=>{
   const {seedYard,pileRecipes,binWall}=await import('../src/biomes.js');
   const {depotTake,depotDump}=await import('../src/team.js');
-  const s=new Sand(512,64),piles=pileRecipes(123),fleet=[];
+  const s=new Sand(768,128),piles=pileRecipes(123),fleet=[];
   s.h.fill(3.5);s.binBase=new Float32Array(s.h.length);
-  seedYard(s,s.n,0,-32,-32,s.n,s.dx,piles,3.5);
+  seedYard(s,s.n,0,-64,-64,s.n,s.dx,piles,3.5);
   fleet.depot={piles,amount:()=>50,full:()=>50};
   for(const p of piles){
     const take=depotTake(fleet,s,0,0,p.kind);
@@ -88,7 +88,7 @@ test('both orientations of bulk bins support dispatch, restock, layered cuts and
     const parts=new Float64Array(GROUND.length),mo={};
     const got=s.cutBelow(p.x,p.z,.55,3.1,1000,mo,{parts});
     assert.ok(got>0 && parts[p.kind]>got-.001,p.name);
-    const x=p.x-2.5*p.dx,z=p.z-2.5*p.dz;
+    const x=p.x-p.r*p.dx,z=p.z-p.r*p.dz;
     assert.ok(binWall(x,z));
     const k=s.cellAt(x,z),base=s.h[k];
     s.cutBelow(x,z,.45,0,1000,mo);

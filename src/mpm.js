@@ -120,7 +120,7 @@ export class Mpm {
     const s = this.sand, PV = PVOL / (s.dx * s.dx);
     let put = 0;
     const k = Math.max(1, Math.round(vol / PV));
-    const m = mat >= 0 ? mat : s.inside(x, z) ? s.materialAt(x, z) : 0;
+    const m = mat >= 0 ? mat : s.materialAt(x, z);
     // (row 98: each kind's own friction, damp and soaked, from materials.js phi, as the height field uses)
     const al = alphaOf(GROUND[m] ? frictionTan(m, moist) : 0.75);
     let ri = -1;
@@ -282,13 +282,19 @@ export class Mpm {
     this.still[i] = this.still[l]; this.age[i] = this.age[l]; this.rc[i] = this.rc[l]; this.tint[i] = this.tint[l]; this.dn[i] = this.dn[l];
   }
 
+  // Use the same ownership rule as ballistic grains across camera jumps.
+  settleParcel(x,z,r,volume,moist,kind){
+    const main=this.sand;
+    const s=main.inside(x,z)?main:main.far?.sites?.at(x,z,true);
+    if(s?.inside(x,z))s.addMound(x,z,r,volume,moist,kind,true);
+    else this.dropped+=volume;
+  }
   // a point goes back into the ground under it (or into its catcher)
   melt(i) {
     const s = this.sand, i3 = i * 3, x = this.x[i3], z = this.x[i3 + 2];
     const ri = this.rc[i];
     if (ri >= 0) { const to = this.recv[ri]; if (to) to.incoming = Math.max(0, (to.incoming || 0) - this.vol[i]); }
-    if (s.inside(x, z)) s.addMound(x, z, DX * 0.7, this.vol[i], this.moist[i], this.mat[i], true);
-    else this.dropped += this.vol[i];
+    this.settleParcel(x,z,DX*.7,this.vol[i],this.moist[i],this.mat[i]);
     this.melted++;
     this.remove(i);
   }
@@ -368,7 +374,7 @@ export class Mpm {
   step(dt, body = null) {
     this.toolsFrame(body && body.fleet, dt);
     // a push that ended with less than a point's sand owed: that sand goes back into the ground where the blade was
-    if (this.owe > 0 && (this.oweAge += dt) > 0.25) { const o = this.oweP; if (this.sand.inside(o[0], o[1])) this.sand.addMound(o[0], o[1], DX, this.owe, o[2], o[3], true); this.owe = 0; }
+    if (this.owe > 0 && (this.oweAge += dt) > 0.25) { const o = this.oweP; this.settleParcel(o[0],o[1],DX,this.owe,o[2],o[3]); this.owe = 0; }
     if (!this.n) { if (this.mesh.count) { this.mesh.count = 0; this.mesh.visible = false; this.skin.visible = false; } return false; }
     const t0 = performance.now();
     this.frame++;
@@ -747,7 +753,7 @@ export class Mpm {
       streamRecipe(M,i,this.mat[i],w,true);
       this.grainTint(gc,w).multiplyScalar(0.92 + this.tint[i] * 0.16); M.setColorAt(i, c);
     }
-    M.geometry.attributes.recipe.needsUpdate=true;
+    M.geometry.attributes.mineralLayer.needsUpdate=M.geometry.attributes.recipe.needsUpdate=true;
     M.count = this.n; M.visible = this.n > 0;
     M.instanceMatrix.needsUpdate = true; if (M.instanceColor) M.instanceColor.needsUpdate = true;
   }

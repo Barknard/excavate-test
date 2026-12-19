@@ -7,7 +7,7 @@ import { DECK, TAIL, PIN, BOGIE, HEIGHT, RUN, followHitch, Transport } from '../
 const sea=0x058487, ember=0xb93421;
 function profile(kind,label,short){
   return {...TRUCK_COMMON,kind,label,short,action:'transport',alwaysLit:true,
-    speed:short?3.55:3.25,turnR:short?4.35:5.25,pivot:PIN,
+    speed:short?3.55:3.25,turnR:short?5.35:6.55,pivot:PIN,
     voice:{kind:'diesel',pitch:short?.81:.69,gain:short?.47:.51},
     halfSize:{x:1.16,y:2.65,z:short?2.35:2.81},boxOffset:{x:0,y:0,z:short?0:.46},
     discs:[[short?1.35:2.24,1.05],[.58,1.08],[PIN,1.12]],radius:short?2.5:3.32};
@@ -113,23 +113,29 @@ export class Cabover extends TruckBase{
     const t=this.transport;
     if(t.locked){this.v=this.turn=0;return 0;}
     const bend=wrapAngle(this.heading-this.towAngle);
-    const share=(d<0?.62:1)/(1+.11*t.weight+.19*Math.abs(bend));
+    const curve=Math.min(1,Math.abs(dh/Math.max(.00001,Math.abs(d)))*this.spec.turnR);
+    const share=(d<0?.55:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
+    this.axleTravel=0;
     const turn=clamp(dh,-Math.abs(d)/this.spec.turnR,Math.abs(d)/this.spec.turnR);
     // Prevent backing into a jackknife. Steer out or pull forward.
-    if(d<0 && Math.abs(bend)>1.02 && turn*bend>=0){this.v=this.turn=0;return 0;}
+    if(d<0 && Math.abs(bend)>1.02 && turn*bend>=0){this.v=this.turn=0;this.blockT+=this.dt;return 0;}
     const steer=clamp(turn*share,Math.min(0,-1.07-bend),Math.max(0,1.07-bend));
     return super.moveBy(d*share,steer,s,back);
   }
   animate(dt){
     super.animate(dt);
-    const k=clamp(this.kappa,-1/this.spec.turnR,1/this.spec.turnR),L=this.spec.short?2.47:3.3;
-    for(const [w,side] of [[this.wFL,1],[this.wFR,-1]])w.rotation.y=Math.atan2(L*k,1-side*.88*k);
+    const k=clamp(this.v && this.axleTravel ? this.turn/this.axleTravel : 0,-1/this.spec.turnR,1/this.spec.turnR),L=this.spec.short?2.47:3.3;
+    this.steerAxle??=0;
+    this.steerAxle+=clamp(k-this.steerAxle,-.69*dt,.69*dt);
+    const steer=this.steerAxle;
+    this.wFL.rotation.y=Math.atan2(L*steer,1-.88*steer);
+    this.wFR.rotation.y=Math.atan2(L*steer,1+.88*steer);
   }
   align(){
     this.root.updateMatrixWorld(true);
     const pin=this.deck.getWorldPosition(point);
     const state=followHitch(this.tow,pin,this.heading);
-    this.towAngle=state.heading;this.tow=state;
+    this.towAngle=state.heading;this.tow=state;this._feetF=-1;
     const rear=this.sand.heightAt(state.x,state.z)+HEIGHT;
     const pitch=clamp(Math.atan2(rear-pin.y,BOGIE),-.29,.29);
     this.deck.quaternion.copy(this.root.quaternion).invert().multiply(new T.Quaternion().setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));

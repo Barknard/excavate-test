@@ -298,7 +298,8 @@ export class WellDriller extends Machine {
   // water geyser + valve audio), retract auger (0.45 s), raise outriggers & tilt mast back (0.75 s)
   drillSteps(x, z) {
     const [tx, tz] = this.clampXZ(x, z, 0.8);
-    let collarGrade;
+    let collarGrade,contact=null;
+    const tip=new THREE.Vector3();
     const [bx, bz] = this.drillTipWorld();
     const steps = [];
     if (Math.hypot(bx - tx, bz - tz) > 0.45) {
@@ -318,21 +319,29 @@ export class WellDriller extends Machine {
           this.pose.mast = 0;
           this.pose.out = 1;
           this.pose.head = lerp(DR.HEAD_TOP, DR.HEAD_BOT, ease(k));
-          const sand = this.sand, mo = this.mo;
-          if (s.g0 === undefined && sand && sand.inside(tx, tz, 0.3)) s.g0 = collarGrade = sand.heightAt(tx, tz);
-          const i = Math.min(5, Math.floor(k * 6));
-          if (i !== (s.i ?? -1)) {
-            s.i = i;
-            if (sand && sand.inside(tx, tz, 0.3)) {
-              const g = sand.heightAt(tx, tz);
-              const targetY = Math.max(0.05, Math.min(g - 0.08, (s.g0 ?? g) - 0.55 * ((i + 1) / 6)));
-              const got = sand.bore(tx,tz,.42,targetY,8,mo);
-              if (this.particles && this.particles.spray) this.particles.spray({ x: tx, y: g + 0.08, z: tz }, 6, got > 0 ? mo.mat : undefined);
-              if (this.particles && this.particles.dust) this.particles.dust({ x: tx, y: g + 0.12, z: tz }, 2);
-              if (this.terrain) this.terrain.stamp(tx, tz, this.heading + i * 0.7, 0.32, 0.32, 0.28);
+          // Evaluate this frame's pose before reading the bit. The carbide
+          // pilot is centred 1.60 m below the drive and extends another .07.
+          this.dmast.rotation.x=0;
+          this.dhead.position.y=this.pose.head;
+          this.dauger.localToWorld(tip.set(0,-1.67,0));
+          const sand=this.sand, x=tip.x, z=tip.z;
+          if(sand?.inside(x,z,.32)){
+            const g=sand.heightAt(x,z);
+            const penetration=g-tip.y;
+            if(penetration>.002 && (s.lastCut===undefined || s.lastCut-tip.y>.033 || k>=1)){
+              const radius=Math.min(.265,.09+Math.max(0,(collarGrade??g)-tip.y)*.57);
+              const got=sand.bore(x,z,radius,Math.max(.05,tip.y),8,this.mo);
+              if(got>0){
+                s.lastCut=tip.y;
+                collarGrade??=g;
+                contact={x,z};
+                this.particles?.spray?.({x,y:g+.025,z},Math.min(4,Math.ceil(got*3)),this.mo.mat);
+                if(!s.struck || s.struck-tip.y>.11){
+                  this.audio?.tock?.();s.struck=tip.y;
+                  this.shake=Math.max(this.shake,.1);
+                }
+              }
             }
-            if (this.audio && this.audio.tock) this.audio.tock();
-            this.shake = Math.max(this.shake, 0.22);
           }
           if (k >= 1) this.spinVel = 12;
           this.work = 0.95;
@@ -341,16 +350,17 @@ export class WellDriller extends Machine {
       },
       {
         k: 'call', fn() {
-          const sand = this.sand;
+          if(!contact)return;
+          const sand = this.sand, {x:tx,z:tz}=contact;
           if (sand && sand.inside(tx, tz, 0.3)) {
             const g = sand.heightAt(tx, tz);
-            if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx,tz,12,collarGrade);
+            if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx,tz,12,collarGrade,true);
             if (this.particles && this.particles.water) {
               for (let i = 0; i < 14; i++) {
                 this.particles.water({ x: tx + (Math.random() - 0.5) * 0.25, y: g + 0.18 + Math.random() * 0.25, z: tz + (Math.random() - 0.5) * 0.25 }, { x: Math.random()-0.5, y: 1.7 + Math.random(), z: Math.random()-0.5 }, 1);
               }
             }
-            if (this.particles && this.particles.spray) this.particles.spray({ x: tx, y: g + 0.15, z: tz }, 8);
+            // The water jet is separate from actual spoil emitted at the cutting point.
           }
           if (this.audio && this.audio.valve) this.audio.valve();
           this.shake = Math.max(this.shake, 0.28);

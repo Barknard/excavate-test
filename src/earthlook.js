@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import {surfaceMaps,strataGLSL} from './strata.js';
 import { gravelTones, rubbleTones } from './materials.js';
 
 // CC0 Poly Haven scans, see REALISM.md. Use raw colour as a relative reflectance
 // signal so that the simulation still owns material colour, moisture and compaction.
 export const scanLevel = {value:1};
-const scans = {uScanLevel:scanLevel, uScansReady:{value:0}};
+const scans = {...surfaceMaps,uScanLevel:scanLevel, uScansReady:{value:0}};
 let started = false;
 export function earthMaps() {
   if (started) return scans;
@@ -38,6 +39,7 @@ function mineralShader(rows){
 // One grain model for tool-local and world-space surfaces. Derivatives
 // arrive before the distance cutoff so the mip level stays stable on pans.
 export const pourGrain = `
+${strataGLSL}
 vec3 gravelTint(vec4 gv) {
   float tone=gv.g;
   vec3 stTone=${mineralShader(gravelTones)};
@@ -47,7 +49,8 @@ vec3 rubbleTint(float tone) {
   return ${mineralShader(rubbleTones)};
 }
 float pourSheen(float grit,float paste,float wet,float pore) {
-  return .009+.014*grit+(.19+.39*paste)*pow(clamp(wet,0.,1.),2.)*(.4+.6*pore);
+  float film=smoothstep(.29,.96,wet)*(.12+.88*smoothstep(.23,.84,pore));
+  return .002+.004*grit+(.095+.32*paste)*film;
 }
 void pouredTexture(vec2 bed,vec2 pebble,vec2 dx,vec2 dy,vec4 gv,float nearBed,
     float sandOrPaste,float paste,float chips,float roundness,float fibres,float grit,
@@ -58,6 +61,23 @@ void pouredTexture(vec2 bed,vec2 pebble,vec2 dx,vec2 dy,vec4 gv,float nearBed,
   vec4 fibre=textureGrad(uSoilTex,fibreUV*bed,fibreUV*dx,fibreUV*dy);
   vec4 chipsFine=textureGrad(uGravelTex,bed*3.65,dx*3.65,dy*3.65);
   rgb*=1.+sandOrPaste*nearBed*(.54*(fleck.g-.5)+.23*(chipsFine.r-.78))*(1.-smoothstep(.86,1.,paste));
+  // Give fractured aggregate a broken edge, peat a directional
+  // fibre field, and fines a finer diffuse surface without new samples.
+  float fracture=chips*(1.-roundness)*(1.-paste);
+  // Binder fills narrow voids first. Keep coarse chip faces proud until a
+  // roller closes the remaining cavities. The same field follows the bed.
+  float hotMix=smoothstep(.76,.98,chips)*(1.-smoothstep(.32,.62,paste));
+  if(hotMix>.002){
+    vec4 coated=textureGrad(uGravelTex,bed*1.65,dx*1.65,dy*1.65);
+    float pockets=smoothstep(.29,.88,coated.r+.21*(fleck.r-.5));
+    float coat=nearBed*hotMix;
+    rgb*=mix(1.,(.55+.62*pockets)*(.63+.79*coated.g),coat);
+    relief+=coat*1.08*(coated.ba-.5);
+  }
+  float seam=smoothstep(.14,.48,gv.r+.17*(fleck.r-.5));
+  rgb*=1.+nearBed*(fracture*(.29*seam-.22)+fibres*.45*(fibre.g-.55)
+       +sandOrPaste*(1.-paste)*.16*(chipsFine.g-.5));
+  relief+=nearBed*(fracture*.61*(gv.ba-.5)+fibres*.85*(fibre.ba-.5));
   float mottling = (fleck.g-.5)*(.31+.45*grit) + (fleck.r-.74)*.23;
   rgb *= 1.+nearBed*(mottling*(1.-paste)+chips*(gv.r-.82)*.66+
     fibres*(1.18*(fibre.r-.67)+.81*(fibre.g-.48)));
@@ -144,6 +164,11 @@ export const earthSurface = `
       wetSheen += sWet*sWet*(.3+.24*(1.-ridges))*earthMask*detail;
     }
   }
+  vec2 scansSlope=vec2(0.);
+  float scanMix=detail*(1.-vColor.g)*(1.-w8)*(1.-w4)*(.72+.28*loose);
+  depositScan(earthUV,uvX,uvY,vSurfaceRecipe,vec3(w2,w6+w7,w9),vGrading.w,sWet,
+    scanMix*(1.-.81*smoothstep(.15,.6,wall)),vPack,macT.r,diffuseColor.rgb,scansSlope);
+  bumpXYZ.xz+=scansSlope;
   // Curvature uses actual neighbouring heights. Rolling smooths a loose ridge.
   vec3 bed = vec3(vXZ.x,vH,vXZ.y);
   vec3 facet = cross(dFdx(bed),dFdy(bed));

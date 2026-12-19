@@ -1,6 +1,19 @@
 // A radial motor pool. Empty sectors become through lanes. Reserve the
 // departure corridor as well as the parked footprint before shuffling bays.
 export function planDepot(sand,random,count,piles) {
+  if(piles.length){
+    // A clear central court, four cross aisles and loading space at both ends.
+    const bays=[];
+    for(const side of [-1,1]){
+      for(let i=-3;i<=3;i++)bays.push({x:6*i,z:18*side,heading:side>0?Math.PI:0});
+      for(let i=-2;i<=2;i++)bays.push({x:side<0?-16.2:18,z:6*i,heading:-side*Math.PI/2});
+    }
+    for(const bay of bays){bay.x*=2;bay.z*=2;}
+    for(let i=bays.length-1;i>0;i--){
+      const j=Math.floor(random()*(i+1));[bays[i],bays[j]]=[bays[j],bays[i]];
+    }
+    return bays;
+  }
   const start=random()*Math.PI*2;
   let best=[];
   for(const [n,r] of [[24,16.75],[25,16.55],[24,15.86],[26,17.7],[28,19],[30,20.4],[32,21.6]]) {

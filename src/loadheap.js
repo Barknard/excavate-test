@@ -31,7 +31,7 @@ import { GrainLayer, field, noise } from './granular.js';
 import { SoftLoad, softKind } from './softload.js';
 import { Paste } from './paste.js';
 import { cargoMaterial, cargoTypes } from './cargolook.js';
-import { GROUND, GRADES, strengthAt, stoneKind } from './materials.js';
+import { GROUND, GRADES, strengthAt, stoneKind, depositShape, depositWeight } from './materials.js';
 
 const _c = new THREE.Color(), _wet = new THREE.Color(), _hv = new THREE.Vector3();
 // slosh: a lean (push over g) under SLOSH_HOLD spills nothing; past it, this share of an edge's sand over the wall per
@@ -209,7 +209,8 @@ export class LoadHeap {
     const cA = .018 * Math.min(this.dx,this.dz) * (1-paste) * (g.coh || 2) * (0.5 + Math.min(1, moist) * 1.5) * this.cf;   // (this.cf: each pour packs its own way)
     // Distribute bulk prefills over their footprint. A whole bite arriving
     // in a single frame should never build a needle several metres high.
-    const r = Math.max(Math.max(this.dx,this.dz)*this.pr*this.rk*(.85+this.rnd()*.3),
+    const form=depositShape(mat,moist);
+    const r = form.width*Math.max(Math.max(this.dx,this.dz)*this.pr*this.rk*(.85+this.rnd()*.3),
       Math.min(this.w,this.l)*(.68*Math.sqrt(vol/this.cap)+.46*paste));
     const ci = (x + this.w / 2) / this.dx - 0.5, cj = z / this.dz - 0.5;
     const elongation=this.ea*(1+grade.spread*(.16+.66*noise(this.seed+53)));
@@ -219,8 +220,9 @@ export class LoadHeap {
     for (let j = Math.max(0, Math.floor(cj) - rc); j <= Math.min(nz - 1, Math.ceil(cj) + rc); j++) for (let i = Math.max(0, Math.floor(ci) - rc); i <= Math.min(nx - 1, Math.ceil(ci) + rc); i++) {
       const ex = (i - ci) * this.dx, ez = (j - cj) * this.dz, eu = ex * this.ec + ez * this.es, ev = ez * this.ec - ex * this.es;
       const q=j*nx+i;
-      const d=Math.hypot(eu/elongation,ev*elongation)/(r*(1+grade.spread*.6*this.patch[q]));
-      const wv=d<1 ? (1-d)*(.8+.4*this.rnd())*(1+grade.spread*1.45*this.hummock[q]) : 0;
+      const ax=Math.abs(eu/elongation),az=Math.abs(ev*elongation);
+      const d=((1-form.block)*Math.hypot(ax,az)+form.block*Math.max(ax,az))/(r*(1+grade.spread*.6*this.patch[q]));
+      const wv=d<1 ? depositWeight(d,this.hummock[q],form)*(.8+.4*this.rnd()) : 0;
       T[q] = wv; sw += wv;
     }
     if (sw <= 0) { const i = Math.min(nx - 1, Math.max(0, Math.round(ci))), j = Math.min(nz - 1, Math.max(0, Math.round(cj))); T[j * nx + i] = 1; sw = 1; }

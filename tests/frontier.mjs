@@ -12,9 +12,9 @@ function setup(){
   s.far=w;s.bound=876;w.loadAll();
   return {s,w};
 }
-function move(w,x,z){
+function move(w,x,z,limit=17){
   let ticks=0;
-  while(w.update(x,z))assert.ok(++ticks<=17);
+  while(w.update(x,z))assert.ok(++ticks<=limit);
   assert.ok(w.sand.inside(x,z,2));
 }
 test('100x Preserve uses a fixed-size local simulation, retaining edits across disjoint regions',()=>{
@@ -48,25 +48,28 @@ test('open-front bunkers retain a fresh deposit and do not count the divider as 
   assert.deepEqual(bins.slice(0,4).map(p=>p.name),['sand','soil','gravel','rock']);
   const volume=p=>{
     let v=0;
-    for(let i=-19;i<19;i++)for(let j=-19;j<19;j++){
+    for(let i=-37;i<37;i++)for(let j=-37;j<37;j++){
       const k=s.cellAt(p.x+(i+.5)*s.dx,p.z+(j+.5)*s.dx);
       v+=Math.max(0,s.h[k]-BASE)*s.dx*s.dx;
     }
     return v;
   };
   for(const p of bins){
+    move(w,p.x,p.z,30);
     assert.equal(s.materialAt(p.x,p.z),p.kind,p.name);
     assert.ok(volume(p)>20,p.name+" "+volume(p));
-    assert.equal(s.rock[s.cellAt(p.x-p.dx*2.5,p.z-p.dz*2.5)]>BASE+2,true);
-    assert.ok(s.h[s.cellAt(p.x+p.dx*2.6,p.z+p.dz*2.6)]<=BASE+.01);
+    assert.equal(s.rock[s.cellAt(p.x-p.dx*p.r,p.z-p.dz*p.r)]>BASE+2,true);
+    assert.ok(s.h[s.cellAt(p.x+p.dx*3,p.z+p.dz*3)]<=BASE+.01);
   }
-  const [sand,soil]=bins, before=volume(sand),adjacent=volume(soil);
-  s.addMound(-6.15,-8.1,.82,44,.1,KIND.sand,true);
+  const [sand,soil]=bins;
+  move(w,sand.x,sand.z,30);
+  const before=volume(sand),adjacent=volume(soil);
+  s.addMound(sand.x-.6*sand.dx+1.35*sand.dz,sand.z-.6*sand.dz-1.35*sand.dx,.82,44,.1,KIND.sand,true);
   assert.ok(volume(sand)>before+.6);
   assert.equal(volume(soil),adjacent);
   const amount=volume(sand);
   s.dirty.fill(1);w.noteChanges();
-  move(w,-781,736);move(w,0,0);
+  move(w,-781,736);move(w,sand.x,sand.z,30);
   assert.equal(volume(sand),amount);
 });
 
@@ -94,4 +97,26 @@ test('regional centres, catchment and routes extend well outside the depot at bo
   assert.ok(s.riverCN>1500 && s.riverFlow);
   s.setRiver(null);
   assert.ok(s.vx.every(x=>!x)&&s.vz.every(x=>!x));
+});
+test('ambient river stays balanced across camera travel, and an actual disturbance wakes it',()=>{
+  const {s,w}=setup(),r=w.store.world.river;
+  const [x,z]=r.pts[Math.floor(r.pts.length*.5)];
+  move(w,x,z);
+  const river={pts:r.pts,current:w.store.current,live:true,background:true,
+    src:[{x,z,ws:s.heightAt(x,z)+s.sample(s.w,x,z),q:r.flow,r:1}]};
+  s.setRiver(river);
+  const k=s.cellAt(x,z),depth=s.w[k];
+  assert.ok(depth>0 && s.riverCN>500);
+  for(let i=0;i<15;i++)s.step(1/60);
+  assert.equal(s.waterOn,false);
+  assert.equal(s.w[k],depth);
+  s.addWater(x,z,.85,5);s.step(1/60);
+  assert.ok(s.waterOn && s.w[k]>depth);
+  s.dirty.fill(1);w.noteChanges();
+  const elevated=s.w[k],motion=s.ux[k];
+  move(w,0,0);move(w,x,z);
+  const kk=s.cellAt(x,z);
+  assert.equal(s.w[kk],elevated);
+  assert.equal(s.ux[kk],motion);
+  assert.ok(s.waterOn);
 });
