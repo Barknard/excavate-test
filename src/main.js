@@ -146,7 +146,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.52);color:#fff8ec;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.4 · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.5 · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -451,7 +451,8 @@ function layoutCamera() {
   }
   const want = Math.max(.65, dprCap() - (store.data.quality === 'auto' ? quality.drop : 0));
   if (Math.abs(want - dpr) > 1e-3) { dpr = want; renderer.setPixelRatio(dpr); }
-  renderer.setSize(w, h, false);
+  // Projection changes do not need a new WebGL drawing buffer.
+  if(canvas.width!==Math.floor(w*dpr)||canvas.height!==Math.floor(h*dpr))renderer.setSize(w,h,false);
   canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
   if (cam.view === 'whole') cam.perspective = false;
   terrain.contour.value = cam.perspective || store.data.contours === false ? 0 : 1;
@@ -948,9 +949,17 @@ function frameBody(now) {
   if (terrain.updateMarks(dt)) busy = true;
   if (daylight.justEnded) { daylight.justEnded = false; endOfDay(); busy = true; }
 
+  const slidesBefore=preserve?.win.stats.slides;
   if (preserve) busy = preserve.update() || busy;   // the preserve's window slides and far ground (before terrain.update)
-  scatter.update(false);
-  scatter.closePieces(cam,tier());
+  // These instances and their contact texture are in world space.
+  // Retain the last good batch for the frame that moves the solver.
+  if(slidesBefore===preserve?.win.stats.slides){
+    scatter.update(false);
+    scatter.closePieces(cam,tier());
+  }else{
+    scatter.closeDirty=true;
+    busy=true;
+  }
   const tuft = scatter.grassMesh;
   tuft.visible = tuft.count>0 && cam.view!=='whole' && cam.span<46 && (tier()!==0 || cam.span<22);
   terrain.update();
@@ -1045,8 +1054,18 @@ for(let i=0;i<4;i++){
 }
 terrain.updateAll();
 scatter.update(true);
+if(preserve){
+  await phase(.95,'Preparing wildlife');
+  preserve.addAnimals(await import('./animals.js'),{scene,camera,fleet,audio,crew,input,view:viewInfo,playing:sitePlaying});
+}
 await phase(.96,'Lighting the scene');
 drawScene();
+// Include currently hidden surfaces. The first view of the river or
+// grass beyond the depot otherwise compiles programs during a drag.
+if(renderer.compileAsync){
+  await phase(.98,'Preparing water and ground shaders');
+  await renderer.compileAsync(scene,camera);
+}
 window.__loadStep?.(1,'Ready');
 document.body.classList.add('ready');
 requestAnimationFrame((t) => { last = t; frame(t); });
@@ -1054,13 +1073,12 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=197',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=198',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 
 // hidden test address ?animals=1: the Nature Preserve's small animals, a mix of them in the sandbox (animals.js)
 if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m) => m.sandboxTest({ scene, camera, sand, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));
-if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
 
 // for testing from the console
 window.excavate = { accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

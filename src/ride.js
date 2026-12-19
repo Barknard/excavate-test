@@ -494,7 +494,7 @@ export function rut(sand, x0, z0, x1, z1, r, depth, max = 0.05) {
     const got = sand.cutBelow(x, z, rr, Math.max(ref - depth, sand.heightAt(x, z) - 2 * depth), cap, mo);
     if (sand.packAt) sand.packAt(x, z, rr * 0.8, 0.62, 0.35);   // the tyre packs the bottom of its groove a little
     if (got <= 0) continue;
-    sand.addMound(x + px * off, z + pz * off, rr * 0.8, got * 0.5, mo.v, mo.mat);
-    sand.addMound(x - px * off, z - pz * off, rr * 0.8, got * 0.5, mo.v, mo.mat);
+    sand.returnCut(x + px * off, z + pz * off, rr * 0.8, 0.5, mo.v);
+    sand.returnCut(x - px * off, z - pz * off, rr * 0.8, 0.5, mo.v);
   }
 }

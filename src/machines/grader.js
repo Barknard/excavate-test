@@ -1,3 +1,4 @@
+import {beginBite} from '../materials.js';
 import * as THREE from 'three';
 import * as FD from '../fleetdetail.js';
 import { LIM, Machine, _w } from './machine.js';
@@ -204,19 +205,21 @@ export class MotorGrader extends Machine {
     }
     if (!s.fixed) s.level += (mean - s.level) * Math.min(1, dt * 0.7);
     const lvl = s.level, mo = this.mo;
-    let got = 0, mw = 0, gk = 0, km = 0;
+    const parts=beginBite(this),cut={parts};
+    let got=0,mw=0,km=0;
     for (let i = 0; i < n; i++) {
       if (!this.sand.inside(xs[i], zs[i], 0.3)) continue;
-      const g = this.sand.cutBelow(xs[i], zs[i], 0.24, lvl + 0.01, 60 - got, mo);
-      got += g; mw += g * mo.v;
-      if (g > gk) { gk = g; km = mo.mat; }   // what the blade carries is the kind of the biggest bite
+      const g = this.sand.cutBelow(xs[i], zs[i], 0.24, lvl + 0.01, 60 - got, mo,cut);
+      if(g>0){ got += g; mw += g * mo.v; }
     }
+    for(let i=1;i<parts.length;i++)if(parts[i]>parts[km])km=i;
+    const mixed=parts[km]<got-1e-8;
     let avail = got;
     const moist = got > 0 ? mw / got : 0;
     for (let i = 0; i < n && avail > 0; i++) {
       if (hs[i] < lvl - 0.015) {
         const put = Math.min((lvl - hs[i]) * 8, avail * 0.5);
-        this.sand.addMound(xs[i], zs[i], 0.24, put, moist, km);
+        this.sand.returnCut(xs[i],zs[i],.24,put/got,moist,true,parts);
         avail -= put;
       }
     }
@@ -224,8 +227,8 @@ export class MotorGrader extends Machine {
       const W = this.local(sd * (GR_HW * ca + 0.35), GR_Z - GR_HW * sa - 0.15);
       // (row 67, ?grains=mpm: the child's own grader spills it as sand points rolling off the blade's end)
       const G0 = this.particles.grains, [ofx, ofz] = this.fwd();
-      const took = G0 && G0.spill ? G0.spill(this, W.x, W.z, avail, moist, km, sd * ofz * 0.8 + ofx * 0.3, -sd * ofx * 0.8 + ofz * 0.3) : 0;
-      if (took < avail) this.sand.addMound(clamp(W.x, -LIM - 1, LIM + 1), clamp(W.z, -LIM - 1, LIM + 1), 0.32, avail - took, moist, km);
+      const took = !mixed && G0 && G0.spill ? G0.spill(this, W.x, W.z, avail, moist, km, sd * ofz * 0.8 + ofx * 0.3, -sd * ofx * 0.8 + ofz * 0.3) : 0;
+      if (took < avail) this.sand.returnCut(clamp(W.x, -LIM - 1, LIM + 1), clamp(W.z, -LIM - 1, LIM + 1), 0.32, (avail-took)/got, moist,true,parts);
       if (Math.random() < 0.3) { _w.set(W.x, this.ground(W.x, W.z) + 0.25, W.z); this.particles.trickle(_w, 1, km); }
       // grains rolling off the blade's trailing end onto the windrow
       const G = this.particles.grains;

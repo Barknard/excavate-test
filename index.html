@@ -262,7 +262,7 @@
 <script>
   // Resource counts cover only bootstrapping. The regional generator reports its own completed rows.
   (function () {
-    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.197.'+(/preserve=1/.test(location.search)?'valley':'yard');
+    var FILES=100,seen={},n=0,prog=0,label='Loading equipment',key='excavate.boot.198.'+(/preserve=1/.test(location.search)?'valley':'yard');
     var previous=0, started=performance.now(),estimate=0;
     try { previous=+localStorage.getItem(key)||0; }catch(e){}
     function set(p,stage) {
@@ -568,8 +568,8 @@
     // Check the release URL after it starts so the browser checks this build now.
     window.addEventListener('load',function(){
       const badge=document.getElementById('build-badge');
-      if (badge && !badge.textContent.startsWith('b19.4 ') && navigator.onLine) {
-        navigator.serviceWorker.register('./sw.js?release=197',{updateViaCache:'none'}).catch(()=>{});
+      if (badge && !badge.textContent.startsWith('b19.5 ') && navigator.onLine) {
+        navigator.serviceWorker.register('./sw.js?release=198',{updateViaCache:'none'}).catch(()=>{});
       }
     },{once:true});
     navigator.serviceWorker.addEventListener('controllerchange', function () {

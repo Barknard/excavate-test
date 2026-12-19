@@ -24,6 +24,7 @@ const CELL_ARRAYS = ['h', 'm', 'w', 'mat', 'under', 'top', 'fresh', 'freshMat', 
 // and started flowing again from rest: it looked made afresh at each slide. Now the water's flow and the water sim's
 // bookkeeping per block move over with the water, and only the new chunks (and the seam beside them) start fresh.
 const FLOW_ARRAYS = ['ux', 'uz', 'fx', 'fz', 'vx', 'vz'];
+const SHIFT_FIELDS=[...CELL_ARRAYS,...FLOW_ARRAYS];
 const LIVE_ARRAYS = [...FLOW_ARRAYS,'sed','sedMat','fine','fineMat','fresh','freshMat'];
 const WATER_BLOCKS = ['sedBlock', 'wake', 'inR', 'prevR', 'act', 'bCalm', 'bKeep', 'bDrop', 'wetBlock', 'blockW'];
 
@@ -44,8 +45,8 @@ export class SimWindow {
     for (let k = 0; k < SLOTS*SLOTS; k++) {
       const N = FINE * FINE;
       this.stage.push({ h: new Float32Array(N), m: new Float32Array(N), w: new Float32Array(N), mat: new Uint8Array(N), under: new Uint8Array(N),
-        top: new Float32Array(N), fresh: new Float32Array(N), pack: new Uint8Array(N), rock: sand.rock ? new Float32Array(N) : null,
-        shore: new Uint8Array(N), wet: false });
+        top: new Float32Array(N), fresh: new Float32Array(N), freshMat:new Uint8Array(N), pack: new Uint8Array(N), rock: sand.rock ? new Float32Array(N) : null,
+        shore: new Uint8Array(N), rough:new Uint8Array(N), grit:new Uint8Array(N), wet: false });
     }
     this.job = null;           // the slide under way: { ax, d, cx0, cz0, incoming: [[cx, cz]], prepared }
     this.onShift = null;       // (ax, d, outgoing, incoming) after a shift (the terrains rebuild)
@@ -92,7 +93,7 @@ export class SimWindow {
     for (let sz = 0; sz < SLOTS; sz++) for (let sx = 0; sx < SLOTS; sx++)
       wet = this.store.fillInto(this.cx0 + sx, this.cz0 + sz, s, n, sz * FINE * n + sx * FINE) || wet;
     s.layers.films.clear(); s.layers.pours.clear(); s.layers.buried.clear(); s.layers.seconds = s.layers.lastUpdate = 0;
-    s.freshMat.fill(0); s.sed.fill(0); s.fine.fill(0); s.sedMat.fill(0);
+    s.sed.fill(0); s.fine.fill(0); s.sedMat.fill(0);
     // the lake, the river and the puddles hold their level (sim.js: shore 255 cells are topped up to seaLevel)
     s.seaLevel = this.store.seaLevel ?? -1;
     s.resetWaterState();
@@ -134,7 +135,7 @@ export class SimWindow {
   // need not be stored when it leaves. Each cell gets its own fixed weight, so moving sand inside the chunk shows too.
   signature(sx, sz) {
     const s = this.sand;
-    return signatureOf(s.h, s.mat, s.w, s.n, sz * FINE * s.n + sx * FINE);
+    return signatureOf(s.h, s.mat, s.w, s.n, sz * FINE * s.n + sx * FINE,s.fresh,s.freshMat);
   }
 
   // one whole slide at once, one chunk along ax ('x' or 'z') by d (+1 or -1): for warming up at the start and for tests
@@ -194,7 +195,13 @@ export class SimWindow {
   prepare(cx,cz,index) {
     const st = this.stage[index];
     st.wet = this.store.fillInto(cx,cz,st,FINE,0);
-    st.sig = signatureOf(st.h,st.mat,st.w,FINE,0);
+    // Generate the world-space strength field during each preparation
+    // frame instead of all four (or sixteen) at the instant of handoff.
+    const s=this.sand;
+    s.roughPatch(Math.round((MAP_X0+cx*CHUNK+s.size/2)/s.dx)+s.roughOff,
+      Math.round((MAP_Z0+cz*CHUNK+s.size/2)/s.dx)-s.roughOff,
+      FINE,0,FINE,FINE,st.rough,st.grit);
+    st.sig = signatureOf(st.h,st.mat,st.w,FINE,0,st.fresh,st.freshMat);
   }
 
   shift(J) {
@@ -229,8 +236,13 @@ export class SimWindow {
       for(const a of [s.awake,s.dirty,s.wdirty,s.rainAt,s.rbM,s.dryB,s.riverMark])a?.fill(0);
     }else{
     // everything moves over by one chunk
-    for (const name of CELL_ARRAYS) if (s[name]) shiftArray(s[name], ax, d, n, S);
-    for (const name of FLOW_ARRAYS) shiftArray(s[name], ax, d, n, S);
+    // Incoming columns overwrite every wrapped cell. One bulk move
+    // replaces 512 per-row calls per field on east/west pans.
+    const by=ax==='x'?S:S*n;
+    for (const name of SHIFT_FIELDS) {
+      const a=s[name];if(!a)continue;
+      if(d>0)a.copyWithin(0,by);else a.copyWithin(by,0,a.length-by);
+    }
     for (const a of [s.awake, s.dirty, s.wdirty]) shiftArray(a, ax, d, nb, BS);
     for (const name of WATER_BLOCKS) shiftArray(s[name], ax, d, nb, BS);
     // per-block bookkeeping moves with the ground too (left behind, it pointed at the wrong blocks: water stuck, then a flood)
@@ -259,7 +271,11 @@ export class SimWindow {
         s.fresh.set(st.fresh.subarray(a, a + S), b); s.pack.set(st.pack.subarray(a, a + S), b);
         if (s.rock) s.rock.set(st.rock.subarray(a, a + S), b);
         s.shore.set(st.shore.subarray(a, a + S), b);
-        s.freshMat.fill(0, b, b + S); s.sed.fill(0, b, b + S); s.fine.fill(0, b, b + S); s.sedMat.fill(0, b, b + S);
+        s.rough.set(st.rough.subarray(a,a+S),b);
+        s.grit.set(st.grit.subarray(a,a+S),b);
+        s.freshMat.set(st.freshMat.subarray(a,a+S),b); s.sed.fill(0, b, b + S); s.fine.fill(0, b, b + S); s.sedMat.fill(0, b, b + S);
+        s.fineMat.fill(0,b,b+S);
+        if(s.iceB)s.iceB.fill(0,b,b+S);
         if (s.ice) s.ice.fill(NaN, b, b + S);   // (row 95: a chunk's ice is not kept once it leaves the window)
         if (s.riverMark) s.riverMark.fill(0, b, b + S);
         if (st.live) {
@@ -272,7 +288,6 @@ export class SimWindow {
         }
       }
       for (let bj = sz * BS; bj < sz * BS + BS; bj++) for (const name of WATER_BLOCKS) s[name].fill(0, bj * nb + sx * BS, bj * nb + sx * BS + BS);
-      if (s.fillRough) s.fillRough(sx * S, sz * S, sx * S + S, sz * S + S);
       // Unworked landscape is already at rest. Edits still wake adjoining
       // cells normally. Keep the old seam's real active flags on overlap.
       for(let bj=sz*BS;bj<(sz+1)*BS;bj++){
@@ -336,12 +351,13 @@ function shiftArray(a, ax, d, n, by) {
 const now = typeof process !== 'undefined' && process.hrtime ? () => Number(process.hrtime.bigint()) / 1e6 : () => performance.now();
 
 // the signature of one chunk's worth of cells (row stride n, starting at cell o); see SimWindow.signature
-function signatureOf(h, mat, w, n, o) {
+function signatureOf(h, mat, w, n, o, fresh, freshMat) {
   let a = 0;
   for (let j = 0; j < FINE; j++) {
     const r = o + j * n;
     for (let i = 0; i < FINE; i++) {
       const k = r + i, wt = 1 + ((i * 7919 + j * 104729) % 1009) / 1009;
+      if(fresh[k]>0)a+=(fresh[k]+freshMat[k]+1)*wt;
       a += (Math.round(h[k] * 512) + mat[k] * 4099 + Math.round(w[k] * 512) * 7) * wt;
     }
   }

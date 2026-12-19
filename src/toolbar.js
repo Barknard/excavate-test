@@ -1,69 +1,61 @@
-// The tool tray along the bottom: four hand tools, the tool size, a hold-to-reset button, and one button for every
-// machine, with big buttons for small fingers. A round handle at the bottom left tucks the tray away and brings it back.
-// Tapping a machine button selects it and brings the camera to it; tapping a machine in the world does the same.
-// Beside the bucket sits the ground picker: each tap moves on to the next kind the bucket pours (sand, soil, gravel, clay,
-// rock).
-// Beside the reset sits quick build: it opens a picker of picture cards (lake, road, hill, nature, castle, quarry), and a
-// tapped card grows that scene in the sand in front of the camera (build.js). A tap outside the cards closes it.
+// Selecting a fleet icon keeps the camera where it is. Focus is a separate action.
 import { TRAY, TRAY_TINT, HANDLE, HANDLE_UP, GROUND_ICONS, GROUND_COLORS, GROUND_PICK, bucketIcon, BUILD_ICON, SCENE_CARDS } from './tbicons.js';
 const src = (svg) => 'data:image/svg+xml,' + encodeURIComponent(svg);
 
 const CSS = `
-#tools{position:fixed;left:calc(env(safe-area-inset-left,0px) + 92px);right:calc(env(safe-area-inset-right,0px) + 12px);
-  bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:5;display:flex;flex-direction:column;align-items:flex-start;gap:10px;
-  width:max-content;max-width:calc(100vw - 104px);padding:20px 14px 14px;border-radius:28px;
-  background:radial-gradient(circle at 20% 30%,rgba(255,255,255,.55) 0 2px,transparent 3px) 0 0/22px 22px,
-    radial-gradient(circle at 70% 80%,rgba(201,157,90,.28) 0 1.5px,transparent 2.5px) 0 0/17px 17px,linear-gradient(#fff3d6,#f3dca8);
-  border:4px solid #2a2118;box-shadow:0 7px 0 #2a2118,0 12px 24px rgba(0,0,0,.22);box-sizing:border-box;
-  font:700 12px ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#2a2118;touch-action:manipulation;
-  -webkit-user-select:none;user-select:none;transition:transform .4s cubic-bezier(.5,1.6,.5,1), opacity .3s ease}
-#tools::before{content:"";position:absolute;left:14px;right:14px;top:5px;height:9px;border-radius:6px;border:2.5px solid #2a2118;
-  background:repeating-linear-gradient(-45deg,#ffc21a 0 9px,#2a2118 9px 18px)}
-#tools.tucked{transform:translateY(calc(100% + 40px));opacity:0;pointer-events:none}
-#tools.hide,#toolsHandle.hide{display:none}
-#tools .row{display:flex;align-items:center;gap:10px;max-width:100%}
-#tools button{all:unset;box-sizing:border-box;width:72px;height:72px;border-radius:22px;display:flex;align-items:center;justify-content:center;
-  cursor:pointer;border:3px solid #2a2118;position:relative;flex:0 0 auto;--c:#fff8ec;--d:#cdb68b;background:var(--c);
-  box-shadow:0 5px 0 var(--d),0 5px 0 2.5px #2a2118;margin-bottom:7px;transition:transform .12s ease, box-shadow .12s ease, background .2s}
-#tools button::after{content:"";position:absolute;left:8px;right:8px;top:4px;height:12px;border-radius:10px;background:rgba(255,255,255,.45);pointer-events:none}
-#tools button img{width:58px;height:58px;pointer-events:none;position:relative;z-index:1;transition:transform .2s cubic-bezier(.5,1.8,.5,1)}
-#tools button:active{transform:translateY(5px);box-shadow:0 0 0 var(--d),0 0 0 2.5px #2a2118}
-#tools button.t-shovel{--c:#ffc78a;--d:#d9822a}
-#tools button.t-push{--c:#ffb3a6;--d:#d65a4a}
-#tools button.t-bucket{--c:#b8e59a;--d:#5ea53f}
-#tools button.t-water{--c:#aedcf8;--d:#3f8fc4}
-#tools button.ground{--c:#fff3d6;--d:#c99d5a}
-#tools button.size{--c:#dcc8f6;--d:#9273c4}
-#tools button.on{--c:#ffd84d;--d:#d48a06;outline:4px solid #fff;outline-offset:3px}
-#tools button.on img{animation:tb-bob 1.8s ease-in-out infinite}
-@keyframes tb-bob{0%,100%{transform:translateY(0) rotate(0)}30%{transform:translateY(-3px) rotate(-4deg)}70%{transform:translateY(-1px) rotate(3deg)}}
-@media (prefers-reduced-motion:reduce){#tools button.on img{animation:none}}
-@media (hover:hover){#tools button:hover img{transform:scale(1.18) rotate(-4deg)}}
-#tools .sep{width:4px;height:56px;border-radius:3px;background:repeating-linear-gradient(#2a2118 0 6px,transparent 6px 11px);opacity:.35;margin:0 2px;flex:0 0 auto}
-#tools .sizer{flex:0 0 auto;width:178px;height:70px;box-sizing:border-box;border-radius:22px;border:3px solid #2a2118;background:#dcc8f6;
-  box-shadow:0 6px 0 #9273c4,0 6px 0 3px #2a2118;margin-bottom:6px;display:flex;align-items:center;padding:0 12px;position:relative}
-#tools .sizer::before{content:"";position:absolute;left:20px;right:20px;top:50%;height:22px;margin-top:-11px;background:#2a2118;opacity:.22;
-  clip-path:polygon(0 42%,100% 0,100% 100%,0 58%);border-radius:6px;pointer-events:none}
-#tools .sizer input{-webkit-appearance:none;appearance:none;width:100%;height:60px;margin:0;background:transparent;touch-action:none;cursor:pointer;position:relative;z-index:1}
-#tools .sizer input:focus{outline:none}
-#tools .sizer input::-webkit-slider-runnable-track{height:60px;background:transparent}
-#tools .sizer input::-moz-range-track{height:60px;background:transparent}
-#tools .sizer input::-webkit-slider-thumb{-webkit-appearance:none;width:var(--k,40px);height:var(--k,40px);margin-top:calc((60px - var(--k,40px)) / 2);border-radius:50%;
-  background:radial-gradient(circle at 35% 32%,#fbe6bd,#d6a965 60%,#b98a46);border:3px solid #2a2118;box-shadow:0 3px 0 #2a2118}
-#tools .sizer input::-moz-range-thumb{width:var(--k,40px);height:var(--k,40px);border-radius:50%;box-sizing:border-box;
-  background:radial-gradient(circle at 35% 32%,#fbe6bd,#d6a965 60%,#b98a46);border:3px solid #2a2118;box-shadow:0 3px 0 #2a2118}
-#tools .machines{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;max-width:100%;padding:2px 2px 0}
-#tools .machines::-webkit-scrollbar{display:none}
-#tools .machines button{width:70px;height:70px}
-#tools .machines button img{width:60px;height:60px}
-#tools .machines button b{position:absolute;right:-5px;top:-6px;width:13px;height:13px;border-radius:50%;background:#ff9a1f;border:2.5px solid #2a2118;display:none;z-index:2;
-  box-shadow:0 0 0 0 rgba(255,154,31,.6);animation:tb-beacon 1.6s ease-in-out infinite}
-@keyframes tb-beacon{0%,100%{box-shadow:0 0 0 0 rgba(255,154,31,.55)}50%{box-shadow:0 0 0 6px rgba(255,154,31,0)}}
+#tools{position:fixed;left:calc(env(safe-area-inset-left,0px) + 62px);right:calc(env(safe-area-inset-right,0px) + 8px);
+ bottom:calc(env(safe-area-inset-bottom,0px) + 9px);z-index:5;box-sizing:border-box;padding:4px 6px;
+ border-radius:18px;border:3px solid #29241e;color:#fff2d4;background:#35312b;box-shadow:0 4px 0 #241e18,0 8px 20px #21180550;
+ font:700 13px system-ui,sans-serif;touch-action:manipulation;user-select:none;transition:transform .24s ease,opacity .18s}
+#tools.tucked{transform:translateY(calc(100% + env(safe-area-inset-bottom,0px) + 25px));opacity:0;pointer-events:none}
+#tools.hide,#toolsHandle.hide,#tools [hidden]{display:none!important}
+#tools .row,#tools .fleetRow,#tools .hands,#tools .machines,#tools .groups{display:flex;align-items:center;gap:5px;min-width:0}
+#tools .hands,#tools .machines{overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x;padding:4px 2px 5px}
+#tools .machines{flex:1}
+#tools .row{justify-content:space-between;border-bottom:1px solid #fff2d433}
+#tools button,#tools select{all:unset;box-sizing:border-box;width:50px;height:46px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+ cursor:pointer;position:relative;flex:none;--c:#fff4dd;--d:#bfab85;background:var(--c);color:#31261a;box-shadow:0 2px 0 var(--d)}
+#tools button img{width:42px;height:42px;pointer-events:none}
+#tools button:active{transform:translateY(2px);box-shadow:none}
+#tools button.t-shovel{--c:#ffcc91}
+#tools button.t-push{--c:#ffbaa8}
+#tools button.t-bucket{--c:#c3e7a6}
+#tools button.t-water{--c:#bde4ff}
+#tools button.on{--c:#ffcb3d;--d:#dc951a;outline:2px solid #fff;outline-offset:0}
+#tools button:focus-visible,#tools select:focus-visible,#tools .sizer:focus-within,#toolsHandle:focus-visible{outline:3px solid #78e6ff;outline-offset:-2px}
+@media(hover:hover){#tools button:hover{filter:brightness(1.1)}#tools button:hover img{transform:scale(1.06)}}
+#tools .sep{width:1px;height:30px;background:#fff2d466;margin:0 3px;flex:none}
+#tools .sizer{flex:none;width:clamp(96px,12vw,168px);height:46px;border-radius:12px;background:#dfd1f4;display:flex;align-items:center;padding:0 9px;position:relative;box-sizing:border-box}
+#tools .sizer::before{content:"";position:absolute;left:13px;right:13px;height:12px;background:#51337880;clip-path:polygon(0 42%,100% 0,100% 100%,0 58%);border-radius:4px}
+#tools input{appearance:none;width:100%;height:44px;margin:0;background:transparent;touch-action:none;cursor:pointer;position:relative;outline:none}
+#tools input::-webkit-slider-thumb{appearance:none;width:var(--k);height:var(--k);border-radius:50%;background:#fff4dd;border:3px solid #302820;box-shadow:0 2px 0 #67533e}
+#tools input::-moz-range-thumb{width:var(--k);height:var(--k);border-radius:50%;box-sizing:border-box;background:#fff4dd;border:3px solid #302820}
+#tools .machines button b{position:absolute;right:0;top:-3px;width:10px;height:10px;border-radius:50%;background:#13d4a4;border:2px solid #2a2118;display:none;z-index:2}
 #tools .machines button.awake b{display:block}
 #tools .machines button.tint:not(.on){--c:var(--tc);--d:var(--td)}
-#tools .machines button.m-driller:not(.on):not(.tint){--c:#dff1fc;--d:#4d94c4}
-#tools button.reset{--p:0;--c:#fff8ec;--d:#3f8a4c;background:conic-gradient(#7fd18f calc(var(--p)*1turn), var(--c) 0)}
+#tools .machines button.m-driller:not(.on){--c:#dff1fc;--d:#4d94c4}
+#tools button.reset{--p:0;--c:#f2e5d0;background:conic-gradient(#7fd18f calc(var(--p)*1turn),var(--c) 0)}
 #tools button.build{--c:#c8f0d2;--d:#3f9a6a}
+#tools .groups button,#tools button.page,#tools select{box-shadow:none;background:#ffffff12;color:#fff4dd;width:auto;padding:0 13px;height:44px}
+#tools .groups button[aria-pressed=true],#tools select{background:#ffcb3d;color:#302719}
+#tools button.page{width:44px;font:600 26px system-ui;padding:0}
+#tools button.page:disabled{opacity:.34;cursor:default}
+#tools select{display:none;appearance:auto;padding:0 6px}
+#tools .handNav{display:none}
+@media(max-width:1099px){#tools .groups{display:none}#tools select{display:block}#tools .hands{flex:1}}
+@media(max-width:685px),(max-height:540px){
+ #tools{padding:2px 3px;border-radius:14px;border-width:2px}
+ #tools .handNav{display:flex}
+ #tools button{width:44px;height:44px}
+ #tools .hands,#tools .machines,#tools .row,#tools .fleetRow{gap:4px}
+ #tools button img{width:38px;height:38px}
+ #tools select{max-width:78px}
+}
+@media(max-width:685px){#tools{left:calc(env(safe-area-inset-left,0px) + 5px);right:calc(env(safe-area-inset-right,0px) + 5px)}#tools .fleetRow{padding-left:50px}}
+@media(max-height:540px) and (min-width:686px){
+ #tools{display:grid;grid-template-columns:47% 53%}
+ #tools .row{border:0;margin-right:5px}
+}
 #buildPick{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:rgba(42,33,24,.28);
   touch-action:manipulation;-webkit-user-select:none;user-select:none;opacity:1;transition:opacity .2s ease}
 #buildPick.hide{opacity:0;pointer-events:none}
@@ -83,42 +75,13 @@ const CSS = `
   #buildPick .cards{gap:10px;padding:14px;border-radius:22px;border-width:3px}
   #buildPick button{width:min(128px,26vw);height:min(100px,20vw,28vh);border-radius:16px;border-width:3px;box-shadow:0 4px 0 #2a2118}
 }
-#toolsHandle{all:unset;position:fixed;left:calc(env(safe-area-inset-left,0px) + 12px);bottom:calc(env(safe-area-inset-bottom,0px) + 19px);z-index:6;
-  width:72px;height:72px;border-radius:50%;background:#ffd84d;border:4px solid #2a2118;box-shadow:0 6px 0 #2a2118,0 10px 18px rgba(0,0,0,.2);
-  display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;box-sizing:border-box;transition:transform .12s ease, box-shadow .12s ease}
-#toolsHandle:active{transform:translateY(5px);box-shadow:0 1px 0 #2a2118}
-#toolsHandle img{width:52px;height:52px;pointer-events:none}
-.tooltip-excavate{position:fixed;transform:translate(-50%,-100%);background:#2a2118;color:#fff8ec;padding:10px 18px;border-radius:16px;z-index:7;
-  pointer-events:none;white-space:nowrap;font:800 22px ui-rounded,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;opacity:0;transition:opacity .15s;
-  box-shadow:0 6px 16px rgba(0,0,0,.25)}
-#tools{max-width:calc(100vw - 104px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))}
-/* phones and other small screens: smaller buttons (still bigger than a toddler fingertip) */
-@media (max-height:540px), (max-width:560px){
-  #tools{left:calc(env(safe-area-inset-left,0px) + 74px);right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
-    max-width:calc(100vw - 82px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
-    padding:15px 10px 8px;gap:8px;border-radius:22px;border-width:3px;box-shadow:0 5px 0 #2a2118,0 8px 16px rgba(0,0,0,.2)}
-  #tools::before{top:3px;height:7px;left:12px;right:12px}
-  #tools .row,#tools .machines{gap:7px}
-  #tools button,#tools .machines button{width:54px;height:54px;border-radius:17px;margin-bottom:5px;box-shadow:0 4px 0 var(--d),0 4px 0 2.5px #2a2118}
-  #tools button:active{transform:translateY(4px)}
-  #tools button img{width:44px;height:44px}
-  #tools .machines button img{width:46px;height:46px}
-  #tools .sep{height:42px}
-  #tools .sizer{width:138px;height:54px;border-radius:17px;padding:0 8px;margin-bottom:5px;box-shadow:0 4px 0 #9273c4,0 4px 0 2.5px #2a2118}
-  #tools .sizer input{height:50px}
-  #tools .sizer input::-webkit-slider-runnable-track{height:50px}
-  #tools .sizer input::-webkit-slider-thumb{width:calc(var(--k,40px) * .8);height:calc(var(--k,40px) * .8);margin-top:calc((50px - var(--k,40px) * .8) / 2)}
-  #tools button.on{outline-width:3px;outline-offset:2px}
-  #toolsHandle{left:calc(env(safe-area-inset-left,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 13px);width:58px;height:58px;border-width:3px}
-  #toolsHandle img{width:42px;height:42px}
-  .tooltip-excavate{font-size:17px;padding:8px 14px}
-}
-/* short screens (a phone held sideways): one row, the machines scroll sideways beside the tools */
-@media (max-height:540px){
-  #tools{flex-direction:row;align-items:flex-start}
-  #tools .row{flex:0 0 auto}
-  #tools .machines{min-width:0;flex:1 1 auto}
-}
+#toolsHandle{all:unset;position:fixed;left:calc(env(safe-area-inset-left,0px) + 9px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:6;
+ width:46px;height:46px;border-radius:14px;background:#ffcb3d;border:3px solid #29241e;box-shadow:0 3px #29241e;
+ display:grid;place-items:center;cursor:pointer;touch-action:manipulation;box-sizing:border-box}
+#toolsHandle img{width:36px;height:36px;pointer-events:none}
+.tooltip-excavate{position:fixed;transform:translate(-50%,-100%);background:#28241e;color:#fff8ec;padding:9px 13px;border-radius:10px;z-index:7;
+ pointer-events:none;max-width:calc(100vw - 50px);width:max-content;font:650 14px system-ui;opacity:0;box-shadow:0 4px 14px #21180533}
+@media(prefers-reduced-motion:reduce){#tools{transition:none}}
 `;
 const HOLD = 1.2;   // seconds to hold the reset button, so a stray toddler tap never wipes the sandbox
 
@@ -139,7 +102,9 @@ export class Toolbar {
     this.el = document.createElement('div'); this.el.id = 'tools';
     this.tip = document.createElement('div'); this.tip.className = 'tooltip-excavate';
     // row 1: hand tools (with the ground picker beside the bucket), size, reset. Row 2: every machine (scrolls sideways if the screen is narrow)
-    const row1 = document.createElement('div'); row1.className = 'row'; this.el.appendChild(row1);
+    const top = document.createElement('div'); top.className = 'row'; this.el.appendChild(top);
+    const row1 = document.createElement('div'); row1.className = 'hands';
+    this.strip(top,row1,'tools');
     this.buttons = new Map();
     this.ground = -1; this.groundBtn = null;
     for (const [id, tip] of TOOLS) {
@@ -174,7 +139,7 @@ export class Toolbar {
     }
     this.resetBtn = this.holdButton(onReset);
     row1.appendChild(this.resetBtn);
-    this.mrow = document.createElement('div'); this.mrow.className = 'machines'; this.el.appendChild(this.mrow);
+    this.fleetStrip();
     this.onMachine = onMachine;
     this.machineButtons = new Map();
     // the hide-away handle: tucks the whole tray down out of sight, and brings it back
@@ -192,6 +157,8 @@ export class Toolbar {
   setTucked(v) {
     this.tucked = !!v;
     this.el.classList.toggle('tucked', this.tucked);
+    this.el.inert = this.tucked;
+    this.handle.setAttribute('aria-expanded',String(!this.tucked));
     this.handle.classList.toggle('tucked', this.tucked);
     const img = this.handle.querySelector && this.handle.querySelector('img');
     if (img) img.src = src(this.tucked ? HANDLE_UP : HANDLE);
@@ -253,6 +220,7 @@ export class Toolbar {
     const b = document.createElement('button');
     b.innerHTML = `<img alt="" src="data:image/svg+xml,${encodeURIComponent(svg)}"><b></b>`;
     b.addEventListener('click', (e) => { e.preventDefault(); fn(); });
+    if (typeof tip === 'string') b.setAttribute('aria-label',tip);
     this.hover(b, tip);
     return b;
   }
@@ -261,9 +229,70 @@ export class Toolbar {
     b.addEventListener('pointerenter', (e) => {
       if (e.pointerType !== 'mouse') return;
       const r = b.getBoundingClientRect();
-      this.tip.textContent = typeof text === 'function' ? text() : text; this.tip.style.left = (r.left + r.width / 2) + 'px'; this.tip.style.top = (r.top - 12) + 'px'; this.tip.style.opacity = 1;
+      this.tip.textContent = typeof text === 'function' ? text() : text; const half = this.tip.offsetWidth / 2 + 5;
+      this.tip.style.left = Math.max(half,Math.min(innerWidth-half,r.left+r.width/2)) + 'px'; this.tip.style.top = (r.top - 12) + 'px'; this.tip.style.opacity = 1;
     });
     b.addEventListener('pointerleave', () => { this.tip.style.opacity = 0; });
+  }
+
+  // Keep native touch panning and tab navigation. Arrow buttons and the
+  // mouse wheel page just this strip, never the camera beneath it.
+  strip(parent, rail, label) {
+    const arrow = (sign) => {
+      const b = document.createElement('button');
+      b.className = 'page' + (rail.className === 'hands' ? ' handNav' : '');
+      b.textContent = sign < 0 ? '\u2039' : '\u203a';
+      b.setAttribute('aria-label',(sign < 0 ? 'Previous ' : 'Next ') + label);
+      b.onclick = () => rail.scrollBy({left:sign*Math.max(48,rail.clientWidth-48),
+        behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+      return b;
+    };
+    const prev = arrow(-1), next = arrow(1);
+    parent.append(prev, rail, next);
+    const update = () => {
+      prev.disabled = rail.scrollLeft < 1;
+      next.disabled = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1;
+    };
+    rail.addEventListener('scroll', () => { this.tip.style.opacity = 0; update(); },{passive:true});
+    rail.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        rail.scrollLeft += e.deltaY * (e.deltaMode ? 48 : 1);
+      }
+    },{passive:false});
+    new ResizeObserver(update).observe(rail);
+    return update;
+  }
+
+  fleetStrip() {
+    const row = document.createElement('div');
+    row.className = 'fleetRow';
+    this.el.appendChild(row);
+    const tabs = this.tabs = document.createElement('div');
+    tabs.className = 'groups';
+    this.el.querySelector('.row').appendChild(tabs);
+    const select = this.filter = document.createElement('select');
+    select.setAttribute('aria-label','Fleet group');
+    select.onchange = () => this.group(select.value);
+    row.appendChild(select);
+    for (const name of ['All','Dig','Haul','Roads','Lift','Support']) {
+      const b = document.createElement('button');
+      b.textContent = name;
+      b.onclick = () => this.group(name);
+      tabs.appendChild(b);
+      select.add(new Option(name,name));
+    }
+    this.mrow = document.createElement('div');
+    this.mrow.className = 'machines';
+    this.checkFleet = this.strip(row,this.mrow,'vehicles');
+  }
+
+  group(name) {
+    this.filter.value = name;
+    for (const b of this.tabs.children) b.setAttribute('aria-pressed',String(b.textContent === name));
+    for (const b of this.machineButtons.values()) b.hidden = name !== 'All' && b.dataset.group !== name;
+    this.mrow.scrollLeft = 0;
+    this.checkFleet();
   }
 
   setMachines(list) {
@@ -272,24 +301,35 @@ export class Toolbar {
       // m.tray: a machine with a picture of its own (the four dump trucks, one per bed colour), its button tinted to match
       const b = this.button(TRAY[m.tray] || TRAY[m.kind] || TRAY.excavator, m.label, () => this.onMachine(m));
       if (m.kind) b.classList.add('m-' + m.kind);
+      b.dataset.group = (['excavator','bulldozer','backhoe','skidsteer','loader','rockbreaker','driller'].includes(m.kind) ? 'Dig' :
+        ['cabover','longnose','dumptruck','flatbed','logtruck'].includes(m.kind) ? 'Haul' :
+        ['grader','padfoot','roller','mixer','reclaimer','spreader'].includes(m.kind) ? 'Roads' :
+        ['mobilecrane','crane'].includes(m.kind) ? 'Lift' : 'Support');
       const tint = TRAY_TINT[m.tray];
       if (tint) { b.classList.add('tint'); b.style.setProperty('--tc', tint[0]); b.style.setProperty('--td', tint[1]); }
       this.machineButtons.set(m, b); this.mrow.appendChild(b);
     }
+    this.group('All');
   }
 
   // sel: a tool id string or a machine
   show(sel, size) {
-    for (const [id, b] of this.buttons) b.classList.toggle('on', sel === id);
+    for (const [id, b] of this.buttons) {
+      b.classList.toggle('on', sel === id);
+      b.setAttribute('aria-pressed',String(sel === id));
+    }
+    if (this.machineButtons.get(sel)?.hidden && sel !== this.selected) this.group('All');
+    this.selected = sel;
     for (const [m, b] of this.machineButtons) {
       b.classList.toggle('on', sel === m);
+      b.setAttribute('aria-pressed',String(sel === m));
       b.classList.toggle('awake', m.isAwake());
-      if (sel === m && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (sel === m && !b.hidden && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     if (typeof size === 'number' && document.activeElement !== this.sizeInput) { this.sizeInput.value = String(Math.round(Toolbar.slideOf(size))); this.knob(); }
   }
   // the ball on the slider grows with the size
-  knob() { if (this.sizer.style.setProperty) this.sizer.style.setProperty('--k', Math.round(26 + 0.24 * +this.sizeInput.value) + 'px'); }
+  knob() { if (this.sizer.style.setProperty) this.sizer.style.setProperty('--k', Math.round(20 + 0.14 * +this.sizeInput.value) + 'px'); }
 
   // g: the kind the bucket pours (0 sand, 1 soil, 2 gravel, 3 clay, 6 rock). The picker and the bucket both show it.
   showGround(g) {

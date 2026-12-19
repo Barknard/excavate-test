@@ -71,6 +71,11 @@ export class RoadJob{
       if(!this.mind.clearStep(null,p.x,p.z,2.9))return fail('Move equipment clear of the route');
       p.y=s.heightAt(p.x,p.z);
     }
+    // Check exactly the same footprint that the grader will touch.
+    for(let i=0;i<pts.length;i++){
+      const {cells}=roadCells(s,pts[i],pts[i+1]||pts[i-1]);
+      for(const {k} of cells)if(s.w[k]>.12)return fail('Drain the route and shoulders before grading');
+    }
     const crew=new Map();
     for(const kind of new Set(passes.map(p=>p[0]))){
       const m=fleet.filter(m=>m.kind===kind && !m.load&&!m.incoming&&this.mind.idle(m))

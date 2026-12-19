@@ -282,7 +282,10 @@ return class Grid {
         if (saved.w) A.w.set(saved.w.subarray(s, s + FINE), d); else A.w.fill(0, d, d + FINE);
         if (A.rock) { if (saved.rock) A.rock.set(saved.rock.subarray(s, s + FINE), d); else A.rock.fill(0, d, d + FINE); }
         if (A.shore) { if (saved.shore) A.shore.set(saved.shore.subarray(s, s + FINE), d); else A.shore.fill(0, d, d + FINE); }
-        A.fresh.fill(0, d, d + FINE);
+        if(saved.fresh && A.freshMat){
+          A.fresh.set(saved.fresh.subarray(s,s+FINE),d);
+          A.freshMat.set(saved.freshMat.subarray(s,s+FINE),d);
+        }else A.fresh.fill(0,d,d+FINE);
       }
       this.dampIn(A, n, o);
       return !!saved.w;
@@ -374,7 +377,7 @@ return class Grid {
     let s = this.fine.get(ci);
     if (!s) s = { h: new Float32Array(N), m: new Float32Array(N), mat: new Uint8Array(N), under: new Uint8Array(N), pack: new Uint8Array(N), top: null, w: null, rock: null, shore: null };
     this.touchFine(ci, s);
-    let layered = false, wet = false, rocky = false, shored = false;
+    let layered = false, wet = false, rocky = false, shored = false, dust = false;
     for (let j = 0; j < FINE; j++) {
       const d = j * FINE, a = o + j * n;
       s.h.set(A.h.subarray(a, a + FINE), d); s.m.set(A.m.subarray(a, a + FINE), d);
@@ -386,7 +389,7 @@ return class Grid {
         if (A.w[k] > 0) wet = true;
         if (A.rock && A.rock[k] > 0) rocky = true;
         if (A.shore && A.shore[k]) shored = true;
-        // a dusting of a new kind that never grew into a layer stays part of the height (it is already counted there)
+        if (A.fresh?.[k]>0) dust = true;
       }
     }
     const keep = (on, cur, src, T) => {
@@ -395,6 +398,8 @@ return class Grid {
       for (let j = 0; j < FINE; j++) out.set(src.subarray(o + j * n, o + j * n + FINE), j * FINE);
       return out;
     };
+    s.fresh = keep(dust,s.fresh,A.fresh,Float32Array);
+    s.freshMat = keep(dust,s.freshMat,A.freshMat,Uint8Array);
     s.top = keep(layered, s.top, A.top, Float32Array);
     s.w = keep(wet, s.w, A.w, Float32Array);
     // Preserve the dynamic velocities in the same bounded LRU as depth.

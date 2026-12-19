@@ -320,12 +320,19 @@ export class SurfaceScatter {
       for(let i=Math.max(0,(ci-r)/B|0);i<=Math.min(nb-1,(ci+r)/B|0);i++)
         if(s.dirty[j*nb+i]){dirty=true;break;}
     this.closeDirty||=dirty;
-    const move=ci!==this.lastI||cj!==this.lastJ||this.lastR!==r||this.lastFade!==fade||this.lastTier!==tier||
+    // The contact atlas covers the whole patch in world coordinates.
+    // Keep its centre stable on sub-cell pans. Rebuild immediately for
+    // a changed surface, zoom level, grid origin or quality setting.
+    const stride=Math.max(1,Math.floor(r*.06));
+    const move=Math.abs(ci-this.lastI)>=stride||Math.abs(cj-this.lastJ)>=stride||this.lastR!==r||this.lastFade!==fade||this.lastTier!==tier||
       this.lastX!==s.ox||this.lastZ!==s.oz||!batch.mesh.visible;
     if(!move && (!this.closeDirty || (s.frame&1)))return;
     this.closeDirty=false;this.lastI=ci;this.lastJ=cj;this.lastR=r;this.lastFade=fade;
     this.lastTier=tier;this.lastX=s.ox;this.lastZ=s.oz;batch.mesh.visible=true;
-    const budget=tier===0?3600:tier===1?8600:batch.max;
+    // Reduce the sample count gradually as individual faces fall below
+    // a pixel. Physical sizes, shapes and material maps stay unchanged.
+    const densityScale=Math.min(1,Math.max(.32,(16/span)**2));
+    const budget=Math.floor((tier===0?3600:tier===1?8600:batch.max)*densityScale);
     // Spend the closest samples on visible stones. A blanket of fine sand
     // outside the work area used to crowd gravel out of the instance pool.
     const focus=Math.min(dist,.41*span+1.5),width=Math.min(2*dist,2.8*focus);
