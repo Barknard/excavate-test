@@ -11,6 +11,8 @@ const paths = readdirSync('dist',{recursive:true,withFileTypes:true}).filter(f=>
   .map(f=>(f.parentPath+'/'+f.name).replaceAll('\\','/').replace(/^dist\//,'./')).filter(p=>!p.endsWith('.mp4')).sort();
 const digest = createHash('sha256');
 for(const name of paths) digest.update(name).update(readFileSync('dist/'+name));
+// The trailer is served separately and stays out of the offline install.
+cpSync('trailer','dist/trailer',{recursive:true});
 const worker=readFileSync('sw.js','utf8');
 writeFileSync('dist/sw.js',worker.slice(0,worker.indexOf('const CACHE'))+"const CACHE = PREFIX+'dist-"+digest.digest('hex').slice(0,12)+"';\nconst FILES = "+
   JSON.stringify(['./',...paths])+";\n"+worker.slice(worker.indexOf('self.addEventListener')));

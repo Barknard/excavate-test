@@ -58,10 +58,16 @@
   @supports (height: 100dvh) { #title { --vh: 100dvh; } }
   #title .bar { transition: opacity .25s ease; }
   #title .bar.bye { opacity: 0; }
-  #title .pick { display: none; }
+  #title .pick, #title .trailer { display: none; }
+  #title.menu .trailer { display:flex; align-items:center; justify-content:center; gap:9px; flex:none;
+    min-height:44px; margin:0 0 min(3vh,24px); padding:0 18px; border-radius:24px; background:#302619;
+    color:#fff6dc; font:800 15px/1 system-ui,sans-serif; text-decoration:none; touch-action:manipulation; }
+  #title.menu .trailer::before { content:''; border:7px solid transparent; border-left:11px solid #ffca40; border-right:0; }
+  #title.menu .trailer:hover { background:#493722; }
+  #title.menu .trailer:focus-visible { outline:3px solid #23679c; outline-offset:3px; }
   #title.menu { justify-content: flex-start; box-sizing: border-box;
     padding: calc(env(safe-area-inset-top, 0px) + min(3vh, 22px)) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-    --cw: min(40vw, calc((var(--vh) - min(7vw, 11vh, 64px) - 84px) / .95)); }
+    --cw: min(40vw, calc((var(--vh) - min(7vw, 11vh, 64px) - 112px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / .95)); }
   #title.menu h1 { font-size: min(7vw, 11vh, 64px); }
   #title.menu .bar { display: none; }
   #title.menu .pick { display: flex; flex: 1; width: 100%; align-items: center; justify-content: center; gap: min(5vw, 6vh, 64px);
@@ -230,7 +236,9 @@
     <rect x="181" y="96" width="8" height="8" rx="1.5" fill="#ffc21a" stroke-width="2.5"/></g>
   </g>
 </svg></span><b>Nature Preserve</b></span></button>
-</div></div>
+</div>
+<a class="trailer" href="./trailer/">Watch trailer</a>
+</div>
 <div id="intro"><video id="introVid" data-src="media/intro.mp4" playsinline preload="auto"></video><button class="play" aria-label="Play"><svg viewBox="0 0 10 10"><path d="M2 1.2 Q2 .6 2.6 .9 L9 4.5 Q9.5 5 9 5.5 L2.6 9.1 Q2 9.4 2 8.8 Z" fill="#fff"/></svg></button></div>
 <div id="nogl">This device's browser can't draw 3D graphics (WebGL 2 is off), so Excavate can't run here.</div>
 <script>

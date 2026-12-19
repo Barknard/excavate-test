@@ -97,6 +97,10 @@ self.addEventListener('fetch', (e) => {
   // Bundled assets and source modules are versioned together on install.
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
+  // The standalone trailer streams on demand. It must never replace
+  // the cached game entry when a player visits it from the level menu.
+  const trailer = new URL('./trailer/', self.location.href).pathname;
+  if (url.pathname.startsWith(trailer) || url.pathname === trailer.slice(0,-1)) return;
   const entry = e.request.mode === 'navigate' || url.pathname.endsWith('/sw.js');
   if (!entry && !url.search) {
     e.respondWith(caches.open(CACHE).then(async c => (await c.match(e.request)) || fetch(e.request)));
