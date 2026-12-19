@@ -103,9 +103,10 @@ export { MIX_POURS } from './machines/mixer.js';
 
 // every machine's recipe (machines/*.js), for check.mjs and anything that wants to list the fleet
 import { registerVehicle, spawnVehicle } from './framework/fleet.js';
+import { Kestrel, KESTREL } from './machines/kestrel.js';
 import { Strata, STRATA } from './machines/strata.js';
 import { ROAD_CREW, Padfoot, Reclaimer, Spreader } from './machines/roadcrew.js';
-export const RECIPES = [STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
+export const RECIPES = [KESTREL, STRATA, ...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
 
 const recipeIds = new Map();
 for (const recipe of RECIPES) {
@@ -119,12 +120,12 @@ export const NEW_MACHINES = [LogTruck, RockBreaker, Snowplow];
 // ======================================================================================================================
 //                                                    The fleet
 // ======================================================================================================================
-export const MACHINE_CLASSES = { Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Padfoot, Reclaimer, Spreader, Strata };
+export const MACHINE_CLASSES = { Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Padfoot, Reclaimer, Spreader, Strata, Kestrel };
 // the machines that wake up in the sandbox (the excavator and the tower crane are made in main.js); four dump trucks,
 // one for each bed colour (yellow, red, blue, green: DUMP_TRUCKS in dumptruck.js), each its own machine with its own
 // orders, teamwork and tool bar button. The Nature Preserve's yard gets the same four (preserve.js parks them all).
 // The site manager's pickup comes first: it drives the site and plans the work before the rest start (foreman.js).
-export const SANDBOX_MACHINES = [PickupTruck, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : Strata];
+export const SANDBOX_MACHINES = [PickupTruck, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, typeof location !== 'undefined' && new URLSearchParams(location.search).get('chips') === '1' ? Spreader : typeof location !== 'undefined' && new URLSearchParams(location.search).get('forge') === '1' ? Strata : Kestrel];
 // the Nature Preserve's three machines join the fleet in the preserve (?preserve=1); in the sandbox only with the
 // hidden test address index.html?newmachines=1
 const newMachinesWanted = () => typeof location !== 'undefined' && /[?&](newmachines|preserve)=1\b/.test(location.search || '');
@@ -139,24 +140,24 @@ function discsOverlap(a, ah, ax, az, b, bh, bx, bz, margin) {
 
 // One of each machine (of `kinds`; the four painted dump trucks are four kinds of their own here), scattered round the sandbox well apart from each other and from `around` (the
 // excavator), each facing its own random way. A fresh layout every time the game loads.
-export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTexture, around = { x: 0, z: 0 }, kinds, random = Math.random, piles = [] }) {
+export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTexture, around = { x: 0, z: 0 }, kinds, random = Math.random, piles = [], bays = [] }) {
   if (!kinds) kinds = newMachinesWanted() ? [...SANDBOX_MACHINES, ...NEW_MACHINES] : SANDBOX_MACHINES;
   const H = sand.size / 2;
   const placed = [];
   // (patches: also keep off the ground patches; only the move off a patch asks this, see below)
-  const fits = (S, x, z, heading, gap) => {
+  const fits = (S, x, z, heading, gap, bay=false) => {
     for (const [zo, r] of S.discs) {
       const cx = x + Math.sin(heading) * zo, cz = z + Math.cos(heading) * zo;
       if (Math.abs(cx) > H - r - 1.6 || Math.abs(cz) > H - r - 1.6) return false;
-      if (Math.hypot(cx - around.x, cz - around.z) < 3 + gap + r) return false;
-      if (sand.keepOff?.(cx,cz,r) || sand.sample(sand.w,cx,cz)>.012) return false;
+      if (Math.hypot(cx - around.x, cz - around.z) < (bay?1.6:3) + gap + r) return false;
+      if ((!sand.far && sand.keepOff?.(cx,cz,r)) || sand.sample(sand.w,cx,cz)>.012) return false;
       if (piles.some(p=>Math.hypot(cx-p.x,cz-p.z)<r+p.r+.25)) return false;
     }
     for (const q of placed) if (discsOverlap(S.discs, heading, x, z, q.S.discs, q.heading, q.x, q.z, gap)) return false;
 
     for (const o of fleet) {
       if (!o.root) continue;
-      const r = o.radius ?? 1.9;
+      const r = bay && o.kind==='excavator' ? 1.6 : o.radius ?? 1.9;
       for (const [zo, rr] of S.discs) if (Math.hypot(x + Math.sin(heading) * zo - o.root.position.x, z + Math.cos(heading) * zo - o.root.position.z) < r + rr + gap) return false;
     }
     return true;
@@ -167,6 +168,12 @@ export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTe
   for (const C of order) {
     const S = C.SPEC;
     let spot = null;
+    // The excavator has an assigned bay too. Use its track width at
+    // departure instead of reserving its entire rotating arm sweep.
+    for(let i=bays.length-1;i>=0;i--){
+      const q=bays[i];
+      if(fits(S,q.x,q.z,q.heading,.28,true)) { spot=bays.splice(i,1)[0];break; }
+    }
     // Prefer the central yard. Expand only when the footprint cannot fit.
     for (const [radius,gap] of [[13,1.65],[15,1.32],[17,.94],[18,.6],[21,.46],[H-4,.35]]) {
       for (let k=0;k<260 && !spot;k++) {

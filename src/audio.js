@@ -959,7 +959,7 @@ export class Audio {
   // the voice is guessed from the recipe's voice numbers, and failing that it is the plain shared diesel.
   // at (optional): the machine's position, read live ({ x, z }, e.g. its root.position), or call setPos(x, z) instead;
   // without either it sounds from the middle of the view as before
-  liftVoice(at) {
+  liftVoice(at,fan=false) {
     const A=this;
     let nodes;
     function start() {
@@ -989,7 +989,7 @@ export class Audio {
         A.set(nodes.g.gain,.012+.024*rpm,.25);
       },
       setWork(v) {
-        if(v>.5 && nodes) A.field.play('cut',.32,nodes.bus,.865);
+        if(!fan && v>.5 && nodes) A.field.play('cut',.32,nodes.bus,.865);
       },
       horn() { A.via(nodes?.bus,()=>A.horn(1.21,.29)); },
       setMove(){},rev(){},beepReverse(){}
@@ -997,6 +997,7 @@ export class Audio {
   }
 
   machineVoice({ pitch = 1, gain = 0.5, kind = 'diesel', id = null, at = null } = {}) {
+    if (id === "kestrel") return this.liftVoice(at,true);
     if (id === "strata") return this.liftVoice(at);
     const A = this;
     gain = Math.max(0, Math.min(1, gain));

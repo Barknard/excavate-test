@@ -14,6 +14,7 @@ export const ACTIONS = {
   spray: { what: 'water the ground', methods: ['sprayTool'] },
   spread: { what: 'meter aggregate from a hopper', methods: ['applyStrip'] },
   reclaim: { what: 'mill and remix a road', methods: ['applyStrip'] },
+  seed: { what: 'seed a meadow', methods: ['rollTool'] },
   pave: { what: 'grade and lay compacted hot mix', methods: ['rollTool'] },
   roll: { what: 'pack the ground firm', methods: ['rollTool'] },
   lift: { what: 'pick things up with a crane arm', methods: ['pickSteps', 'craneSteps'] },

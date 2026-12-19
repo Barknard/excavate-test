@@ -1,11 +1,23 @@
-# Build 19 · Strata Forge test
+# Build 19 · Kestrel Reef and the depot
 
-## Try it
+## Fly a meadow into existence
 
-1. Open [Nature Preserve](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1) or enter Sandbox. Each new seed scatters the fleet around the middle. A fixed seed repeats the layout. On crowded ground a machine may park farther out.
+[Take off with Kestrel Reef](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&reef=1). This playtest link starts close to the aircraft. In the regular game look for the ivory and teal wing icon. Choose **Bloom** and drag on bare sand, soil, silt, peat or clay. Try both banks of a channel. Use **Move** for a flight without planting. The gravel depot is deliberately left clear.
+
+The idea is to make returning to a worked site rewarding. A planting pass turns bare ground into a meadow that can be cut again. Four battery-powered fan units counter-rotate in pairs and tilt for travel. Two articulated wings unfold above the launch bay. The orange pods swing out while seeding. The trailing boom carries a survey sensor in the design. [Joby’s tilting electric propulsion](https://www.jobyaviation.com/technology) and [AirSeed’s planting drones](https://www.airseedtech.com/our-technology) informed this fictional machine.
+
+Kestrel follows the terrain on the fleet’s route planner. It shares obstacle and slope constraints with ground vehicles. It does not simulate free flight, downwash, battery drain or seed supply. Growth is accelerated. The most recent 420 flowers are decorative. Living turf stays in the terrain until disturbed. Rocks, gravel, paved surfaces, snow, mud, existing grass and standing water are excluded.
+
+## Leave the depot
+
+The central crane is fixed. Other machines face out of a ring of painted bays, assigned in random order. White chevrons point to separate exits. The markings yield to digging and flooding. On difficult ground the depot can expand. The layout check covers 128 Sandbox patch arrangements. In a simultaneous departure trial on seed 123, all 19 mobile machines in Sandbox and all 23 in Nature Preserve moved clear. Vehicles can still meet once they turn onto shared tracks.
+
+## Try the earlier paving craft
+
+1. Open [the optional Strata Forge fleet](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&forge=1). A fixed seed repeats the layout.
 2. Pick the ringed amber core in the vehicle tray. Selecting an icon leaves the view in place. Use the camera control for a closer look. An order or direct selection in the world can still engage follow.
 3. Pick **Pave** and drag a strip on dry road base. Watch the core, four pulsing lift rings and descending paving head. The craft grades loose aggregate, lays a bond coat and hot mix, then compacts the strip. A second pass can press existing asphalt without adding height. Try crossing a puddle. Wet ground leaves a gap. Reduced motion stills the rings and suppresses the wave. Lower graphics settings can show a translucent wave without refraction.
-4. For the original finite chip hopper, open [the alternate fleet](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&chips=1). The two machines share a tray slot.
+4. For the original finite chip hopper, open [the alternate fleet](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&chips=1). All three variants share one tray slot.
 
 ## Where the material changes
 

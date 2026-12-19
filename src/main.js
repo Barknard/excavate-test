@@ -142,6 +142,8 @@ sand.onUserSpring = (x, z) => {
 };
 registerVehicle('excavator', { cls: Excavator, spec: { kind: 'excavator', steer: 'track' }, actions: ['drive','dig','carry','dump'] });
 registerVehicle('crane', { cls: TowerCrane, spec: { kind: 'crane' }, actions: ['lift'] });
+import { planDepot, paintDepot } from './depot.js';
+import { Meadow } from './machines/kestrel.js';
 const piles=preserve?.store.world.piles || [];
 function centralSpot(radius,other) {
   for(let i=0;i<600;i++) {
@@ -154,7 +156,8 @@ function centralSpot(radius,other) {
   }
   return {x:other?4:-4,z:0,heading:0};
 }
-const HOME=centralSpot(3);
+const bays=planDepot(sand,parkingRandom,preserve || /[?&]newmachines=1/.test(location.search)?23:19,piles);
+const HOME=bays.pop() || centralSpot(3);
 const excavator = spawnVehicle('excavator', { sand, audio, particles, terrain, home: { ...HOME } });
 const fleet = [excavator];
 excavator.fleet = fleet;
@@ -162,9 +165,12 @@ excavator.fleet = fleet;
 // Each start reserves separate clear sites for the mast and digging arm.
 const crane = spawnVehicle('crane', { sand, audio, particles, fleet, dotTexture: particles.dotTexture, home: centralSpot(2.5,HOME) });
 fleet.push(crane);
-createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME, random:parkingRandom, piles });
+createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME, random:parkingRandom, piles, bays });
+const nursery=fleet.find(m=>m.kind==='kestrel');
+if(nursery) nursery.meadow=new Meadow(scene,sand);
 particles.grains.setFleet(fleet);   // row 67: flung grains bounce off machine bodies from the first dig, not only after the first pour
 if (preserve) preserve.setupFleet(fleet);
+const refreshDepot=paintDepot(scene,sand,fleet);
 for (const m of fleet) m.startHome = { ...m.home };
 const marker = new Marker(sand);
 fleet.onTeam = (a, b) => { marker.link(a, b); wakeRender(); };
@@ -288,7 +294,7 @@ function buildSelBox(m) {
   if (!m) { selBox.visible = false; return; }
   const hs = m.halfSize || { x: 1.3, y: 2.2, z: 2.2 }, pad = 0.22;
   // Leave the suspended core and the rotating rings clear in the close camera.
-  const hover = m.kind === 'strata';
+  const hover = m.kind === 'strata' || m.kind === 'kestrel';
   const outer = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, hover ? .06 : .09, hover), selMats[0]);
   const inner = new THREE.Mesh(bracketGeometry(hs.x + pad, hs.y + pad, hs.z + pad, hover ? .032 : .045, hover), selMats[1]);
   outer.renderOrder = 20; inner.renderOrder = 21;
@@ -806,6 +812,8 @@ function frameBody(now) {
       if (sand.inside(p.x,p.z)) p.y = sand.heightAt(p.x,p.z) - 0.03;
     }
   }
+  refreshDepot(dt);
+  nursery?.meadow.update(dt);
   busy = input.update(dt, time) || busy;
   busy = updateCamera(dt) || busy;
   busy = daylight.update(dt) || busy;
@@ -890,6 +898,20 @@ if (preserve) {
 if (preserve) preserve.attach({ scene, camera, cam, canvas, scenery, select, wake: wakeRender, layout: layoutCamera, hideFar: [selBox, crew.group, extras.group] });   // far ground, icons, yard button
 layoutCamera();
 select(TOOLS.includes(store.data.tool) ? store.data.tool : 'shovel');
+// Keep a saved custom zoom. At the default zoom frame the bays above the tray.
+if (cam.view==='close' && cam.span===CLOSE_SPAN) {
+  const outer=Math.max(...fleet.map(m=>Math.hypot(m.home.x,m.home.z)));
+  const short=Math.min(innerWidth,innerHeight);
+  const usable=Math.max(.48,1-(document.getElementById('tools')?.offsetHeight || 210)/innerHeight);
+  const extent=(outer+4.5)*Math.max(2.1,1.43/usable);
+  cam.span=Math.min(MAX_SPAN,extent/THREE.MathUtils.clamp(short/700,.62,1));
+  cam.target.x=cam.target.z=extent*(1-usable)*.5;
+  layoutCamera();
+}
+if (new URLSearchParams(location.search).get('reef')==='1') {
+  const reef=fleet.find(m=>m.kind==='kestrel');
+  if(reef){ select(reef,true); cam.target.copy(reef.root.position); cam.span=10; layoutCamera(); }
+}
 terrain.updateAll();
 scatter.update(true);
 playlog.attach({ renderer, fleet, mode: preserve ? 'preserve' : 'sandbox', seed: preserve ? preserve.seed : undefined });

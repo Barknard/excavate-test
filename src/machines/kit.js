@@ -347,6 +347,7 @@ export const HEFT = {
     shift: { p: 0.028, tool: 0.143, y: 0.01, reach: 2.7, max: 0.04 } },
   padfoot: { mass:2.2, spread:1.45, bounce:.22, lean:.04, freq:2.5, damp:.78 },
   reclaimer: { mass:2.05, spread:1.25, bounce:.45, lean:.07, freq:2.32, damp:.55, ruts:true },
+  kestrel: { mass:.2, spread:2, bounce:.05, lean:.01, freq:2.4, damp:.86 },
   strata: { mass:.85, spread:2, bounce:.1, lean:.02, freq:2.4, damp:.86 },
   spreader: { mass:1.42, spread:1.2, bounce:.58, lean:.11, freq:2.5, damp:.40, ruts:true },
   roller: { mass: 1.9, spread: 1.5, bounce: 0.25, lean: 0.04, freq: 2.3, damp: 0.75 },

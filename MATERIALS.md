@@ -2,7 +2,7 @@
 
 ## What to try
 
-**Strata Forge** now fills the road crew slot in both worlds. Pick the ringed core, choose **Pave** and drag across dry ground. See the [container and material audit](FIELD-NOTES.md) for the limits of the simulation.
+**Kestrel Reef** is the default in both worlds. Choose **Bloom** and drag over bare soil beyond the marked depot. The [optional Strata Forge fleet](https://barknard.github.io/excavate-test/index.html?preserve=1&skip=1&grow=1&forge=1) keeps the ringed core and its **Pave** command. See the [container and material audit](FIELD-NOTES.md) for the limits of the simulation.
 
 **Lay a road.** Spread road base over dirt, dampen it and run the roller over it. For a heavy surface, place hot mix and compact it. For a thin liquid coat, choose **Asphalt emulsion** on dry ground. It runs to low spots, stops flowing after about 14 simulation seconds and bonds by 45 seconds. To try the chip spreader over the coat, add `&chips=1` to the Preserve test URL. Drive across loose gravel or cobbles to refill its hopper once it is low. A road reclaimer cuts a shallow strip and redistributes eligible aggregate as road base.
 

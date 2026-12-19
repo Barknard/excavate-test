@@ -1,0 +1,32 @@
+// A radial motor pool. Empty sectors become through lanes. Reserve the
+// departure corridor as well as the parked footprint before shuffling bays.
+export function planDepot(sand,random,count,piles) {
+  const start=random()*Math.PI*2;
+  let best=[];
+  for(const [n,r] of [[24,16.75],[26,17.7],[28,19],[30,20.4],[32,21.6]]) {
+    for(let turn=0;turn<6;turn++){
+      const slots=[];
+      for(let i=0;i<n;i++){
+        const heading=(start+(i+turn/6)*Math.PI*2/n)%(2*Math.PI);
+        const dx=Math.sin(heading),dz=Math.cos(heading);
+        let ok=true;
+        for(let d=-2;d<=5;d+=.75) {
+          const x=dx*(r+d),z=dz*(r+d);
+          if(!sand.inside(x,z,1.7) || (!sand.far && sand.keepOff(x,z,1.65)) ||
+            piles.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+1.6)) {ok=false;break;}
+          for(const side of [-1,0,1]) if(sand.sample(sand.w,x+side*dz,z-side*dx)>.012) ok=false;
+          if(!ok) break;
+        }
+        if(ok) slots.push({x:r*dx,z:r*dz,heading});
+      }
+      if(slots.length>best.length) best=slots;
+      if(best.length>=count) break;
+    }
+    if(best.length>=count) break;
+  }
+  for(let i=best.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1));
+    [best[i],best[j]]=[best[j],best[i]];
+  }
+  return best;
+}

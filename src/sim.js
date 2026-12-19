@@ -1553,7 +1553,8 @@ export class Sand {
   }
 
   // Surface tools are area-limited. Repainting turf cannot raise a hill.
-  treat(x,z,r,g,vol) {
+  treat(x,z,r,g,vol,allowed=null) {
+    let planted=0;
     const [cx,cz]=this.toCell(x,z), n=this.n, d=r/this.dx;
     const l=Math.max(0,Math.floor(cx-d)), u=Math.min(n-1,Math.ceil(cx+d));
     const b=Math.max(0,Math.floor(cz-d)), t=Math.min(n-1,Math.ceil(cz+d));
@@ -1568,14 +1569,16 @@ export class Sand {
         if(a<GROUND_LAYER) continue;
         this.h[k]+=a; this.cover(k,g,a); this.pack[k]=110;
       } else {
+        if(allowed && !allowed.has(q)) continue;
         if(q===g || q===KIND.asphalt || q===KIND.concrete || q===KIND.rock ||
            q===KIND.redrock || q===KIND.snow || q===KIND.asphaltemulsion) continue;
         this.layers.bury(k);
-        this.under[k]=q; this.top[k]=.06; this.mat[k]=g; this.fresh[k]=0;
+        planted++; this.under[k]=q; this.top[k]=.06; this.mat[k]=g; this.fresh[k]=0;
         this.pack[k]=128;
       }
     }
     this.wakeCells(l,b,u,t);
+    return planted;
   }
 
   // A thin viscous coating runs down the steepest side. Retain a film,
