@@ -20,6 +20,7 @@ export class Padfoot extends RoadRoller {
       b.add(box(.145,.12,.125),DK,(row-3)*.255,.575*Math.cos(a),.575*Math.sin(a),a,0,0,false);
     }
     b.build(drum);
+    root.getObjectByName("front").userData.contact.radius=.639;
     const guard=new CB();
     guard.add(rbox(1.35,.105,1.04),OR,0,2.10,-.27);
     for(const x of [-.52,.52]) guard.add(box(.08,.70,.07),OR,x,1.57,.08);

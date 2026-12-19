@@ -1,3 +1,4 @@
+import {surface,bedding} from './support.js';
 // How a machine sits on the sand and rides over it: a soft suspension, so a machine tips up a dune, noses down into a
 // hole, rocks side to side over a ridge and settles with a little bounce, instead of sliding over the bumps.
 //
@@ -263,28 +264,46 @@ export function wade(sand, particles, x, z, h, hl, hw, dist, machine) {
   return depth > 0;
 }
 
-// A track's bottom run: how far it sags below the frame at SAG_N points from front (z = A) to back (z = -A), for the
-// tracks at x = -tx and x = +tx. The rollers carry the frame, so the run only droops into hollows (up to 0.12) and
-// never rises into the body. k: how far to move toward the new shape (1 = all the way). Returns true when it changed.
-export const SAG_N = 5;
-export function trackSag(m, sag, tx, A, k) {
-  const root = m.root, sand = m.sand;
+// Support both shoe edges, the rollers and the curved wraps. The centre
+// of the shoe is above its lowest grouser. Correct the carrier position
+// before allowing the bottom run to droop into a hollow.
+export const SAG_N = 13;
+export function trackSag(m,sag,tx,A,k,half=.17,cleat=.033,R=.2) {
+  const root=m.root,s=m.sand;
   root.updateMatrix();
-  const e = root.matrix.elements;
-  let change = 0;
-  for (let t = 0; t < 2; t++) {
-    const x = t ? tx : -tx;
-    for (let i = 0; i < SAG_N; i++) {
-      const z = A - (2 * A * i) / (SAG_N - 1);
-      const wx = e[0] * x + e[8] * z + e[12], wy = e[1] * x + e[9] * z + e[13], wz = e[2] * x + e[10] * z + e[14];
-      const g = sand.inside(wx, wz) ? sand.heightAt(wx, wz) : 0;
-      const want = Math.min(0, Math.max(-0.12, g - wy));
-      const nv = sag[t][i] + (want - sag[t][i]) * k;
-      change = Math.max(change, Math.abs(nv - sag[t][i]));
-      sag[t][i] = nv;
+  const e=root.matrix.elements;
+  const samples=m.shoeSupport??=new Float32Array(2*SAG_N);
+  const sink=bedding(m,e[12],e[14],.36);
+  const bottom=cleat+.003-sink;
+  let lift=0,change=0;
+  for(let t=0;t<2;t++){
+    const centre=t?tx:-tx;
+    for(let i=-3;i<SAG_N+3;i++){
+      const wrap=i<0?-i:i>=SAG_N?i-SAG_N+1:0;
+      const a=wrap*.22;
+      const z=wrap?(i<0?1:-1)*(A+Math.sin(a)*(R+cleat)):A-2*A*i/(SAG_N-1);
+      const y=wrap?(R+cleat)*(1-Math.cos(a))-bottom:-bottom;
+      let need=-Infinity;
+      for(let edge=-1;edge<=1;edge++){
+        const x=centre+half*edge;
+        const wx=e[0]*x+e[4]*y+e[8]*z+e[12],wz=e[2]*x+e[6]*y+e[10]*z+e[14];
+        need=Math.max(need,surface(s,wx,wz)-(e[1]*x+e[5]*y+e[9]*z+e[13]));
+      }
+      if(!wrap)samples[t*SAG_N+i]=need;
+      lift=Math.max(lift,need);
     }
   }
-  return change > 0.002;
+  root.position.y+=lift;
+  if(lift>0)root.updateMatrix();
+  for(let t=0;t<2;t++)for(let i=0;i<SAG_N;i++){
+    const j=t*SAG_N+i,was=sag[t][i];
+    // Bridge small gaps and keep the shoe ends on the sprocket tangents.
+    const high=i===0||i===SAG_N-1?lift:Math.max(samples[j-1],samples[j],samples[j+1]);
+    const want=Math.max(-.09,Math.min(0,(high-lift)/Math.max(.65,e[5])));
+    const nv=want>=was?want:was+(want-was)*k;
+    change=Math.max(change,Math.abs(nv-was));sag[t][i]=nv;
+  }
+  return change>.0005;
 }
 export function sagAt(sag, z, A) {
   const f = Math.min(1, Math.max(0, (A - z) / (2 * A))) * (SAG_N - 1), i = Math.min(SAG_N - 2, f | 0), u = f - i;

@@ -458,7 +458,7 @@ function endDump(name,color,short){
     bedWorld(){return this.bed.localToWorld(this._bed.set(0,height+.04,length*.5));}
     update(dt,time){
       const busy=super.update(dt,time);
-      this.align();return busy;
+      this.align(dt);return busy;
     }
     hitPoints(){
       const pts=super.hitPoints().slice();

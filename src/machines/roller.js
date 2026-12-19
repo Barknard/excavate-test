@@ -85,7 +85,7 @@ export class RoadRoller extends Machine {
     // front frame with the steel drum in its yoke
     const front = new THREE.Group(); front.name = 'front';
     front.position.set(0, 0, 0.15);
-    front.userData.contact = { r: 0.55, xs: [0.95, -0.95], hub: [0, 0.55, 0.8] };   // the drum's yoke rocks over ridges
+    front.userData.contact = { r: 0.55, radius:.56, xs: [0.95, -0.95], hub: [0, 0.55, 0.8] };   // the drum's yoke rocks over ridges
     const f = new CB();
     for (const sx of [-1, 1]) {
       f.add(box(0.08, 0.72, 0.95), Y, sx * 1.04, 0.72, 0.8);

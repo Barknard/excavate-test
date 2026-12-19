@@ -1,3 +1,4 @@
+import {seatWheel,surface} from '../support.js';
 import { payload } from '../framework/fleet.js';
 import { GROUND as materialTypes } from '../materials.js';
 import * as THREE from 'three';
@@ -12,7 +13,7 @@ import { DIGGERS, recruit, letGo, freshPart } from '../team.js';
 import { strainStep } from './strain.js';
 import { easeTargets, plantedHeight, plantStep } from './plant.js';
 import { shiftPose } from './shift.js';
-import { HEFT, MAX_TAPS, WAKE_GO, NAP_AFTER, SLEEP_AFTER, ZERO_END, _fg, clamp, clipLine, gatherContacts, gridInside, polyInfo, template, wrapAngle } from './kit.js';
+import { HEFT, MAX_TAPS, WAKE_GO, NAP_AFTER, SLEEP_AFTER, ZERO_END, clamp, clipLine, gatherContacts, gridInside, polyInfo, template, wrapAngle } from './kit.js';
 // row 67: the body's own grid for its underside (ride.js setUnder), one per kind. Made here and not through hullsOf, which
 // would fix the machine's hull before its model is finished (a log truck's crane then clashed with its own deck)
 const UNDER = new Map();
@@ -151,7 +152,7 @@ export class Machine {
       }
       this.ride = new Ride(hl, f.w, { samples: track ? 5 : 3, freq: H.freq, damp: H.damp, pts, heavy: !!this.heftSpec.heavy });
       H.ride = this.ride;
-      this.groundFn = (x, z) => plantedHeight(this, x, z, this.ground(x, z));   // (plant.js: sand piled against a standing truck does not lift it)
+      this.groundFn = (x, z) => plantedHeight(this, x, z, surface(this.sand,x,z));   // (plant.js: sand piled against a standing truck does not lift it)
     }
     const R = this.ride;
     // row 67: the body's underside past its feet keeps out of the ground (ride.js clear); taken from the body's own grid
@@ -189,31 +190,18 @@ export class Machine {
   // bump, an axle rocks side to side over a ridge (as a real loader's rear axle swings), tyres sink into wet sand and
   // drag the whole machine a little lower, and a track's bottom run sags into hollows between its rollers.
   feelGround(k) {
-    const root = this.root, sand = this.sand, v = _fg;
-    root.updateMatrix();
-    let sink = 0, n = 0;
-    for (const c of this.contacts) {
-      const nd = c.node, ends = c.xs || ZERO_END;
-      let d0 = 0, d1 = 0;
-      for (let e = 0; e < ends.length; e++) {
-        v.set(c.px + ends[e] + c.hub[0], c.py + c.hub[1], c.pz + c.hub[2]);
-        for (let o = nd.parent; o && o !== root; o = o.parent) v.applyMatrix4(o.matrix);
-        v.applyMatrix4(root.matrix);
-        const inside = sand.inside(v.x, v.z);
-        const g = inside ? plantedHeight(this, v.x, v.z, sand.heightAt(v.x, v.z)) : 0;
-        // soft ground gives under a tyre, more under a heavy machine or a full load, most in a puddle (slurry)
-        const sk = inside ? this.heft.sinkAt(c.r, sand.sample(sand.w, v.x, v.z)) : 0;
-        sink += sk; n++;
-        const d = clamp(g - sk - (v.y - c.r), -0.2, 0.12);
-        if (e === 0) d0 = d; else d1 = d;
-      }
-      const off = ends.length > 1 ? (d0 + d1) / 2 : d0;
-      c.off += (off - c.off) * k;
-      nd.position.y = c.py + c.off;
-      if (ends.length > 1) {
-        const roll = clamp(Math.atan2(d0 - d1, ends[0] - ends[1]), -0.22, 0.22);
-        c.roll += (roll - c.roll) * k;
-        nd.rotation.z = c.roll;
+    let lift=0,sink=0,n=0;
+    for(const c of this.contacts){
+      lift=Math.max(lift,seatWheel(this,c,k));
+      sink+=c.sink;n++;
+    }
+    if(lift>0){
+      this.root.position.y+=lift;
+      // Do not carry the other axles into the air with an overloaded spring.
+      for(const c of this.contacts){
+        c.off=Math.max(-.2,c.off-lift);
+        c.node.position.y=c.py+c.off;
+        seatWheel(this,c,1);
       }
     }
     // tracks (no wheels of their own to feel with) settle a little into soft ground as a whole

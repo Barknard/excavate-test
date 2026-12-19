@@ -77,7 +77,7 @@ export class CompactCrawler extends Machine {
     this.layoutShoes();
   }
 
-  feelTracks(k) { if (trackSag(this, this.sag, DR.TX, DR.A, k)) this.layoutShoes(); }
+  feelTracks(k) { if (trackSag(this, this.sag, DR.TX, DR.A, k,.17,.033,DR.R)) this.layoutShoes(); }
 
   layoutShoes() {
     const d = this.dummy, P = this.perim, { A, R, TX } = DR;
@@ -88,9 +88,9 @@ export class CompactCrawler extends Machine {
         if (s < 0) s += P;
         let y, z, ang;
         if (s < 2 * A) { z = A - s; y = 0.025 + sagAt(this.sag[t], z, A); ang = 0; }
-        else if (s < 2 * A + Math.PI * R) { const a = (s - 2 * A) / R; z = -A - Math.sin(a) * R; y = R - Math.cos(a) * R + 0.025 * Math.cos(a); ang = -a; }
+        else if (s < 2 * A + Math.PI * R) { const a = (s - 2 * A) / R; z = -A - Math.sin(a) * R; y = R - Math.cos(a) * R + 0.025 * Math.cos(a); ang = a; }
         else if (s < 4 * A + Math.PI * R) { z = -A + (s - 2 * A - Math.PI * R); y = 2 * R - 0.025; ang = -Math.PI; }
-        else { const a = (s - 4 * A - Math.PI * R) / R; z = A + Math.sin(a) * R; y = R + Math.cos(a) * R - 0.025 * Math.cos(a); ang = -Math.PI - a; }
+        else { const a = (s - 4 * A - Math.PI * R) / R; z = A + Math.sin(a) * R; y = R + Math.cos(a) * R - 0.025 * Math.cos(a); ang = Math.PI + a; }
         d.position.set(x, y, z); d.rotation.set(ang, 0, 0); d.updateMatrix();
         for (const im of this.shoeMeshes) im.setMatrixAt(t * this.shoeN + i, d.matrix);
       }

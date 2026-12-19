@@ -1,3 +1,4 @@
+import {tread} from '../support.js';
 import * as THREE from 'three';
 import { GROUND } from '../sim.js';
 import { toon, hazardTexture, grilleTexture, glassTexture } from '../toon.js';
@@ -99,8 +100,10 @@ function wheel(b, r, w, sx = 1, rim = Y, { x = 0, y = 0, z = 0, lugs = 14, dual 
     const a = k / lugs * TAU;
     for (const side of [-1,1]) {
       const t = a + side*.24/lugs;
-      b.add(box(w*.51, Math.min(.06,r*.15), r*2.65/lugs), k%3 ? BK : 0x26292b,
-        x+side*w*.236, y+Math.cos(t)*r, z+Math.sin(t)*r, t, side*.42, 0, false);
+      // Cut the chevron in the tangent plane before turning it around the hub.
+      // Applying yaw after rotation makes the side lugs stick out radially.
+      b.add(box(w*.51, Math.min(.06,r*.15), r*2.65/lugs).rotateY(side*.42), k%3 ? BK : 0x26292b,
+        x+side*w*.236, y+Math.cos(t)*r, z+Math.sin(t)*r, t, 0, 0, false);
     }
   }
   const face = sx * w * 0.42;
@@ -275,7 +278,7 @@ export function gatherContacts(model) {
       g.parent.add(w); w.add(g); g.position.set(0, 0, 0);
       node = w;
     }
-    return { node, r: c.r, xs: c.xs || null, hub: c.hub || [0, 0, 0], px: node.position.x, py: node.position.y, pz: node.position.z, off: 0, roll: 0 };
+    return { node, yoke:c.hub?g:null, r: c.r, radius:c.radius??c.r, half:c.half??0, xs: c.xs || null, hub: c.hub || [0, 0, 0], px: node.position.x, py: node.position.y, pz: node.position.z, off: 0, roll: 0 };
   });
 }
 
@@ -354,7 +357,7 @@ export const HEFT = {
 // a steerable wheel: outer group (steer, rotation.y) named `name`, inner group (spin, rotation.x)
 export function steerWheel(root, name, x, r, w, z, sx, rim, opts = {}) {
   const g = new THREE.Group(); g.name = name; g.position.set(x, r, z);
-  g.userData.contact = { r };
+  g.userData.contact = { r, ...tread(r,w,opts.lugs) };
   const spin = new THREE.Group(); spin.name = name + 'Spin'; g.add(spin);
   const b = new CB(); wheel(b, r, w, sx, rim, opts); b.build(spin, { thickness: 0.018 });
   root.add(g);
@@ -364,7 +367,7 @@ export function steerWheel(root, name, x, r, w, z, sx, rim, opts = {}) {
 export function axle(root, name, xs, r, w, z, rim, opts = {}) {
   const g = new THREE.Group(); g.name = name; g.position.set(0, r, z);
   g.rotation.order = 'ZXY'; // suspension roll outside wheel spin
-  g.userData.contact = { r, xs: [Math.max(...xs), Math.min(...xs)] };
+  g.userData.contact = { r, ...tread(r,w,opts.lugs), xs: [Math.max(...xs), Math.min(...xs)] };
   const b = new CB();
   for (const x of xs) {
     if (!opts.independent) { wheel(b, r, w, Math.sign(x), rim, { ...opts, x }); continue; }

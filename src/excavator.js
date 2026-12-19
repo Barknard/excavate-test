@@ -473,9 +473,9 @@ export class Excavator {
         if (s < 0) s += P;
         let y, z, ang;
         if (s < 2 * A) { z = A - s; y = 0.035 + (this.sag ? sagAt(this.sag[t], z, A) : 0); ang = 0; }   // bottom run, front to back
-        else if (s < 2 * A + Math.PI * R) { const a = (s - 2 * A) / R; z = -A - Math.sin(a) * R; y = R - Math.cos(a) * R + 0.035 * Math.cos(a); ang = -a; } // rear wrap
+        else if (s < 2 * A + Math.PI * R) { const a = (s - 2 * A) / R; z = -A - Math.sin(a) * R; y = R - Math.cos(a) * R + 0.035 * Math.cos(a); ang = a; } // rear wrap
         else if (s < 4 * A + Math.PI * R) { z = -A + (s - 2 * A - Math.PI * R); y = 2 * R - 0.035; ang = -Math.PI; } // top run
-        else { const a = (s - 4 * A - Math.PI * R) / R; z = A + Math.sin(a) * R; y = R + Math.cos(a) * R - 0.035 * Math.cos(a); ang = -Math.PI - a; } // front wrap
+        else { const a = (s - 4 * A - Math.PI * R) / R; z = A + Math.sin(a) * R; y = R + Math.cos(a) * R - 0.035 * Math.cos(a); ang = Math.PI + a; } // front wrap
         dummy.position.set(x, y, z);
         dummy.rotation.set(ang, 0, 0);
         dummy.updateMatrix();
@@ -670,7 +670,7 @@ export class Excavator {
     ps.y = R.y - this.sinkY; this.pitch = R.pitch; this.roll = R.roll;
     this.root.rotation.set(this.pitch, this.heading, this.roll, 'YXZ');
     // the bottom run of each track droops into hollows between its rollers
-    if (this.sag && trackSag(this, this.sag, TRACK_X, TRACK_A, k >= 1 ? 1 : Math.min(1, (this.dt || 1 / 60) * 12))) this.layoutShoes();
+    if (this.sag && trackSag(this, this.sag, TRACK_X, TRACK_A, k >= 1 ? 1 : Math.min(1, (this.dt || 1 / 60) * 12),.29,.027,TRACK_R)) this.layoutShoes();
   }
 
   // uphill is slow (heavy as it is), downhill a touch quicker, puddles drag a little (tracks spread the weight, so

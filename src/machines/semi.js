@@ -1,3 +1,4 @@
+import {seatWheel,tread} from '../support.js';
 import { brand as fleetPlate, emblem } from '../detail.js';
 import {reverseLock,trailerYaw} from '../rig.js';
 import * as T from 'three';
@@ -195,7 +196,18 @@ export const Articulated=Base=>class extends Base {
     this.wFL.rotation.y=Math.atan2(L*steer,1-.88*steer);
     this.wFR.rotation.y=Math.atan2(L*steer,1+.88*steer);
   }
-  align(){
+  align(dt=0){
+    // Sleeping rigs still check for an excavation under the trailer. Avoid
+    // walking the complete bogie footprint every tick on a parked fleet.
+    if(dt && this.quiet && !this.easing && !this.transport?.locked && this.tow){
+      const p=this.root.position;
+      if(this.axleCheck>0 && p.x===this.checkX && p.z===this.checkZ &&
+         p.y===this.checkY && this.heading===this.checkHeading){
+        this.axleCheck-=dt;return;
+      }
+      this.axleCheck=.09;
+      this.checkX=p.x;this.checkY=p.y;this.checkZ=p.z;this.checkHeading=this.heading;
+    }else this.axleCheck=0;
     this.root.updateMatrixWorld(true);
     // Use the simulation pivot in plan view. Decouple diesel shake,
     // chassis roll and squat from the path of the kingpin.
@@ -214,6 +226,7 @@ export const Articulated=Base=>class extends Base {
     const stamp=this.terrain && pr && this.tireDistance>=pr.pitch;
     if(stamp)this.tireDistance%=pr.pitch;
     const cos=Math.cos(state.heading),sin=Math.sin(state.heading);
+    let lift=0;
     for(const a of this.axles){
       rollPair(a,roll,yaw,.42);
       const w=a.children[0].position.x;
@@ -225,9 +238,17 @@ export const Articulated=Base=>class extends Base {
           if(this.sand.inside(tx,tz,.3))this.terrain.stamp(tx,tz,state.heading,this.spec.tipper?.51:.57,pr.l,pr.a*this.heft.mark);
         }
       }
-      const l=this.sand.heightAt(p.x-x,p.z-z),r=this.sand.heightAt(p.x+x,p.z+z);
-      a.position.y=.42-HEIGHT+clamp(((l+r)/2+.42-p.y)/Math.cos(pitch),-.21,.14);
-      a.rotation.z=clamp(Math.atan2(r-l,2*w),-.17,.17);
+      const c=a.support??={node:a,bogie:true,py:.42-HEIGHT,xs:[w,-w],hub:[0,0,0],
+        ...tread(.42,this.spec.tipper?.51:.57),r:.42,off:0,roll:0};
+      lift=Math.max(lift,seatWheel(this,c,1)/(-a.position.z));
+    }
+    // A crest under just one bogie can exhaust suspension travel. Pitch
+    // about the kingpin, preserving hitch position and independent roll.
+    if(lift>.0005){
+      const angle=Math.min(.29,pitch+lift/Math.cos(pitch));
+      this.deck.parent.getWorldQuaternion(this.deck.quaternion).invert().multiply(orientation.setFromEuler(rot.set(angle,state.heading,0,'YXZ')));
+      this.deck.updateMatrixWorld(true);
+      for(const a of this.axles)seatWheel(this,a.support,1);
     }
   }
 };
@@ -246,7 +267,7 @@ export class Cabover extends Articulated(TruckBase){
   workMore(){return {positions:3,deck:DECK,ramp:RUN,kingpin:PIN,bogie:BOGIE};}
   update(dt,time){
     const active=super.update(dt,time);
-    this.align();this.transport.step(dt);
+    this.align(dt);this.transport.step(dt);
     return active || this.transport.locked;
   }
   focusAt(){return this.transport.point(12);}
