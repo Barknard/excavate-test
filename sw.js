@@ -1,8 +1,9 @@
 // Keeps Excavate playable offline once it has been opened from the website.
-const CACHE = 'excavate-test-18.1';
+const CACHE = 'excavate-test-19';
 const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+  './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
-  './src/earthlook.js',
+  './src/earthlook.js', './src/waterlook.js',
   './media/ground/sandy_gravel_diff_1k.jpg',
   './media/ground/sandy_gravel_nor_gl_1k.jpg',
   './media/ground/farm_soil_diff_1k.jpg',
@@ -12,9 +13,51 @@ const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.m
   './src/audio.js', './src/animals.js', './src/beacon.js', './src/crane.js', './src/cursors.js', './src/daylight.js', './src/detail.js', './src/excavator.js', './src/fleetdetail.js',
   './src/grains.js', './src/ride.js', './src/contact.js', './src/stopsign.js', './src/jobring.js', './src/teamup.js', './src/pourpick.js', './src/biomes.js', './src/flora.js', './src/fell.js', './src/merge.js', './src/travel.js', './src/convoy.js','./src/goodnight.js', './src/rotate.js', './src/fullscreen.js', './src/homescreen.js', './src/nav.js', './src/tbicons.js', './src/extras.js', './src/hose.js', './src/input.js', './src/depthgauge.js', './src/main.js', './src/machines/strain.js', './src/machines/slide.js', './src/machines/shift.js', './src/machines/plant.js', './src/approach.js', './src/rightofway.js', './src/haulloop.js', './src/machines/profile.js', './src/handdrive.js', './src/airbrush.js', './src/roadline.js', './src/bite.js', './src/loadheap.js', './src/mpm.js', './src/tooldepth.js', './src/season.js', './src/armclip.js', './src/lanework.js', './src/machines/pump.js', './src/hull.js', './src/winch.js', './src/lights.js', './src/falls.js', './src/geology.js', './src/orderlog.js', './src/ground.js', './src/damp.js', './src/playlog.js', './src/marker.js', './src/parent.js',
   './src/particles.js', './src/scenery.js', './src/sim.js', './src/terrain.js', './src/terraintex.js', './src/scatter.js', './src/toolbar.js',
-  './src/chunks.js', './src/simwindow.js', './src/windowterrain.js', './src/farterrain.js', './src/preserve.js',
+  './src/chunks.js', './src/simwindow.js', './src/worksites.js', './src/windowterrain.js', './src/farterrain.js', './src/preserve.js',
   './src/toon.js', './src/paint.js', './src/region.js', './src/team.js', './src/vehicles.js', './src/feller.js', './src/waterfx.js', './src/crew.js', './src/radio.js', './src/ambience.js', './src/weather.js', './src/foreman.js', './src/build.js', './src/buildplan.js', './src/buildjob.js', './src/sitecards.js',
-  './src/materials.js', './src/version.js', './src/machines/kit.js', './src/machines/machine.js', './src/machines/actions.js', './src/machines/bulldozer.js', './src/machines/grader.js', './src/machines/loaderbase.js', './src/machines/wheelloader.js', './src/machines/skidsteer.js', './src/machines/backhoe.js', './src/machines/truckbase.js', './src/machines/dumptruck.js', './src/machines/mixer.js', './src/machines/watertruck.js', './src/machines/flatbed.js', './src/machines/roller.js', './src/machines/logtruck.js', './src/machines/rockbreaker.js', './src/machines/snowplow.js', './src/machines/pickup.js', './src/machines/driller.js', './src/scenes/kit.js', './src/scenes/index.js', './src/scenes/lake.js', './src/scenes/road.js', './src/scenes/hill.js', './src/scenes/nature.js', './src/scenes/castle.js', './src/scenes/quarry.js',
+  './src/materials.js', './src/version.js', './src/machines/kit.js', './src/machines/machine.js', './src/machines/actions.js', './src/machines/bulldozer.js', './src/machines/grader.js', './src/machines/loaderbase.js', './src/machines/wheelloader.js', './src/machines/skidsteer.js', './src/machines/backhoe.js', './src/machines/truckbase.js', './src/machines/dumptruck.js', './src/machines/mixer.js', './src/machines/watertruck.js', './src/machines/flatbed.js', './src/machines/roller.js', './src/machines/roadcrew.js', './src/machines/logtruck.js', './src/machines/rockbreaker.js', './src/machines/snowplow.js', './src/machines/pickup.js', './src/machines/driller.js', './src/scenes/kit.js', './src/scenes/index.js', './src/scenes/lake.js', './src/scenes/road.js', './src/scenes/hill.js', './src/scenes/nature.js', './src/scenes/castle.js', './src/scenes/quarry.js',
+  './sounds/m-backhoe.mp3',
+  './sounds/m-bulldozer.mp3',
+  './sounds/m-dumptruck.mp3',
+  './sounds/m-excavator.mp3',
+  './sounds/m-feller.mp3',
+  './sounds/m-flatbed.mp3',
+  './sounds/m-grader.mp3',
+  './sounds/m-logtruck.mp3',
+  './sounds/m-mixer.mp3',
+  './sounds/m-pickup.mp3',
+  './sounds/m-rockbreaker.mp3',
+  './sounds/m-roller.mp3',
+  './sounds/m-skidsteer.mp3',
+  './sounds/m-snowplow.mp3',
+  './sounds/m-watertruck.mp3',
+  './sounds/m-wheelloader.mp3',
+  './sounds/t-gravel1.mp3',
+  './sounds/t-gravel2.mp3',
+  './sounds/t-gravel3.mp3',
+  './sounds/t-gravel4.mp3',
+  './sounds/t-log1.mp3',
+  './sounds/t-log2.mp3',
+  './sounds/t-log3.mp3',
+  './sounds/t-log4.mp3',
+  './sounds/t-log5.mp3',
+  './sounds/t-mud1.mp3',
+  './sounds/t-mud2.mp3',
+  './sounds/t-mud3.mp3',
+  './sounds/t-mud4.mp3',
+  './sounds/t-mud5.mp3',
+  './sounds/t-rock.mp3',
+  './sounds/t-sand.mp3',
+  './sounds/t-snow1.mp3',
+  './sounds/t-snow2.mp3',
+  './sounds/t-snow3.mp3',
+  './sounds/t-snow4.mp3',
+  './sounds/t-snow5.mp3',
+  './sounds/t-treefall.mp3',
+  './sounds/t-water.mp3',
+  './sounds/x-airbrake.mp3',
+  './sounds/x-beep.mp3',
+  './sounds/x-pump.mp3',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
@@ -22,13 +65,21 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || e.request.headers.has('range')) return;   // video streams by ranges: leave those to the browser
-  // network first so updates arrive, cache when offline
+  // Bundled assets and source modules are versioned together on install.
+  const url = new URL(e.request.url);
+  if (url.origin !== location.origin) return;
+  const entry = e.request.mode === 'navigate' || url.pathname.endsWith('/sw.js');
+  if (!entry && !url.search) {
+    e.respondWith(caches.open(CACHE).then(async c => (await c.match(e.request)) || fetch(e.request)));
+    return;
+  }
+  // Navigation checks the network and keeps a single fallback for all seeds.
   e.respondWith(fetch(e.request).then((r) => {
     const copy = r.clone();
-    if (r.ok && new URL(e.request.url).origin === location.origin) caches.open(CACHE).then((c) => c.put(e.request, copy));
+    if (r.ok && e.request.mode === 'navigate') caches.open(CACHE).then((c) => c.put('./index.html', copy));
     return r;
   }).catch(async () => {
     const cache = await caches.open(CACHE);
-    return (await cache.match(e.request)) || (e.request.mode === 'navigate' ? cache.match('./index.html') : Response.error());
+    return (await cache.match(e.request,{ignoreSearch:true})) || (e.request.mode === 'navigate' ? cache.match('./index.html') : Response.error());
   }));
 });

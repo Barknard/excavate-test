@@ -12,6 +12,8 @@ export const ACTIONS = {
   grade: { what: 'cut or fill to one level along a stroke', methods: ['gradeTool'] },
   haul: { what: 'take loads from a digger or crane and drive them away', methods: ['canReceive', 'receive', 'placeCargo'] },
   spray: { what: 'water the ground', methods: ['sprayTool'] },
+  spread: { what: 'meter aggregate from a hopper', methods: ['applyStrip'] },
+  reclaim: { what: 'mill and remix a road', methods: ['applyStrip'] },
   roll: { what: 'pack the ground firm', methods: ['rollTool'] },
   lift: { what: 'pick things up with a crane arm', methods: ['pickSteps', 'craneSteps'] },
   break: { what: 'hammer rock into smaller pieces', methods: ['breakSteps'] },

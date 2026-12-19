@@ -161,6 +161,12 @@ export const TRAY = {
     <path d="M2 40 L62 40" stroke-width="3.2"/>
     ${wheel(13, 47, 8)}${wheel(30, 47, 8)}${wheel(51, 47, 8)}`),
 
+  padfoot: wrap(`<path fill="#e78722" d="M5 44V28H34V44ZM12 27V10H32V27Z"/><path fill="#a5dcee" d="M15 26V13H29V26Z"/>
+    <circle cx="45" cy="42" r="14" fill="#686d70" stroke-width="6" stroke-dasharray="5 4"/><circle cx="45" cy="42" r="6" fill="#ffd049"/>${wheel(15,48,9)}`),
+  reclaimer: wrap(`<path fill="#ef852f" d="M4 42V23H30V9H49V24H60V42Z"/><path fill="#b7e2ec" d="M33 22V12H46V22Z"/>
+    <circle cx="32" cy="48" r="9" fill="#868b90" stroke-dasharray="3 2" stroke-width="5"/>${wheel(12,47,9)}${wheel(53,47,9)}`),
+  spreader: wrap(`<path fill="#159b92" d="M4 43V26H9V10H28V25H32L39 37H53V43Z"/><path fill="#b7e2ec" d="M12 23V13H25V23Z"/>
+    <path fill="#8e8a7a" d="M33 20L42 12L54 15L60 21Z"/><path fill="#36bcaa" d="M30 20H61L54 36H38Z"/>${wheel(13,47,10)}${wheel(48,47,8)}`),
   roller: wrap(`
     <path d="M7 42 L7 31 Q7 28 10 28 L40 28 L42 42 Z" fill="${Y}"/>
     <path d="M10 31 L10 39 M14 31 L14 39" stroke="${YD}" stroke-width="1.6"/>
@@ -366,7 +372,7 @@ export const TRAY_TINT = {
 // GROUND in sim.js), with a little dot for each kind underneath, the chosen one big, so it reads as "one of five" even
 // before anyone can read. Colours, heaps and icons are keyed by the kind; GROUND_PICK is the order a tap steps through.
 import { GROUND as soils } from './materials.js';
-export const GROUND_PICK = [0, 12, 1, 11, 13, 5, 3, 10, 4, 8, 2, 14, 6, 7, 15, 16, 9, 17, 18];
+export const GROUND_PICK = [0, 12, 1, 11, 13, 5, 3, 10, 4, 8, 2, 14, 6, 7, 15, 16, 9, 19, 17, 18];
 export const GROUND_COLORS = Object.fromEntries(GROUND_PICK.map(k => [k,soils[k].col]));
 const HEAP = 'M4 52 Q10 33 22 29 Q32 24 42 29 Q54 33 60 52 Z';
 
@@ -400,6 +406,8 @@ const HEAPS = {
    <path d="M30 40 L33 44 L31 48" fill="none" stroke-width="1.5"/><path d="M27 39 L31 38" stroke="#ffffff" stroke-width="1.4"/><path d="M18 31 L22 30" stroke="#ffffff" stroke-width="1.4"/>`,
 };
 function pileIcon(k) {
+  if(k===8) return wrap('<path fill="#815232" d="M6 36L39 27L58 36V45L25 55L6 47Z"/><path fill="#76a844" d="M6 36L16 25L26 29L42 20L58 36L25 46Z"/>');
+  if(k===19) return wrap('<ellipse cx="32" cy="49" rx="28" ry="8" fill="#483932"/><path fill="#392b27" d="M32 6Q5 44 32 44Q59 44 32 6Z"/><path d="M26 27L24 33" stroke="white"/>');
   const [light,mid,dark] = soils[k].col;
   const chips = Array.from({length:9}, (_,i) => {
     const x = 14 + (i*13)%36, y = 46 - Math.sin((x-9)/46*Math.PI)*(3+(i*7)%16);

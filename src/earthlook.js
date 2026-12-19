@@ -75,7 +75,13 @@ export const earthSurface = `
     }
   }
   // Curvature uses actual neighbouring heights. Rolling smooths a loose ridge.
-  float occlusion = vCavity * (.31+.13*sWet);
+  vec3 bed = vec3(vXZ.x,vH,vXZ.y);
+  vec3 facet = cross(dFdx(bed),dFdy(bed));
+  facet *= inversesqrt(max(dot(facet,facet),1.e-14));
+  float raw = clamp(.32+loose*.54+wall*.36,0.,1.)*earthMask*detail;
+  bumpXYZ += (wNorm-facet)*raw;
+  float occlusion = vCavity * (.42+.14*sWet);
+  diffuseColor.rgb *= 1.0 - raw*.22*clamp(1.-facet.y,0.,1.);
   diffuseColor.rgb *= (1.-occlusion) * (1.-.10*loose*earthMask);
   diffuseColor.rgb *= mix(vec3(1.),vec3(.89,.85,.79),earthMask*(.72+.28*freshCut));
 `;

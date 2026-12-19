@@ -47,6 +47,7 @@ const JOBS = {
   bulldozer: ['move', 'work'],
   grader: ['move', 'work'],
   roller: ['move', 'work'],
+  padfoot: ['move','work'], reclaimer: ['move','work'], spreader: ['move','work'],
   watertruck: ['move', 'work'],
   snowplow: ['move', 'work'],
   rockbreaker: ['move', 'work'],
@@ -344,6 +345,9 @@ PICS.drill = wrap(`<rect x="3" y="53" width="58" height="8" rx="4" fill="${SAND}
 // default work picture + per-machine dynamic work pictures/labels/colors for single-action machines
 PICS.work = wrap(`<circle cx="32" cy="32" r="18" fill="#ffe08a"/><path d="M22 32 L42 32 M32 22 L32 42" stroke="#2a2118" stroke-width="5"/>`);
 const WORK_META = {
+  padfoot: {label:'Knead',tip:'Compact damp soil and clay',colors:['#ffe08a','#d48d18'],svg:TRAY.padfoot},
+  reclaimer: {label:'Mill',tip:'Break up and remix a road surface',colors:['#ffb789','#ca6025'],svg:TRAY.reclaimer},
+  spreader: {label:'Spread',tip:'Lay crushed stone or collect loose gravel',colors:['#92e7d9','#138e86'],svg:TRAY.spreader},
   bulldozer: { label: 'Push', tip: 'Push: drag to push dirt across the patch', colors: ['#ffe08a', '#d48d18'],
     svg: wrap(`<rect x="3" y="54" width="58" height="8" rx="4" fill="${SAND}"/>
       <path d="M6 55 Q14 36 25 41 Q31 46 31 55 Z" fill="${SAND}"/>

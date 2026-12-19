@@ -1080,7 +1080,9 @@ export class Excavator {
     const running = this.state !== 'asleep' && this.state !== 'sleeping';
     this.rpm += ((running ? load : 0) - this.rpm) * Math.min(1, dt * 2);
     this.audio.setEngine(this.rpm, running);
-    this.audio.setTracks(moving);
+    const atTrack=this.root.position;
+    const trackType=GROUND[this.sand.materialAt(atTrack.x,atTrack.z)];
+    this.audio.setTracks(moving,trackType.firm,this.sand.sample(this.sand.m,atTrack.x,atTrack.z));
     this.root.updateMatrixWorld(true);
     this.applyPose();
     if (this.state === 'digging' && this._ps !== undefined) {

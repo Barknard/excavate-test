@@ -12,6 +12,7 @@
 // coarse cell is under water, drawn with the window's own water
 // material (the same colours, glints and lacy shore), so it meets the sim's real water at the window's edge.
 import * as THREE from 'three';
+import { GROUND } from './materials.js';
 import { CHUNK, CS, CN, NCX, NCZ, LX, LZ, MAP_X0, MAP_Z0, WATER } from './chunks.js';
 import { grainAt, queueRange } from './windowterrain.js';
 import { digByte } from './terrain.js';
@@ -113,12 +114,12 @@ export class FarTerrain {
       const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
       nrm[v * 3] = nx / l; nrm[v * 3 + 1] = ny / l; nrm[v * 3 + 2] = nz / l;
       // the cell this corner starts (clamped on the map's far edges) gives its kind and wetness
-      const cell = Math.min(r, LZ - 1) * LX + Math.min(q, LX - 1), g = K[cell];
+      const cell = Math.min(r, LZ - 1) * LX + Math.min(q, LX - 1), kind = K[cell], g = GROUND[kind].texture;
       col[v * 3] = M[cell] / 255; col[v * 3 + 1] = y < 0.06 ? 1 - y / 0.06 : 0; col[v * 3 + 2] = grainAt(q * 4, r * 4);
       ga[v * 4] = g === 1 ? 255 : 0; ga[v * 4 + 1] = g === 2 ? 255 : 0; ga[v * 4 + 2] = g === 3 ? 255 : 0; ga[v * 4 + 3] = S.P ? S.P[cell] : g === 2 ? 190 : 128;
       g2[v * 4] = g === 4 ? 255 : 0; g2[v * 4 + 1] = g === 5 ? 255 : 0; g2[v * 4 + 2] = g === 6 ? 255 : 0; g2[v * 4 + 3] = g === 7 ? 255 : 0;
       g3[v * 4] = g === 8 ? 255 : 0;
-      g4[v * 4 + 2] = g > 10 ? g : 0;
+      g4[v * 4 + 2] = kind > 10 ? kind : 0;
       g4[v * 4] = g === 9 ? 255 : 0; g4[v * 4 + 1] = g === 10 ? 255 : 0;
       // row 45: how deep it is dug below the ground as laid, and the loose ground left over the rock (as the window)
       g3[v * 4 + 2] = digByte(H0[k] - y); g3[v * 4 + 3] = R ? digByte(y - R[k]) : 255;

@@ -1,4 +1,5 @@
 // Draws the sand heightfield and the water on top of it.
+import { attachWaterOptics, optics } from './waterlook.js';
 import { earthMaps, earthUniforms, earthSurface } from './earthlook.js';
 import * as THREE from 'three';
 import { BLOCK, WATER_PACE, GROUND } from './sim.js';
@@ -269,6 +270,16 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
         float edgeCode = floor(${XK ? 'gmat4.w' : 'gmat3.z'}*255.+.5);
         vCavity = edgeCode < 128. ? edgeCode/127. : 0.;
         int palette = int(${familyCode} * 255.0 + 0.5);
+        // Vertex-scale aggregate stays anchored to world cells. Damp soil,
+        // pavement and a packed surface increasingly suppress the relief.
+        vec2 cell = floor(position.xz * 8.0 + .001);
+        vec3 rnd = fract(cell.xyx * vec3(.1031,.1030,.0973));
+        rnd += dot(rnd,rnd.yzx + 33.33);
+        float grain = fract((rnd.x+rnd.y)*rnd.z)-.5;
+        float compact = smoothstep(.38,.82,gmat.w);
+        float broken = clamp((1.-normal.y)*3.6 + (1.-smoothstep(.12,.51,gmat.w)) + vCavity*.6,0.,1.);
+        float hold = (1.-compact)*(1.-smoothstep(.45,.91,color.r))*(1.-color.g);
+        if (palette != 17) transformed.y += hold*(.032+.127*broken)*grain*(1.-${XK ? 'gmat4.x' : 'gmat2.w'});
         float moisture = clamp(color.r*2.0,0.0,2.0);
         vPalette = vec4(uGD[palette]+uGE[palette]*min(1.0,moisture)+uGF[palette]*max(0.0,moisture-1.0),1.0)*step(0.5,float(palette));
         if(edgeCode>=128.) {
@@ -530,8 +541,9 @@ float sandHash(vec2 p) {
           }
           if (w8 > 0.001) {
             float darkTuft = smoothstep(0.72, 0.92, fineGrain);
-            sp += w8 * (0.93 + 0.13 * (mac - 0.5) + 0.10 * (fineGrain - 0.5) - 0.08 * darkTuft);
-            bumpXYZ.xz += w8 * soilTopN * 0.28;
+            sp += w8 * (0.91 + 0.44 * (mac - 0.5) + 0.35 * (fineGrain - 0.5) - 0.18 * darkTuft);
+            matTint += w8 * (mix(vec3(1.12,.95,.68), vec3(.64,.89,.72), smoothstep(.28,.69,macT.g+.24*sWet)) - vec3(1.));
+            bumpXYZ.xz += w8 * soilTopN * 0.74;
             wetSheen += w8 * mix(0.04, 0.35, sWet);${AUTUMN_STD}
           }
           if (w9 > 0.001) {
@@ -654,6 +666,9 @@ float sandHash(vec2 p) {
         varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;
         void main(){ vD = depth; vP = position; vF = flow; vSed = wsed; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
+        uniform vec4 uWake[4]; uniform int uCount;
+        uniform sampler2D uCrowns; uniform bool uWoodland; uniform vec4 uCrownBounds;
+        uniform sampler2D uBed; uniform vec2 uFrame;
         uniform float uTime; uniform vec3 uTint; uniform sampler2D uWaterTex; uniform vec3 uSunDir; uniform vec3 uSkyCol; uniform vec3 uWeather;
         varying float vD; varying vec3 vP; varying vec2 vF; varying vec3 vV; varying vec4 vSed;${LAMP_GLSL}
         void main(){
@@ -665,14 +680,16 @@ float sandHash(vec2 p) {
           // Phase-blended dual-flow taps into pre-baked uWaterTex (zero per-pixel wNoise loops).
           float t0 = fract(uTime * 0.65), t1 = fract(uTime * 0.65 + 0.5);
           float k0 = 1.0 - abs(1.0 - 2.0 * t0), k1 = 1.0 - k0, kn = inversesqrt(k0 * k0 + k1 * k1);
-          vec2 carry = vF * 1.40;
+          vec2 carry = vF * (1.28/max(1.,sp*1.8));
           vec2 baseUv = vP.xz * 0.38 + uTime * (vec2(0.012,-0.008) - uWeather.xy * .021) * (1.0 - moving);
           vec2 a0 = baseUv - carry * t0;
           vec2 a1 = baseUv - carry * t1 + vec2(0.37, 0.71);
           vec4 w0 = texture2D(uWaterTex, a0);
           vec4 w1 = texture2D(uWaterTex, a1);
           vec2 bUv = vec2(vP.x * 0.866 - vP.z * 0.5, vP.x * 0.5 + vP.z * 0.866) * 0.73 + vec2(-uTime * 0.022, uTime * 0.019);
-          vec4 w2 = texture2D(uWaterTex, bUv - carry * 0.5 * t0);
+          vec4 w2 = texture2D(uWaterTex, bUv);
+          // Wind and underlying channel undulations persist across flow resets.
+          vec4 low = texture2D(uWaterTex,vP.xz*vec2(.047,.091)+uTime*vec2(.009,-.018));
 
           vec2 slope = ((w0.rg - 0.5) * k0 + (w1.rg - 0.5) * k1) * kn * 0.72 + (w2.rg - 0.5) * 0.28;
           // Expanding rain rings perturb the same normal as the current and lamp reflections.
@@ -686,72 +703,35 @@ float sandHash(vec2 p) {
             slope += offset/max(.02,radius) * sin(ring*68.) * exp(-ring*ring*540.)
                     * (1.-age) * uWeather.z * .46;
           }
-          float waveAmp = mix(.19 + .055*min(2.,length(uWeather.xy)), .69, moving);
-          vec3 N = normalize(vec3(-slope.x * waveAmp, 1.0, -slope.y * waveAmp));
+          float trails=0.;
+          for(int i=0; i<uCount; i++) {
+            vec4 src=uWake[i];
+            vec2 dp=vP.xz-src.xy;
+            if(dot(dp,dp)>16.) continue;
+            float speed=max(.001,length(src.zw));
+            vec2 back=-src.zw/speed, side=vec2(-back.y,back.x);
+            float along=dot(dp,back), across=dot(dp,side);
+            float width=.06+speed*.51, size=.46+speed*2.3;
+            float wake=abs(across)-width-.44*along;
+            float fade=smoothstep(-width,width,along)*(1.-smoothstep(.0,size,along));
+            float wave=(wake+width*.42)/(.04+width*.49);
+            float strength=fade*exp(-wave*wave*.43)*min(1.,speed*2.7);
+            float phase=wave*4.-uTime*3.;
+            slope+=side*sign(across)*cos(phase)*strength*.81;
+            trails+=strength*smoothstep(.24,1.,sin(phase));
+          }
+          slope += (low.rg-.5)*.91;
+          float waveAmp = mix(.32+.11*min(2.,length(uWeather.xy)), .84, moving);
+          vec3 face = normalize(cross(dFdx(vP),dFdy(vP)));
+          vec3 N = normalize(vec3(-slope.x*waveAmp,1.,-slope.y*waveAmp)
+                         + vec3(face.x,0.,face.z)*.64);
           float hWave = clamp(0.5 + (((w0.b - 0.5) * k0 + (w1.b - 0.5) * k1) * kn * 0.75 + (w2.b - 0.5) * 0.25), 0.0, 1.0);
 
-          // Beer-Lambert per-channel absorption: clear shallows revealing stones/bed, blue-green deep pools.
-          vec3 trans = exp(-d * vec3(2.8, 1.15, 0.72));
-          float absorb = 1.0 - (trans.r * 0.45 + trans.g * 0.35 + trans.b * 0.20);
-          vec3 c = mix(vec3(0.021, 0.126, 0.162), vec3(0.18, 0.52, 0.55), trans);
-          float a = clamp(mix(0.19, 0.93, absorb), 0.08, 0.92);
-
-          // Live suspended sediment / turbidity plumes from wsed.
-          float turb = clamp(vSed.a * 1.65, 0.0, 0.95);
-
-          // Animated refractive Voronoi caustics on shallow beds (dimmed by turbidity).
-          float shallow = smoothstep(0.008, 0.035, d) * (1.0 - smoothstep(0.18, 0.85, d)) * (1.0 - 0.55 * moving) * (1.0 - turb);
-          if (shallow > 0.01) {
-            vec2 q0 = vP.xz * 0.32 - vF * uTime * 0.10 + vec2(uTime * 0.028, uTime * 0.021);
-            vec2 q1 = vP.xz * 0.46 + vec2(0.37, 0.71) + vec2(-uTime * 0.024, uTime * 0.031);
-            float caustics = texture2D(uWaterTex, q0).a * 0.62 + texture2D(uWaterTex, q1).a * 0.48;
-            c += vec3(0.24, 0.27, 0.21) * caustics * shallow;
-            a = max(a, 0.26 * caustics * shallow);
-          }
-
-          float rk = 0.35 + 0.65 * moving;
-          c += vec3(0.06, 0.08, 0.08) * smoothstep(0.55, 0.85, hWave) * rk;
-          c -= vec3(0.03, 0.03, 0.02) * (1.0 - smoothstep(0.15, 0.45, hWave)) * rk;
-
-          // Sediment color tint & opacity boost.
-          c = mix(c, vSed.rgb * 1.15, turb * 0.82);
-          a = max(a, turb * 0.88);
-
-          // Schlick Fresnel sky reflection + crisp Blinn-Phong sun sparkle.
-          vec3 V = isOrthographic ? normalize(vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z)) : normalize(vec3(dot(viewMatrix[0].xyz, -vV), dot(viewMatrix[1].xyz, -vV), dot(viewMatrix[2].xyz, -vV)));
-          vec3 L = normalize(uSunDir);
-          float ndotv = clamp(dot(N, V), 0.0, 1.0);
-          float fresnel = (0.02 + 0.98 * pow(1.0 - ndotv, 5.0)) * smoothstep(0.006, 0.04, d);
-          vec3 reflected = reflect(-V,N);
-          vec3 sky = mix(uSkyCol, uSkyCol*vec3(.28,.55,.86),smoothstep(.04,.97,reflected.y));
-          c = mix(c, sky, (.09+fresnel*.68)*(1.-.55*turb));
-          vec3 H = normalize(L + V);
-          float glint = pow(max(dot(N, H), 0.0), 160.0) * smoothstep(0.012, 0.05, d);
-
-          // Rapids whitewater foam & lacy shore edge foam.
-          float foam = smoothstep(0.55, 1.5, sp);
-          float fm = foam * smoothstep(0.35, 0.75, hWave + foam * 0.3);
-          float edge = 1.0 - smoothstep(0.004, 0.035, vD);
-          float shore = 0.0;
-          if (edge > 0.0) {
-            float lace = texture2D(uWaterTex, vP.xz * 0.95 + vec2(uTime * 0.04, -uTime * 0.03)).b * 0.6
-                       + texture2D(uWaterTex, vP.xz * 2.1 - uTime * 0.05).a * 0.4;
-            shore = edge * smoothstep(0.42 - 0.12 * moving, 0.66 - 0.12 * moving, lace);
-          }
-          float white = max(shore * 0.56, fm * 0.57) * (1.0 - turb*.46);
-          c = mix(c, vec3(0.96, 0.99, 1.0), white);
-          c += vec3(1.0, 0.97, 0.90) * glint * 1.3 * (1.0 - white);
-          a = max(a, max(max(white, glint * 0.9) * 0.92, fresnel * 0.55));
-
-          vec3 waterNormal = normalize(mat3(viewMatrix)*N);
-          vec3 lamp = lampResponse(vV,waterNormal,0.96);
-          c += lamp * vec3(0.9,0.63,0.42) * (0.36+fresnel) * (1.0-turb*0.47);
-          c += lamp * vec3(.085,.15,.19) * (1.-absorb);
-          a = max(a, min(0.6, dot(lamp, vec3(0.25)) * absorb));
-          gl_FragColor = vec4(c * uTint, clamp(a, 0.0, 0.98));
+          ${optics}
           #include <colorspace_fragment>
         }`,
     });
+    attachWaterOptics(wmat);
     this.water = new THREE.Mesh(wgeo, wmat);
     this.water.renderOrder = 2;
     this.water.visible = false;

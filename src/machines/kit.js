@@ -343,6 +343,9 @@ export const HEFT = {
   // the excavator (excavator.js): a full bucket held out leans it toward the bucket, more the further out
   excavator: { mass: 2.2, load: 0.35, spread: 2.4, track: true, bounce: 0.3, lean: 0.03, freq: 2.2, damp: 0.42,
     shift: { p: 0.028, tool: 0.143, y: 0.01, reach: 2.7, max: 0.04 } },
+  padfoot: { mass:2.2, spread:1.45, bounce:.22, lean:.04, freq:2.5, damp:.78 },
+  reclaimer: { mass:2.05, spread:1.25, bounce:.45, lean:.07, freq:2.32, damp:.55, ruts:true },
+  spreader: { mass:1.42, spread:1.2, bounce:.58, lean:.11, freq:2.5, damp:.40, ruts:true },
   roller: { mass: 1.9, spread: 1.5, bounce: 0.25, lean: 0.04, freq: 2.3, damp: 0.75 },
 };
 

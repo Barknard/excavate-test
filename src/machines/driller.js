@@ -298,6 +298,7 @@ export class WellDriller extends Machine {
   // water geyser + valve audio), retract auger (0.45 s), raise outriggers & tilt mast back (0.75 s)
   drillSteps(x, z) {
     const [tx, tz] = this.clampXZ(x, z, 0.8);
+    let collarGrade;
     const [bx, bz] = this.drillTipWorld();
     const steps = [];
     if (Math.hypot(bx - tx, bz - tz) > 0.45) {
@@ -318,14 +319,14 @@ export class WellDriller extends Machine {
           this.pose.out = 1;
           this.pose.head = lerp(DR.HEAD_TOP, DR.HEAD_BOT, ease(k));
           const sand = this.sand, mo = this.mo;
-          if (s.g0 === undefined && sand && sand.inside(tx, tz, 0.3)) s.g0 = sand.heightAt(tx, tz);
+          if (s.g0 === undefined && sand && sand.inside(tx, tz, 0.3)) s.g0 = collarGrade = sand.heightAt(tx, tz);
           const i = Math.min(5, Math.floor(k * 6));
           if (i !== (s.i ?? -1)) {
             s.i = i;
             if (sand && sand.inside(tx, tz, 0.3)) {
               const g = sand.heightAt(tx, tz);
               const targetY = Math.max(0.05, Math.min(g - 0.08, (s.g0 ?? g) - 0.55 * ((i + 1) / 6)));
-              const got = sand.cutBelow(tx, tz, 0.42, targetY, 8, mo, { steep: true });
+              const got = sand.bore(tx,tz,.42,targetY,8,mo);
               if (this.particles && this.particles.spray) this.particles.spray({ x: tx, y: g + 0.08, z: tz }, 6, got > 0 ? mo.mat : undefined);
               if (this.particles && this.particles.dust) this.particles.dust({ x: tx, y: g + 0.12, z: tz }, 2);
               if (this.terrain) this.terrain.stamp(tx, tz, this.heading + i * 0.7, 0.32, 0.32, 0.28);
@@ -343,7 +344,7 @@ export class WellDriller extends Machine {
           const sand = this.sand;
           if (sand && sand.inside(tx, tz, 0.3)) {
             const g = sand.heightAt(tx, tz);
-            if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx, tz, 12);
+            if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx,tz,12,collarGrade);
             if (this.particles && this.particles.water) {
               for (let i = 0; i < 14; i++) {
                 this.particles.water({ x: tx + (Math.random() - 0.5) * 0.25, y: g + 0.18 + Math.random() * 0.25, z: tz + (Math.random() - 0.5) * 0.25 }, { x: Math.random()-0.5, y: 1.7 + Math.random(), z: Math.random()-0.5 }, 1);

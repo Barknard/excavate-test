@@ -19,7 +19,7 @@
 // truck tipping with its tail downhill lets its load go sooner, and one tail uphill holds it longer)
 // Data: SLIDE below (one place; a truck may override parts in its spec.slide).
 import { GROUND } from '../materials.js';
-import { clamp } from './kit.js';
+const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
 
 export const SLIDE = {
   steel: 0.7,        // the load's friction on a steel bed, a share of its own (tan of its friction angle)
@@ -35,6 +35,7 @@ export const SLIDE = {
 
 const byWet = (g, k, m) => {
   const a = g[k], p = g.mPeak || 0.5;
+  m = Math.min(1,m/g.mMax);
   return m <= p ? a[0] + (a[1] - a[0]) * (m / p) : a[1] + (a[2] - a[1]) * Math.min(1, (m - p) / Math.max(1e-3, 1 - p));
 };
 export function breakAngle(mat, moist, K = SLIDE) {

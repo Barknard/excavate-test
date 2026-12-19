@@ -110,7 +110,7 @@ export const GROUND = [
     soak: 0.006, hold: 0.06, drain: 0.001, dryRate: 0.5, erode: 0.4, grain: 1.05,
     vc: 2, settle: 0.5, psi: 0.6, mStage: 0.45,
     coh: 6, chunk: 0.5, roll: 0, seep: 0.3, slump: 0.02, lump: 1,
-    col: ['#86b84f', '#549c35', '#468f32'], gcol: ['#7b9c45', '#66843a', '#536d30'] },   // (damp grass a deeper, lusher green)
+    col: ['#9a9b55', '#637f3e', '#425f33'], gcol: ['#7b9c45', '#66843a', '#536d30'] },   // (damp grass a deeper, lusher green)
   // Row 81, the road's top course: asphalt (hot mix laid by the crew, then rolled). Loose, fresh from the truck, it
   // piles like coarse gravel; rolled it is the hardest, grippiest ground there is, sheds water (it barely drinks, so
   // rain stands on it and runs off) and nothing washes it away. Charcoal, darker wet; loose mix a little warmer.
@@ -132,6 +132,23 @@ export const GROUND = [
 ];
 // the kinds by name (row 81: the road's courses, and anything else that wants one by name)
 extendGround(GROUND);
+// Bucket water content, fraction released as grains, mist on submerged
+// deposition and fraction lofted by a submerged cut. Gameplay coefficients.
+const delivery = {
+  sand:[.24,.72,.07,.08], soil:[.32,.42,.12,.08], gravel:[.04,.79,.02,.02],
+  clay:[.34,.19,.12,.08], snow:[.04,.34,0,0], mud:[.94,0,.19,.12],
+  rock:[0,.43,0,0], 'red rock':[0,.43,0,0], grass:[.28,0,.025,.02],
+  asphalt:[0,.33,0,0], 'grey clay':[.37,.13,.15,.09],
+  silt:[.32,.49,.33,.16], 'coarse sand':[.12,.76,.036,.043],
+  peat:[.58,.24,.11,.065], cobbles:[.03,.87,.002,.003],
+  'crushed stone':[.05,.67,.023,.012], 'road base':[.14,.48,.055,.035],
+  concrete:[.74,0,.008,.006], rubble:[.02,.45,.015,.009],
+  'asphalt emulsion':[.04,0,0,0]
+};
+for (const g of GROUND) {
+  const [moisture,ballistic,depositCloud,cutCloud] = delivery[g.name];
+  g.delivery = {moisture,ballistic,depositCloud,cutCloud};
+}
 export const KIND = Object.fromEntries(GROUND.map((g, i) => [g.name.replace(/ /g, ''), i]));
 // Row 55 autumn (season.js): the preserve's grass skin is a carpet of fallen leaves, golden, orange and brown (the
 // terrain adds red and yellow flecks), so a blade or a bucket scrapes it up and pushes it into a pile of leaves; it lies
@@ -176,6 +193,11 @@ export function feelOf(g, wet, pack, out) {
   if (pack !== undefined) {
     out.firm = Math.min(1, Math.max(0, out.firm + 0.25 * (pack - 128) / 255));
     out.sink *= 1.6 - 1.2 * pack / 255;
+  }
+  if (g === KIND.asphalt && pack !== undefined) {
+    // Unrolled hot mix shifts under wheels until the drum seats it.
+    const loose = Math.max(0,1-pack/175);
+    out.firm *= 1-.56*loose; out.grip *= 1-.32*loose; out.sink += .044*loose;
   }
   out.state = g === 5 ? 'mud' : u >= 0.8 ? G.wetName : u > 0.3 ? 'damp' : 'dry';
   return out;

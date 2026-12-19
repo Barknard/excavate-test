@@ -38,7 +38,7 @@ const PICK = {
   dust: [[0.84, -1.5], [-0.84, -1.5]],
   hits: [[0, 1.37, 1.2], [0, 1.67, 0], [0, 1.37, -1.2]],
   spareTrees: true,   // trees are too strong for it: it goes round them (contact.js, travel.js)
-  beaconScale: 0.85,
+  alwaysLit: true, beaconScale: 0.85,
 };
 // its springs: light and bouncy, a little lean in the turns (the other machines' weights are in kit.js HEFT)
 // tread: its knobbly 4x4 tyres grip soft, wet and slippery ground about a third better than a plain truck's (ride.js)

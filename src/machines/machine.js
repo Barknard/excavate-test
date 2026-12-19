@@ -1286,7 +1286,9 @@ export class Machine {
     if (this.voice) {
       this.voice.setEngine(this.rpm, running);
       this.voice.setWork(running ? this.work : 0);
-      this.voice.setMove(running ? moving : 0);
+      const at=this.root.position;
+      const surface=materialTypes[this.sand.materialAt(at.x,at.z)];
+      this.voice.setMove(running ? moving : 0, surface.firm, this.wet, surface.grain);
       this.voice.beepReverse(running && this.reversing && Math.abs(this.v) > 0);
     }
     strainStep(this, dt, load, running);   // row 101: working hard, the engine lugs and puffs (strain.js)
@@ -1303,8 +1305,9 @@ export class Machine {
     if (this.state !== 'waking') this.shake = Math.max(0, this.shake - dt * 1.5);
 
     // lamps and beacon
-    const L = this.lights;
-    const beaconBusy = this.vlights.update(dt, time, running ? L : 0);
+    // The manager's light bar and running lights use independent power.
+    if (this.spec.alwaysLit) this.lights = 1;
+    const beaconBusy = this.vlights.update(dt, time, running || this.spec.alwaysLit ? this.lights : 0);
 
     if (running && this.state !== 'waking' && Math.random() < dt * (0.8 + this.rpm * 5)) this.puff(1, 0.1 + this.rpm * 0.12);
     // the load and the arms set the springs' pose; while the body still squats, dives or sloshes keep riding

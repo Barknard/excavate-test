@@ -1,0 +1,17 @@
+{
+  "name": "excavate-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.mjs",
+    "dev": "vite",
+    "kernel": "rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -C opt-level=3 -C panic=abort -C strip=symbols native/terrain.rs -o src/framework/terrain.wasm",
+    "compile": "tsc",
+    "build": "tsc && vite build && node tools/offline.mjs",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

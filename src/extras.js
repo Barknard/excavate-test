@@ -940,8 +940,8 @@ export class Extras {
     const k = this.worker, s = this.sand;
     const sel = this.fleet.find((m) => m.selected) || null;
     const focus = sel ? sel.root.position : null;
-    const fx = focus ? focus.x : v.x, fz = focus ? focus.z : v.z;
-    const wx = s.ox || 0, wz = s.oz || 0;
+    const fx = focus ? focus.x : (k.placed ? k.x : v.x), fz = focus ? focus.z : (k.placed ? k.z : v.z);
+    const wx = s.far ? 0 : s.ox || 0, wz = s.far ? 0 : s.oz || 0;
     if (!k.placed) {
       k.side = 1;
       const hw = s.size / 2 - 2, hb = s.bound != null ? s.bound - 2 : Infinity;
@@ -956,17 +956,12 @@ export class Extras {
       const ox = k.x - fx, oz = k.z - fz;
       if (Math.abs(ox * RIGHT[0] + oz * RIGHT[1]) > 2) k.side = Math.sign(ox * RIGHT[0] + oz * RIGHT[1]);
       let tx = fx + RIGHT[0] * 6 * k.side + TO_CAM[0] * 2.5, tz = fz + RIGHT[1] * 6 * k.side + TO_CAM[1] * 2.5;
-      const hw = s.size / 2 - 1.5, hb = s.bound != null ? s.bound - 1.5 : Infinity;
+      const hw = (s.far ? s.bound : s.size / 2) - 1.5, hb = s.bound != null ? s.bound - 1.5 : Infinity;
       const minX = Math.max(-hb, wx - hw), maxX = Math.min(hb, wx + hw);
       const minZ = Math.max(-hb, wz - hw), maxZ = Math.min(hb, wz + hw);
       if (tx < minX || tx > maxX || tz < minZ || tz > maxZ) { k.side = -k.side; tx = fx + RIGHT[0] * 6 * k.side + TO_CAM[0] * 2.5; tz = fz + RIGHT[1] * 6 * k.side + TO_CAM[1] * 2.5; }
       tx = clamp(tx, minX, maxX); tz = clamp(tz, minZ, maxZ);
       if (this.clearance(tx, tz) > 2 && s.sample(s.w, tx, tz) < 0.04) { k.tx = tx; k.tz = tz; }   // never aim for the sea or a pond
-      // well out of sight: slip round to just past the edge of the screen and walk in from there
-      if (Math.hypot(k.x - v.x, k.z - v.z) > v.r + 10 && k.tx != null && s.sample(s.w, v.x + RIGHT[0] * k.side * (v.r + 2), v.z + RIGHT[1] * k.side * (v.r + 2)) < 0.04) {
-        k.x = clamp(v.x + RIGHT[0] * k.side * (v.r + 2), minX, maxX); k.z = clamp(v.z + RIGHT[1] * k.side * (v.r + 2), minZ, maxZ);
-        k.y = s.heightAt(k.x, k.z);
-      }
     }
     const clr = this.clearance(k.x, k.z, _dir);
     let vx = 0, vz = 0, sp = 0;
@@ -977,7 +972,7 @@ export class Extras {
     }
     if (sp > 0) {
       const nx = k.x + vx * sp * dt, nz = k.z + vz * sp * dt;
-      if (s.inside(nx, nz, 1) && s.sample(s.w, nx, nz) < 0.06) {
+      if ((s.far ? Math.max(Math.abs(nx), Math.abs(nz)) < s.bound - 1 : s.inside(nx, nz, 1)) && s.sample(s.w, nx, nz) < 0.06) {
         // never walk into a machine
         if (clr < 1.8 || this.clearance(nx, nz) >= Math.min(clr, 1.8)) { k.x = nx; k.z = nz; }
       }

@@ -321,14 +321,14 @@ export class Audio {
     this.thump(t, 0.03 * v, 52 * pitch);
   }
 
-  setTracks(v) {
+  setTracks(v, firmness=1, wet=0) {
     if (!this.ready) return;
     const now = this.ctx.currentTime;
     if (v > 0.05) {
       // steel track shoes clanking over the rollers, now and then a squeal
       if (now > this.trackT) {
         this.trackT = now + 0.13 / v;
-        this.via(this.mainBus, () => { this.metal(now, 0.035 * v, 1 + Math.random() * 0.3, 0.07); if (Math.random() < 0.12) this.squeal(now, 0.012 * v); });
+        this.via(this.mainBus, () => { this.metal(now, .035*v*(.48+.52*firmness)*(1-.32*wet), .78+.32*firmness+Math.random()*.18, .07); if (Math.random() < .12*firmness) this.squeal(now, 0.012 * v); });
       }
       // travel alarm, kept soft
       if (!this.beepT || now > this.beepT) {
@@ -884,6 +884,20 @@ export class Audio {
         lvl(gain * 0.07, 0.5); lg.gain.setTargetAtTime(gain * 0.035, t, 0.5);
         if (t > sloshT) { sloshT = t + 1.6 + Math.random() * 1.6; A.sweep(t, 0.6, 500, 220, 1.4, 0.02 * gain * 2, A.brown); }
       };
+    } else if (type==='mill' || type==='auger' || type==='chips' || type==='feet') {
+      const chip=type==='chips', drill=type==='auger', pads=type==='feet';
+      const pitch0=chip?138:drill?72:pads?34:95;
+      const motor=osc(pads?'triangle':'sawtooth',pitch0,'lowpass',pads?140:chip?310:610,.72);
+      const hiss=noise(chip?this.noise:this.brown,'bandpass',chip?2500:660,1.3);
+      let next=t0;
+      update=(t,gain,r,work,move)=>{
+        const drive=drill ? work : work*Math.min(1,move*3);
+        lvl(gain*drive*(pads ? .12:chip ? .035:.042),.085);
+        if(t<next || drive<.02) return;
+        next=t+.054;
+        motor.frequency.setTargetAtTime(pitch0*pitch*(.87+.62*r-.13*drive),t,.08);
+        hiss.frequency.setTargetAtTime((chip?2500:drill?790:pads?180:1340)*(.87+Math.random()*.26),t,.06);
+      };
     } else if (type === 'vibe') {
       // the roller's vibrating drum: a low, even hum under the engine while it rolls
       osc('sawtooth', 31 * pitch, 'lowpass', 150, 0.8);
@@ -1009,7 +1023,7 @@ export class Audio {
       const flA = c.createGain(); flA.gain.value = 0; fl.connect(flA).connect(out.gain);
       let flB = null; if (sg) { flB = c.createGain(); flB.gain.value = 0; fl.connect(flB).connect(sg.gain); }
       fl.start(t);
-      st.n = { out, body, clat, lp, whine, wbp, wg, rum, rg, x, turbo, tg, smp, sg, rec, bus, pan, fl, flA, flB, place: { last: [-1, 9] }, settle: t + 1.7 };
+      st.n = { out, body, clat, lp, whine, wbp, wg, rum, rg, rlp, x, turbo, tg, smp, sg, rec, bus, pan, fl, flA, flB, place: { last: [-1, 9] }, settle: t + 1.7 };
       st.fl = -1;
       st.last.fill(-1);
       return true;
@@ -1084,14 +1098,23 @@ export class Audio {
         set(n.wg.gain, pv * 0.012 * gain * 2 * (n.hy ? 0.4 : 1), 0.3);
         set(n.wbp.frequency, (280 + pv * 180) * pitch, 0.3);
       },
-      setMove(v) {
+      setMove(v, firm=.65, wet=0, grain=1) {
         v = Math.max(0, Math.min(1, v || 0));
         const n = st.n; if (!A.ready || !n) { st.move = v; return; }
-        if (Math.abs(v - st.move) > 0.02) { st.move = v; set(n.rg.gain, v * 0.09 * gain * 2, 0.2); }
+        const roll=v*(.57+.31*grain+.21*firm+.17*wet);
+        if (n.roll===undefined || Math.abs(roll-n.roll)>.018 || (!v && n.roll)) {
+          n.roll=roll;
+          set(n.rg.gain,roll*.165*gain,.12);
+        }
+        st.move=v;
+        const cutoff=(kind==='tracks'?155:98)+firm*140+grain*54-wet*78;
+        if (v && (!n.cutoff || Math.abs(cutoff-n.cutoff)>9)) {
+          n.cutoff=cutoff; set(n.rlp.frequency,Math.max(75,cutoff),.13);
+        }
         const t = now();
         if (kind === 'tracks' && v > 0.05 && t > st.clankT) {
           st.clankT = t + 0.16 * P.clank / v;
-          A.via(n.bus, () => A.metal(t, 0.012 * v * gain * 2, (0.9 + Math.random() * 0.25) / P.clank, 0.06));
+          A.via(n.bus, () => A.metal(t, 0.012 * v * gain * 2 * (.5+.5*firm), (0.9 + Math.random() * 0.25) / P.clank, 0.06));
         }
         // air brakes: a soft hiss when a truck comes to a stop after a real drive
         if (v > 0.25) st.moved = t;
@@ -1218,6 +1241,10 @@ export class Audio {
 // working part, Audio.extraLayer). The excavator and the tower crane have their own voices (setEngine, craneVoice).
 const MACHINE_SOUND_BASE = { lp: 1, clat: 1, clank: 1, turbo: 0, air: false, beeper: true, extra: null };
 const MACHINE_SOUND = {
+  reclaimer: {lp:.84,clat:1.2,extra:'mill',turbo:.7},
+  padfoot: {lp:.92,clat:.93,extra:'feet'},
+  spreader: {lp:1.07,clat:.82,extra:'chips',air:true},
+  driller: {lp:.96,clat:1.05,extra:'auger'},
   bulldozer:   { lp: 0.85, clat: 0.8, clank: 1.35 },                         // deep, slow heavy track clank
   backhoe:     { lp: 1.15, clat: 1.3 },                                      // a bright, clattery farm-style diesel
   wheelloader: { lp: 0.95, clat: 0.9, turbo: 1 },                          // big diesel with a turbo
@@ -1303,7 +1330,7 @@ const CHUFF_PER_S = 3;
 // row 85: how quiet the farthest sounds get (never silent) and how far left or right a sound can sit (1 = one ear)
 const SPATIAL_FLOOR = 0.15;
 const SPATIAL_PAN = 0.75;
-const TOUCH_ALIAS = { silt:'soil', 'coarse sand':'sand', peat:'mud', cobbles:'rock', 'crushed stone':'gravel', 'road base':'gravel', concrete:'rock', rubble:'gravel', asphalt: 'gravel', road: 'gravel', dirt: 'soil', earth: 'soil', grass: 'soil', greyclay: 'clay', redrock: 'rock', stone: 'rock', boulder: 'rock', splash: 'water', wood: 'chips', branch: 'chips' };
+const TOUCH_ALIAS = { 'grey clay':'clay','red rock':'rock','asphalt emulsion':'mud', silt:'soil', 'coarse sand':'sand', peat:'mud', cobbles:'rock', 'crushed stone':'gravel', 'road base':'gravel', concrete:'rock', rubble:'gravel', asphalt: 'gravel', road: 'gravel', dirt: 'soil', earth: 'soil', grass: 'soil', greyclay: 'clay', redrock: 'rock', stone: 'rock', boulder: 'rock', splash: 'water', wood: 'chips', branch: 'chips' };
 // things that sound like themselves whatever the ground's wetness
 const TOUCH_SOLID = { tree: 1, treefall: 1, log: 1, chips: 1, water: 1 };
 const TOUCH = {

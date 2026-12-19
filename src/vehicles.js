@@ -103,7 +103,8 @@ export { MIX_POURS } from './machines/mixer.js';
 
 // every machine's recipe (machines/*.js), for check.mjs and anything that wants to list the fleet
 import { registerVehicle, spawnVehicle } from './framework/fleet.js';
-export const RECIPES = [R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
+import { ROAD_CREW, Padfoot, Reclaimer, Spreader } from './machines/roadcrew.js';
+export const RECIPES = [...ROAD_CREW, R_bulldozer, R_grader, R_wheelloader, R_skidsteer, R_backhoe, R_dumptruck, R_mixer, R_roller, R_watertruck, R_flatbed, R_logtruck, R_rockbreaker, R_snowplow, R_pickup, R_driller];
 
 const recipeIds = new Map();
 for (const recipe of RECIPES) {
@@ -117,12 +118,12 @@ export const NEW_MACHINES = [LogTruck, RockBreaker, Snowplow];
 // ======================================================================================================================
 //                                                    The fleet
 // ======================================================================================================================
-export const MACHINE_CLASSES = { Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller };
+export const MACHINE_CLASSES = { Bulldozer, MotorGrader, WheelLoader, SkidSteer, Backhoe, DumpTruck, MixerTruck, RoadRoller, WaterTruck, FlatbedTruck, LogTruck, RockBreaker, Snowplow, PickupTruck, WellDriller, Padfoot, Reclaimer, Spreader };
 // the machines that wake up in the sandbox (the excavator and the tower crane are made in main.js); four dump trucks,
 // one for each bed colour (yellow, red, blue, green: DUMP_TRUCKS in dumptruck.js), each its own machine with its own
 // orders, teamwork and tool bar button. The Nature Preserve's yard gets the same four (preserve.js parks them all).
 // The site manager's pickup comes first: it drives the site and plans the work before the rest start (foreman.js).
-export const SANDBOX_MACHINES = [PickupTruck, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller];
+export const SANDBOX_MACHINES = [PickupTruck, Bulldozer, WheelLoader, Backhoe, SkidSteer, MotorGrader, ...DUMP_TRUCKS, FlatbedTruck, MixerTruck, WaterTruck, RoadRoller, WellDriller, Padfoot, Reclaimer, Spreader];
 // the Nature Preserve's three machines join the fleet in the preserve (?preserve=1); in the sandbox only with the
 // hidden test address index.html?newmachines=1
 const newMachinesWanted = () => typeof location !== 'undefined' && /[?&](newmachines|preserve)=1\b/.test(location.search || '');

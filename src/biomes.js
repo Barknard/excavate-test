@@ -19,7 +19,7 @@
 // Kinds of ground are indices into GROUND in sim.js: 0 sand, 1 soil, 2 gravel, 3 clay, 4 snow, 5 mud, 6 rock,
 // 7 red rock, 8 grass.
 
-import { GROUND } from './materials.js';
+import { GROUND, KIND } from './materials.js';
 
 export const G = { SAND: 0, SOIL: 1, GRAVEL: 2, CLAY: 3, SNOW: 4, MUD: 5, ROCK: 6, RED: 7, GRASS: 8, GREYCLAY: 10 };
 export const WATER_LEVEL = 2.95;      // the lake, the river, the pond and the puddles (the yard is at 3.5)
@@ -613,6 +613,12 @@ export class World {
     for (let k = 1; k < n; k++) ws[k] = Math.min(ws[k], ws[k - 1]);
     for (let k = 0; k < n; k++) { ws[k] = Math.max(ws[k], L); dep[k] = Math.max(dep[k], ws[k] - b[k]); }
     const R = bucket(line(P, RIVER_HW[1] + 16), 8);
+    // Curvature vectors point toward the inside of each bend.
+    R.bx = new Float32Array(n); R.bz = new Float32Array(n);
+    for (let k=4; k<n-4; k++) for (let axis=0; axis<2; axis++) {
+      const v = (P[k-4][axis]+P[k+4][axis]-2*P[k][axis])*.44;
+      (axis ? R.bz : R.bx)[k] = clamp(v,-1,1);
+    }
     R.ws = ws; R.dep = dep; R.hw = hw; R.lake = lake; R.flow = SPRING_Q;
     R.spring = { x: sx, z: sz, r: SPRING.r, depth: SPRING.depth, ws: ws[0] };
     return R;
@@ -623,9 +629,13 @@ export class World {
   riverAt(x, z) {
     const R = this.river, o = this._rv;
     nearest(R, x, z, this._n);
-    o.d = this._n[0];
+    o.d = this._n[0]; o.bend = 0;
     if (o.d >= 1e8) { o.ws = L; o.hw = RIVER_HW[0]; o.dep = 0; return o; }
     const t = clamp(this._n[1], 0, R.ws.length - 1), k = Math.min(R.ws.length - 2, t | 0), f = t - k;
+    if (o.d < 12) {
+      const dx = x-lerp(R.pts[k][0],R.pts[k+1][0],f), dz = z-lerp(R.pts[k][1],R.pts[k+1][1],f);
+      o.bend = clamp((dx*lerp(R.bx[k],R.bx[k+1],f)+dz*lerp(R.bz[k],R.bz[k+1],f))/Math.max(1,Math.hypot(dx,dz)),-1,1);
+    }
     o.ws = lerp(R.ws[k], R.ws[k + 1], f); o.hw = lerp(R.hw[k], R.hw[k + 1], f); o.dep = lerp(R.dep[k], R.dep[k + 1], f);
     return o;
   }
@@ -637,13 +647,13 @@ export class World {
   weights(x, z, w = this._w) {
     const s = this.seed;
     const cl = this.climate(x, z);
-    const wx = x + (vnoise(x / 23, z / 23, s + 41) - 0.5) * 18;
-    const wz = z + (vnoise(x / 23, z / 23, s + 43) - 0.5) * 18;
+    const wx = x + (vnoise(x / 23, z / 23, s + 41) - 0.5) * 18 + (vnoise(x/7,z/8,s+42)-.5)*3.2;
+    const wz = z + (vnoise(x / 23, z / 23, s + 43) - 0.5) * 18 + (vnoise(x/9,z/6,s+44)-.5)*3.6;
     let sum = 0;
     for (let q = 1; q < NB; q++) {
       const b = this.biomes[q];
       const d = Math.hypot(wx - b.x, wz - b.z) / b.r;
-      let v = 1 - smooth((d - 0.42) / 0.68);
+      let v = 1 - smooth((d - 0.45) / 0.81);
       if (v > 0) {
         // Climate envelope gating prevents incompatible biomes (Desert vs Swamp, Snow vs Jungle) from touching
         if (q === B.FOREST) v *= smooth((0.68 - cl.T) / 0.24) * smooth((cl.M - 0.36) / 0.24);
@@ -683,6 +693,9 @@ export class World {
     }
     return best;
   }
+
+  // Both forest litter and canopy placement sample this field.
+  stand(x,z) { return smooth((fbm(x/14,z/11,this.seed+1513)-.32)/.37); }
 
   // each area's own height (above or below the yard's level) at (x, z)
   biomeHeight(q, x, z) {
@@ -803,18 +816,40 @@ export class World {
       }
       if (d < trD) trD = d;
     }
-    if (tr > 0) h = lerp(h, trH, tr);
+    // Cross-slope gullies, sheltered hummocks and wind-aligned dune crests.
+    const relief = fbm(x/4.5,z/3.7,s+1441)-.5;
+    const crest = 1-Math.abs(vnoise((x+z*.55)/5,z/11,s+1443)*2-1);
+    h += relief*(.24+.52*w[B.FOREST]+.61*w[B.JUNGLE]+.82*w[B.CANYON]);
+    h += (crest*crest-.32)*(w[B.MOUNTAIN]*1.46+w[B.CANYON]*.65);
+    const dune = .5+.5*Math.sin(x*1.12+z*.91+vnoise(x/8,z/7,s+1445)*3.8);
+    h += w[B.DESERT]*(dune*dune-.36)*.46;
+    if (tr > 0) {
+      // Crown the road between two worn wheel paths.
+      const rut = 1-smooth(Math.abs(trD-.88)/.39);
+      h = lerp(h,trH+.055*(1-smooth(trD/2.5))-rut*(.04+.048*(relief+.5)),tr);
+    }
 
     // the water: the river (shallow fords where a track crosses) and its spring's pool, each cut below its own water
     // surface, then the lake and the swamp's puddles at the lake's level
     const rv = this.riverAt(x, z), dr = rv.d, rws = rv.ws, ford = 1 - smooth((trD - TRACK_HW) / 3);
     const rDepth = lerp(rv.dep, 0.1, ford), hw = rv.hw * (1 + 0.15 * ford);
     const eb = dr - hw;   // past the water's edge: a low damp bank, then the valley side (no reach past VALLEY)
-    const riverBed = eb < 0 ? rws - rDepth * (1 - (dr / hw) * (dr / hw)) : rws + 0.05 + (eb < 3 ? eb * 0.08 : 0.24 + (eb - 3) * 0.22);
+    const bend = rv.bend*(1-ford);
+    const bar = Math.max(0,bend), bank = Math.max(0,-bend);
+    const bedFraction = Math.max(0,1-(dr/hw)**2);
+    const shelf = smooth(eb/1.5)*(1-smooth((eb-2)/5));
+    // Low riffle crests alternate with scoured pools along the channel.
+    // The crossing profile and nominal water surface stay unchanged.
+    const riffle = eb<0 ? (.23*Math.sin(x*.49+z*.37+relief*2)+.17*relief)*(1-ford) : 0;
+    const riverBed = eb < 0 ? rws-rDepth*bedFraction*(1-.54*bend)*(1+riffle)
+      : rws+.05+(eb<3 ? eb*.08 : .24+(eb-3)*.22)
+        + shelf*((.78+relief*.44)*bank-.18*bar+.14*relief)*(1-ford);
     const SP = this.river.spring, dpd = Math.hypot(x - SP.x, z - SP.z);
     const poolBed = dpd < SP.r ? SP.ws - SP.depth * (1 - (dpd / SP.r) ** 2) : SP.ws + 0.05 + (dpd - SP.r) * 0.2;
     const K = this.lake, ld = this.lakeAt(x, z), lr = (K.rx + K.rz) / 2;
-    const lakeBed = ld < 1 ? L - K.depth * (1 - ld * ld) : L + 0.04 + (ld - 1) * lr * 0.085;
+    const beachDist = (ld-1)*lr;
+    const lakeBed = ld < 1 ? L-K.depth*(1-ld*ld) :
+      L+.04+beachDist*.085+smooth(beachDist/2)*(.19*relief+.12*Math.sin(beachDist*2.1+relief*3));
     const dry = h;
     if (riverBed < h) h = riverBed + (h - riverBed) * smooth((riverBed - rws - VALLEY) / 2);
     if (poolBed < h) h = poolBed + (h - poolBed) * smooth((poolBed - SP.ws - VALLEY) / 2);
@@ -825,7 +860,7 @@ export class World {
     if (ws > 0.05) {
       const pn = fbm(x / 9, z / 9, s + 71);
       puddle = smooth((pn - 0.52) / 0.16);
-      const target = L + 0.14 + (vnoise(x / 5, z / 5, s + 72) - 0.5) * 0.08 - 0.32 * puddle;
+      const target = L + 0.14 + (vnoise(x / 5, z / 5, s + 72) - 0.5) * .13-.39*puddle+relief*.30;
       h = lerp(h, Math.min(h, target), smooth(ws * 1.6));
     }
     // the banks: beside the river (and round its spring's pool) the ground stands at least a little above its water,
@@ -1014,6 +1049,25 @@ export class World {
           u = G.GREYCLAY;
         }
       }
+    }
+
+    // Excavatable deposits follow drainage and exposure. Preserve the channel armour.
+    if (!out.water && yDist>this.yard+2 && trD>TRACK_HW+.6 && depth>0) {
+      const grain = vnoise(x/2.8,z/2.4,s+1497);
+      if (eb>=0 && eb<1.3+bar*2.9+rag && !inPool) {
+        g = bank>.27 ? (grain>.44 ? G.CLAY : KIND.cobbles) :
+          bar>.20 ? (grain>.48 ? KIND.coarsesand : KIND.silt) : (grain>.63 ? G.GRAVEL : G.SAND);
+        u = bank>.27 ? G.CLAY : G.GREYCLAY;
+        wet = Math.max(wet,.48*(1-smooth(eb/4)));
+      } else if (g===G.SAND && lakeOut<7 && grain>.56) {
+        g = lakeOut<1.5 ? KIND.cobbles : KIND.coarsesand;
+      } else if (w[B.SWAMP]>.20 && wet>.37 && grain+.3*puddle>.50) {
+        g=KIND.peat; u=G.GREYCLAY; pack=72;
+      } else if (g===G.GRASS && (w[B.FOREST]+w[B.JUNGLE])>.16 && this.stand(x,z)+rag*.4>.53) {
+        g=G.SOIL; u=cl.M>.64 ? G.GREYCLAY : G.CLAY; pack=95;
+      } else if ((g===G.GRAVEL || g===G.SOIL) && w[B.MOUNTAIN]+w[B.CANYON]>.17 && grain>.43) {
+        g=KIND.cobbles;
+      } else if (g===G.SAND && w[B.DESERT]>.25 && dune>.66 && grain>.34) g=KIND.coarsesand;
     }
 
     // Clamp continuous moisture strictly <= GROUND[g].mMax (and <= 255 in uint8 encoding)

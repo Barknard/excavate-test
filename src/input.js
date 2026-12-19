@@ -45,7 +45,7 @@
 // Palms and the bottom edge (where iPad gestures live) are ignored.
 import * as THREE from 'three';
 import { cursorFor, machineCursorId } from './cursors.js';
-import { GROUND } from './sim.js';
+import { GROUND, KIND } from './materials.js';
 import { PAINT_R, DEEP_STEP } from './region.js';   // DEEP_STEP: each level past the first digs this much deeper (row 41)
 import { DepthGauge, LEVELS } from './depthgauge.js';
 import { Airbrush, STEP as AIR_STEP } from './airbrush.js';
@@ -1397,11 +1397,13 @@ export class Input {
 
   pourSand(w, vol) {
     const r = this.brushR, g = this.sand.heightAt(w.x, w.z), k = this.bucketMat;
-    // more than half of it pours down as grains and piles up where they land
-    const fall = vol * 0.6;
-    this.sand.addMound(w.x, w.z, r * 0.85, vol - fall, 0.25, k);
-    this.particles.drop({ x: w.x, y: g + 1.0, z: w.z }, fall, 0.25, 3 + Math.round(r * 3), r * 0.8, k);
-    if (Math.random() < 0.4) this.particles.pour({ x: w.x, y: g + 0.9, z: w.z }, g, 2, 0.25, k);
+    if (k===KIND.grass || k===KIND.asphaltemulsion) {
+      this.sand.treat(w.x,w.z,r,k,vol); this.hooks.wake(); return;
+    }
+    const {moisture,ballistic} = GROUND[k].delivery, fall = vol * ballistic;
+    this.sand.addMound(w.x, w.z, r * (fall ? .85 : 1.12), vol - fall, moisture, k, !fall);
+    if (fall) this.particles.drop({ x: w.x, y: g + 1.0, z: w.z }, fall, moisture, 3 + Math.round(r * 3), r * 0.8, k);
+    if (fall && Math.random() < 0.4) this.particles.pour({ x: w.x, y: g + 0.9, z: w.z }, g, 2, moisture, k);
     this.pourLevel = Math.min(1, this.pourLevel + 0.3);
     this.hooks.wake();
   }
@@ -1411,11 +1413,19 @@ export class Input {
   tower(w) {
     // a bucket of damp sand turned upside down: a steep little tower that slumps a bit
     const r = this.brushR * 0.8, v = Math.PI * r * r * r * 1.4 / this.dx2, k = this.bucketMat;
-    const gk = GROUND[k] || GROUND[0], moist = gk.mPeak * gk.mMax;
+    if (k===KIND.grass || k===KIND.asphaltemulsion) {
+      this.sand.treat(w.x,w.z,r,k,v); this.hooks.wake(); return;
+    }
+    // Slurry leaves a low broad pool. Only damp moulding sand gets a tamp.
+    if (!GROUND[k].delivery.ballistic) {
+      this.pourSand(w, v*.35);
+      return;
+    }
+    const moist = k===KIND.sand ? GROUND[k].mPeak : GROUND[k].delivery.moisture;
     this.sand.addMound(w.x, w.z, r, v * 0.5, moist, k);
     this.sand.addMound(w.x, w.z, r * 0.7, v * 0.3, moist, k);
     this.sand.addMound(w.x, w.z, r * 0.45, v * 0.2, moist, k);
-    this.sand.packAt(w.x, w.z, r * 0.75, 115 / 255, 2);
+    if (k===KIND.sand) this.sand.packAt(w.x, w.z, r * 0.75, 115 / 255, 2);
     const g = this.sand.heightAt(w.x, w.z);
     this.particles.trickle({ x: w.x, y: g, z: w.z }, 5, k);
     this.chunk(0.12);

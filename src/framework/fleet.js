@@ -1,8 +1,8 @@
 import { Registry } from './world.js';
 
 export const vehicles = new Registry();
-const bars = new Set(['pickup','snowplow','flatbed','watertruck','logtruck']);
-const leds = new Set(['dumptruck','roller','mixer','rockbreaker','driller']);
+const bars = new Set(['pickup','snowplow','flatbed','spreader','watertruck','logtruck']);
+const leds = new Set(['dumptruck','roller','padfoot','mixer','rockbreaker','driller']);
 
 export function roofFor(kind) {
   return bars.has(kind) ? 'bar' : leds.has(kind) ? 'led' : 'rotor';

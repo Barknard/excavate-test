@@ -41,7 +41,7 @@ const FRAG_PARS = 'varying float vHull;\nuniform vec3 uInk;\n';
 let MAT = null;
 export function material() {
   if (MAT) return MAT;
-  const m = toon(0xffffff, { vertexColors: true });
+  const m = new THREE.MeshLambertMaterial({vertexColors:true});
   const ink = new THREE.Color(OUTLINE_COLOR);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uInk = { value: ink };
@@ -131,7 +131,7 @@ export class Kit {
 
 const BARK = 0x7a4e2c, BARK2 = 0x6b4a2e;
 // row 55: the leafy trees' and the bushes' three greens by season
-const LEAF = { summer: [0x5aa845, 0x6bbb52, 0x4f9a3e], spring: [0x6cbc52, 0x86cf66, 0x5fae48], autumn: [0xe58a2e, 0xd2582c, 0xe8b23c] };
+const LEAF = { summer: [0x4e7936, 0x82a348, 0x345f32], spring: [0x6cbc52, 0x86cf66, 0x5fae48], autumn: [0xe58a2e, 0xd2582c, 0xe8b23c] };
 const BUSH = { summer: [0x4f9a42, 0x5fae4c, 0x478c3b], spring: [0x5fae4c, 0x76c25c, 0x52a044], autumn: [0xb8662e, 0xcf7f36, 0xa5552a], winter: [0x4a7444, 0x557f4c, 0x41683c] };
 // a bare winter crown: the trunk carries on up and forks into branches, each with a line of snow on top
 function bareCrown(k) {
@@ -151,7 +151,12 @@ function pineModel(k, snow) {
   const tiers = [[1.0, 1.3, 1.25], [0.78, 1.1, 1.95], [0.55, 0.95, 2.55]];
   const greens = snow ? [0x2c6b4f, 0x31775a, 0x3a8364] : [0x2f7a43, 0x37894b, 0x42985a];
   tiers.forEach(([r, h, y], i) => {
-    k.add(cone(r, h), greens[i], 0, y, 0);
+    k.add(cone(r*.86,h,9),greens[i],0,y,0,{ol:false});
+    for(let j=0;j<7;j++) {
+      const a=j*2.4+i*1.47, d=r*(.53+.13*Math.sin(j*4));
+      k.add(cone(.34*r,h*.66,5), greens[(i+j)%3], Math.sin(a)*d,y-h*.17,Math.cos(a)*d,
+        {rx:-Math.cos(a)*.68,rz:Math.sin(a)*.68,ol:false});
+    }
     if (snow) k.add(cone(r * 0.62, h * 0.5), 0xf4f8fb, 0, y + h * 0.27, 0, { ol: false });
   });
 }
@@ -170,9 +175,13 @@ const KINDS = {
       k.add(cyl(0.13, 0.19, 1.4), BARK, 0, 0.7, 0);
       if (SEASON === 'winter') { bareCrown(k); return; }
       const [a, b, c] = LEAF[SEASON] || LEAF.summer;
-      k.add(ball(0.85), a, 0, 1.85, 0);
-      k.add(ball(0.6), b, 0.48, 1.6, 0.22);
-      k.add(ball(0.55), c, -0.42, 1.7, -0.25);
+      for(let j=0;j<14;j++) {
+        const t=j*2.4, y=1.42+j*.087, d=.72*(1-j/19)+.13*Math.sin(j*3.9);
+        const x=Math.cos(t)*d, z=Math.sin(t)*d;
+        if(j<6) k.add(cyl(.04,.078,.88,5).rotateZ(-.83).rotateY(-t),BARK2,x*.48,1.33,z*.48,{ol:false});
+        k.add(new THREE.DodecahedronGeometry(.37+.14*Math.sin(t+1.2)),j<4?c:j%3?a:b,x,y,z,
+          {s:[1.23,.84,1.15],ry:t,rx:t*.31,ol:false});
+      }
       if (SEASON === 'spring') for (let i = 0; i < 12; i++) {   // blossom
         const t = i * 2.4, v = Math.cos(i * 0.9) * 0.75, r = Math.sqrt(1 - v * v) * 0.86;
         k.add(ball(0.08, 5, 3), i % 3 ? 0xffb3cf : 0xfff4f8, Math.cos(t) * r, 1.85 + v * 0.86, Math.sin(t) * r, { ol: false });
@@ -367,6 +376,18 @@ export class Flora {
       rate.boulder += 0.035 * smooth((slope - 0.24) / 0.32) * (w[B.MOUNTAIN] + w[B.CANYON] + w[B.FOREST] * 0.4 + w[B.MEADOW] * 0.2);
       if (g === G.GRAVEL) rate.pebbles += 0.018;
 
+      const stand = Wd.stand(x,z);
+      const closed = .26+stand*1.70;
+      const shore = smooth((soilWet-.25)/.30)*(1-smooth(slope/.39));
+      // Mature groves, sunlit openings, shrub margins and a narrow wet fringe.
+      rate.pine *= closed; rate.leafy *= closed; rate.bigtree *= closed;
+      rate.leafy += shore*.105*(.35+stand)*alpineTree;
+      rate.bush *= .58+1.28*(1-Math.abs(stand*2-1));
+      rate.flowers *= 1.9-1.55*stand;
+      rate.reeds += shore*.19*reedClim;
+      rate.pebbles += .06*(1-stand)*(w[B.CANYON]+w[B.MOUNTAIN]+w[B.DESERT]);
+      rate.boulder *= .48+1.3*stand;
+
       // Season shifts (continuous pine <-> snowpine via snowProb, tropical evergreen shift, frost fade)
       if (SEASON === 'winter') {
         const sp = Wd.snowProb(x, z, slope);
@@ -405,7 +426,7 @@ export class Flora {
       if (!pick) continue;
 
       const h4 = hash2(gx * 2.3, gz * 6.1, seed + 309);
-      let s = TALL.has(pick) ? 0.78 + h4 * 0.5 : 0.75 + h4 * 0.6;
+      let s = TALL.has(pick) ? 0.55 + h4 * 0.68 + stand*.27 : 0.75 + h4 * 0.6;
       if (pick === 'boulder') s = 0.6 + h4 * h4 * 1.6;
       if (TALL.has(pick)) {
         const alpScale = 0.56 + 0.44 * smooth((cl.T - 0.08) / 0.22);
@@ -456,7 +477,7 @@ export class Flora {
     });
     for (let c = 0; c < NC; c++) start[c + 1] += start[c];
     const mesh = new THREE.InstancedMesh(geo, material(), N);
-    mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
+    mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = TALL.has(name); mesh.receiveShadow = true;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage);
     mesh.name = 'flora-' + name;
@@ -482,11 +503,44 @@ export class Flora {
     _m4.toArray(k.mats, i * 16);
   }
 
+  // Project the actual tree stands onto two height bands. Water samples
+  // these along the reflected ray so panning does not move the treeline.
+  crownMap() {
+    if (this.crowns && !this.crownDirty) return this.crowns;
+    const scale=4, w=NCX*CHUNK*scale, h=NCZ*CHUNK*scale;
+    if (!this.crowns) {
+      this.crowns=new THREE.DataTexture(new Uint8Array(w*h*2),w,h,THREE.RGFormat);
+      this.crowns.magFilter=this.crowns.minFilter=THREE.LinearFilter;
+    }
+    const data=this.crowns.image.data;
+    data.fill(0);
+    for (const name of TALL) {
+      const it=this.kinds[name].items;
+      for(let i=0;i<it.n;i++) {
+        if(!it.alive[i]) continue;
+        const x=(it.x[i]-MAP_X0)*scale, z=(it.z[i]-MAP_Z0)*scale;
+        const r=scale*it.s[i]*(name==='bigtree' ? 1.65 : name==='leafy' && SEASON==='winter' ? .38 : 1);
+        for(let j=Math.max(0,Math.floor(z-r));j<Math.min(h,z+r);j++)
+          for(let k=Math.max(0,Math.floor(x-r));k<Math.min(w,x+r);k++){
+            const q=1-((j+.5-z)**2+(k+.5-x)**2)/(r*r);
+            if(q<=0) continue;
+            const a=(j*w+k)*2;
+            data[a]=Math.max(data[a],Math.min(255,q*720));
+            if(name==='bigtree'||it.s[i]>1.07) data[a+1]=Math.max(data[a+1],Math.min(255,q*400));
+          }
+      }
+    }
+    this.crownDirty=false;
+    this.crowns.needsUpdate=true;
+    return this.crowns;
+  }
+
   // stage 3: a plant taken away (knocked down, dug up)
   remove(kind, i) {
     const k = this.kinds[kind];
     if (!k || !k.items.alive[i]) return;
     k.items.alive[i] = 0;
+    if (TALL.has(kind)) this.crownDirty = true;
     k.dirty = true;
   }
 
@@ -532,6 +586,7 @@ export class Flora {
   update(view, span) {
     const small = span <= SMALL_SPAN, far = span > LOD_SPAN;
     const r = view.r + 4;
+    const box = this.clipBox ??= new THREE.Box3();
     const cx0 = Math.max(0, Math.floor((view.x - r - MAP_X0) / CHUNK)), cx1 = Math.min(NCX - 1, Math.floor((view.x + r - MAP_X0) / CHUNK));
     const cz0 = Math.max(0, Math.floor((view.z - r - MAP_Z0) / CHUNK)), cz1 = Math.min(NCZ - 1, Math.floor((view.z + r - MAP_Z0) / CHUNK));
     const chunks = [];
@@ -539,7 +594,14 @@ export class Flora {
       // the chunk's nearest point to the view's middle
       const qx = Math.max(MAP_X0 + cx * CHUNK, Math.min(view.x, MAP_X0 + (cx + 1) * CHUNK));
       const qz = Math.max(MAP_Z0 + cz * CHUNK, Math.min(view.z, MAP_Z0 + (cz + 1) * CHUNK));
-      if (Math.hypot(qx - view.x, qz - view.z) <= r) chunks.push(cz * NCX + cx);
+      if (Math.hypot(qx - view.x, qz - view.z) > r) continue;
+      if (view.clip) {
+        const x = MAP_X0 + cx * CHUNK, z = MAP_Z0 + cz * CHUNK;
+        box.min.set(x-4, -1, z-4);
+        box.max.set(x+CHUNK+4, this.store.top+12, z+CHUNK+4);
+        if (!view.clip.intersectsBox(box)) continue;
+      }
+      chunks.push(cz * NCX + cx);
     }
     const key = chunks.join(',') + (small ? 's' : '') + (far ? 'f' : '');
     let any = false;
@@ -576,6 +638,7 @@ export class Flora {
 
   // the world as new (the grown-ups' smooth button): every plant back where it grew
   revive() {
+    this.crownDirty = true;
     for (const name of FLORA_KINDS) {
       const k = this.kinds[name], it = k.items;
       for (let i = 0; i < it.n; i++) { it.alive[i] = 1; if (it.y[i] !== it.y0[i]) { it.y[i] = it.y0[i]; this.matrix(k, i); } }

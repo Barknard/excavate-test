@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Sand, BED } from './sim.js';
 import { Terrain } from './terrain.js';
+import { waterWakes } from './waterlook.js';
 import { SurfaceScatter } from './scatter.js';
 import { Excavator } from './excavator.js';
 import { Particles } from './particles.js';
@@ -11,6 +12,7 @@ import { Scenery } from './scenery.js';
 import { Hose } from './hose.js';
 import { materialPicker } from './palette.js';
 import { scanLevel } from './earthlook.js';
+import { accelerator } from './framework/kernel.js';
 import { Quality } from './framework/quality.js';
 import { LAMPS } from './lights.js';
 import { World } from './framework/world.js';
@@ -733,6 +735,7 @@ canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glLost 
 canvas.addEventListener('webglcontextrestored', () => { glLost = false; last = performance.now(); location.reload(); });
 const world = new World({ seed: activeSeed });
 world.use('ground', step => sand.step(step))
+  .use('worksites', step => preserve?.win.sites.step(step), 2)
   .use('fleet', (step, clock) => {
     let active = false;
     for (const machine of fleet) {
@@ -804,6 +807,8 @@ function frameBody(now) {
 
   if (preserve) busy = preserve.update() || busy;   // the preserve's window slides and far ground (before terrain.update)
   scatter.update(false);
+  const tuft = scatter.grassMesh;
+  tuft.visible = tuft.count>0 && cam.view!=='whole' && cam.span<46 && (tier()!==0 || cam.span<22);
   terrain.update();
   scene.background = daylight.bg;
   scene.fog.color.copy(daylight.bg);
@@ -811,6 +816,11 @@ function frameBody(now) {
   particles.waterfx.uniforms.uTint.value.copy(daylight.tint);
   if (terrain.waterUniforms) {
     terrain.waterUniforms.uTime.value = waterClock;
+    const wu = terrain.waterUniforms;
+    wu.uRefraction.value = tier()===2 && cam.view!=='whole';
+    wu.uWoodland.value = !!preserve && tier()>0 && cam.view!=='whole';
+    if (wu.uWoodland.value) wu.uCrowns.value = preserve.flora.crownMap();
+    waterWakes(wu,cam,sand,fleet,preserve?.animals?.animals,!store.data.reduced && tier()>0 && cam.view!=='whole');
     if (terrain.waterUniforms.uWeather) terrain.waterUniforms.uWeather.value.set(
       weather.wind[0]*weather.windSpeed,weather.wind[1]*weather.windSpeed,
       LAMPS.quality === 0 || store.data.reduced ? 0 : weather.rain);
@@ -843,15 +853,13 @@ function frameBody(now) {
 if (preserve) {
   preserve.buildHold = () => builder.work.active && !builder.work.placing;
   preserve.buildDrop = () => { builder.work.drop(); builder.busy = false; wakeRender(); };
-  // While a scene is built the window's focus is the scene, so the machines driving over from far away (the yard) do
-  // not pull the window off it; only a machine the player follows that is not building it can (then play has gone
-  // elsewhere, and if it goes far the build stops).
+  // Following another vehicle must not dislodge an active plan from its grid.
   const focus0 = preserve.focus.bind(preserve);
   preserve.focus = () => {
-    const W = builder.work, f = cam.follow;
+    const W = builder.work;
     if (W.placing) return W.placingAt();
     const b = W.buildAt();
-    if (b) return f && fleet.includes(f) && !W.owns(f) ? f.root.position : b;
+    if (b) return b;
     return focus0();
   };
   builder.windowBusy = () => preserve.win.busy;
@@ -870,7 +878,7 @@ document.body.classList.add('ready');
 
 // offline play when installed from the real website (not inside a preview frame)
 try {
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window && !/claude/.test(location.hostname)) {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 } catch (e) { /* fine without it */ }
@@ -880,4 +888,4 @@ if (/[?&]animals=1/.test(location.search || '')) import('./animals.js').then((m)
 if (preserve) import('./animals.js').then((m) => preserve.addAnimals(m, { scene, camera, fleet, audio, crew, input, view: viewInfo, playing: sitePlaying }));   // the preserve's animals, each in its area
 
 // for testing from the console
-window.excavate = { world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, turnMe, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

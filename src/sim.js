@@ -29,6 +29,7 @@ export const BLOCK = 16;
 const DOUBLE_FIELDS = ['ox', 'oz', 'bound', 'roughOff', 'seaLevel', 'seaIn', 'seaOut', 'maxD', 'maxU', 'poured', 'soaked', 'dried', 'lost', 'waterTotal', 'moistTotal', 'lastMoved', 'sedOut', 'seeped', 'dryMul'];
 
 // The kinds of ground and all their numbers live in materials.js (the one material table).
+import { fillTerrain } from './framework/kernel.js';
 import { Layers } from './framework/earth.js';
 import { GROUND, KIND, feelOf, packEase } from './materials.js';
 import { GroundQuery } from './ground.js';
@@ -441,6 +442,7 @@ export class Sand {
   fillRough(i0, j0, i1, j1) {
     const n = this.n, gi0 = Math.round(this.ox / this.dx) + this.roughOff, gj0 = Math.round(this.oz / this.dx) - this.roughOff, r = this.rough;
     const gr = this.grit;
+    if (fillTerrain(gi0+i0,gj0+j0,n,j0*n+i0,i1-i0,j1-j0,r,gr)) return;
     for (let j = j0; j < j1; j++) for (let i = i0, k = j * n + i0; i < i1; i++, k++) {
       r[k] = Math.round(roughAt(gi0 + i, gj0 + j) * 255);
       gr[k] = Math.round(gritAt(gi0 + i, gj0 + j) * 255);
@@ -728,7 +730,7 @@ export class Sand {
   // the kind of ground at world (x, z): the nearest cell's (sand outside the box)
   materialAt(x, z) {
     const k = this.cellAt(x, z);
-    return k < 0 ? 0 : this.mat[k];
+    return k < 0 ? (this.far?.store?.kindAt(x,z) ?? 0) : this.mat[k];
   }
 
   // how the ground feels to a wheel or track at (x, z), already adjusted for wetness: { firm, grip } 0..1.
@@ -736,6 +738,10 @@ export class Sand {
   // Pass out to fill an object of your own instead of a new one.
   groundFeel(x, z, out = {}) {
     const k = this.cellAt(x, z);
+    if (k<0 && this.far?.store) {
+      const st=this.far.store, c=st.cellOf(x,z);
+      return feelOf(st.K[c],st.waterAt(x,z)>.02 ? 1 : st.M[c]/255,st.P[c],out);
+    }
     let wet = k < 0 ? 0 : this.m[k];
     if (k >= 0 && this.w[k] > 0.02) wet = 1;
     // row 95: ice is hard and slick (a little slicker still with water on it)
@@ -810,6 +816,9 @@ export class Sand {
     this.depositSediment(k, this.sed[k]-f, f);
   }
   cover(k, g, a) {
+    // Roots tear free on transport. Only the turf brush establishes sod.
+    if (g===KIND.grass) g=KIND.soil;
+    if (g===KIND.asphaltemulsion && a>=GROUND_LAYER) this.layers.films.set(this.layers.key(k),this.layers.seconds);
     const mat = this.mat;
     if (mat[k] === g) {
       if (this.under[k] !== g) this.top[k] += a;
@@ -845,25 +854,27 @@ export class Sand {
     if (f > 0) { const a = f < t ? f : t; gs[this.freshMat[k]] += a; t -= a; }
     if (t <= 0) return;
     const g = this.mat[k], u = this.under[k];
-    if (g === u) { gs[g] += t; return; }
+    const bulk = g===KIND.grass ? KIND.soil : g;
+    if (g === u) { gs[bulk] += t; return; }
     const a = this.top[k] < t ? this.top[k] : t;
-    gs[g] += a;
+    gs[bulk] += a;
     let rest = t-a, kind = u;
     let layer = rest > 0 && this.layers.buried.size ? this.layers.buried.get(this.layers.key(k)) : null;
     while (layer && rest > 0) {
       const amount = Math.min(layer.depth, rest);
-      gs[kind] += amount;
+      gs[kind===KIND.grass ? KIND.soil : kind] += amount;
       rest -= amount;
       kind = layer.kind;
       layer = layer.below;
     }
-    gs[kind] += rest;
+    gs[kind===KIND.grass ? KIND.soil : kind] += rest;
   }
   // Quick build (build.js): cell k becomes ground g, topT thick, over kind u (u === g: one kind all the way down)
   setGround(k, g, u = g, topT = 0) {
     const key = this.layers.key(k);
     this.layers.buried.delete(key);
     this.layers.pours.delete(key);
+    this.layers.films.delete(key);
     if (g === KIND.concrete) this.layers.pour(k);
     this.mat[k] = g; this.under[k] = u; this.top[k] = u === g ? 0 : Math.max(GROUND_LAYER, topT); this.fresh[k] = 0;
   }
@@ -992,6 +1003,7 @@ export class Sand {
         const mk = this.mat[k];
         if (mk === KIND.concrete && !opts?.breaker) take *= 1 - 0.97 * this.layers.cure(k);
         if (mk === KIND.cobbles || mk === KIND.rubble) take *= 0.67;
+        hard = Math.min(hard,take);
         this.h[k] -= take;
         got += take;
         mo += take * this.m[k];
@@ -999,7 +1011,7 @@ export class Sand {
         if (hard > 0) { gs[2] += hard; this.biteKinds(k, take - hard, gs); } else this.biteKinds(k, take, gs);
         this.lose(k, take);
         if (this.w[k] > 0.015 && take > 0) {
-          const suspRate = mk > 10 ? Math.min(0.16, G_ERODE[mk]*0.07) : (mk === 0 || mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.08 : (mk === 2 || mk === 8 ? 0.02 : 0);
+          const suspRate = GROUND[mk].delivery.cutCloud;
           if (suspRate > 0) {
             const floor = rock !== null ? rock[k] : 0.05;
             const avail = Math.max(0, this.h[k] - floor);
@@ -1143,7 +1155,7 @@ export class Sand {
     }
     if (wsum <= 0) { // fall back to the nearest cell
       const k = centerK, mk = g >= 0 ? g : this.mat[k];
-      const sh = this.w[k] > 0.015 ? (mk === KIND.silt ? 0.33 : (mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.12 : (mk === 0 ? 0.07 : (mk === 2 ? 0.02 : 0))) : 0;
+      const sh = this.w[k] > 0.015 ? GROUND[mk].delivery.depositCloud : 0;
       const susp = vol * sh, land = vol - susp;
       this.h[k] += land;
       this.cover(k, mk, land);
@@ -1167,7 +1179,7 @@ export class Sand {
         const k = j * n + i;
         const a = vol * shape(i, j, d) / wsum;   // a lumpy cone, the shape stuff takes as it pours down
         const mk = g >= 0 ? g : this.mat[k];
-        const sh = this.w[k] > 0.015 ? (mk === KIND.silt ? 0.33 : (mk === 1 || mk === 3 || mk === 5 || mk === 10) ? 0.12 : (mk === 0 ? 0.07 : (mk === 2 ? 0.02 : 0))) : 0;
+        const sh = this.w[k] > 0.015 ? GROUND[mk].delivery.depositCloud : 0;
         const susp = a * sh, land = a - susp;
         if (ad) ad[(j - j0) * AW + (i - i0)] = land;
         const h0 = this.h[k];
@@ -1291,6 +1303,7 @@ export class Sand {
             if (a > -BAND || (x - st.px) * st.fx + (z - st.pz) * st.fz > 0) {
               const hk = H[k];
               if (hk > cutY + 1e-5) {
+                if (this.mat[k]===KIND.concrete && this.layers.cure(k)>.55) continue;
                 let take = hk - cutY, hard = 0;
                 // the preserve's rock: a blade only scrapes a little off it; poured rock is chunky and slow
                 if (rock !== null && cutY < rock[k]) {
@@ -1539,7 +1552,73 @@ export class Sand {
     this.markDirtyCells(i0, j0, i1, j1);
   }
 
+  // Surface tools are area-limited. Repainting turf cannot raise a hill.
+  treat(x,z,r,g,vol) {
+    const [cx,cz]=this.toCell(x,z), n=this.n, d=r/this.dx;
+    const l=Math.max(0,Math.floor(cx-d)), u=Math.min(n-1,Math.ceil(cx+d));
+    const b=Math.max(0,Math.floor(cz-d)), t=Math.min(n-1,Math.ceil(cz+d));
+    const film=g===KIND.asphaltemulsion, rate=Math.min(.034,vol/(Math.PI*d*d));
+    if (!film && g!==KIND.grass) return;
+    if (film) this.far?.sites?.pour(x,z,46);
+    for(let j=b;j<=t;j++) for(let i=l;i<=u;i++) {
+      const k=j*n+i, q=this.mat[k];
+      if((i-cx)**2+(j-cz)**2>d*d || this.w[k]>.006 || this.h[k]<.08) continue;
+      if(film) {
+        const a=Math.min(rate,.048-(q===g?this.top[k]:0));
+        if(a<GROUND_LAYER) continue;
+        this.h[k]+=a; this.cover(k,g,a); this.pack[k]=110;
+      } else {
+        if(q===g || q===KIND.asphalt || q===KIND.concrete || q===KIND.rock ||
+           q===KIND.redrock || q===KIND.snow || q===KIND.asphaltemulsion) continue;
+        this.layers.bury(k);
+        this.under[k]=q; this.top[k]=.06; this.mat[k]=g; this.fresh[k]=0;
+        this.pack[k]=128;
+      }
+    }
+    this.wakeCells(l,b,u,t);
+  }
+
+  // A thin viscous coating runs down the steepest side. Retain a film,
+  // then break to a dark bonded course on the accelerated game clock.
+  stepFilm() {
+    const {films,seconds}=this.layers, n=this.n;
+    const ox=Math.round(this.ox/this.dx)-n/2, oz=Math.round(this.oz/this.dx)-n/2;
+    const end=films.size;
+    let seen=0;
+    for(const [key,start] of films) {
+      if(++seen>end) break;
+      const z=Math.round(key/1048576), j=z-oz, i=key-z*1048576-ox;
+      if(i<0 || j<0 || i>=n || j>=n) continue;
+      const k=j*n+i;
+      if(this.mat[k]!==KIND.asphaltemulsion) { films.delete(key); continue; }
+      const age=seconds-start;
+      if(age>=45) {
+        this.mat[k]=KIND.asphalt; this.pack[k]=196;
+        films.delete(key); this.markDirtyCells(i,j,i,j); continue;
+      }
+      if(age>=14 || this.top[k]<.012 || i<1 || j<1 || i>=n-1 || j>=n-1) continue;
+      let to=k;
+      for(const q of [k-1,k+1,k-n,k+n]) if(this.h[q]<this.h[to] && this.w[q]<.005) to=q;
+      const amount=Math.min(.009,(this.h[k]-this.h[to])*.36,(this.top[k]-.005)*.49);
+      if(amount<GROUND_LAYER) continue;
+      this.h[k]-=amount; this.top[k]-=amount;
+      this.h[to]+=amount;
+      const target=this.layers.key(to), old=films.get(target);
+      this.cover(to,KIND.asphaltemulsion,amount);
+      films.set(target,old??start);
+      this.wakeCells(i-1,j-1,i+1,j+1);
+    }
+  }
+
   addWater(x, z, r, vol) {
+    const sites = this.far?.sites;
+    if (sites && vol > 0) {
+      sites.pour(x,z);
+      if (!this.inside(x,z)) {
+        const local = sites.at(x,z);
+        if (local !== this) return local.addWater(x,z,r,vol);
+      }
+    }
     const n = this.n, nb = this.nb, B = BLOCK;
     const [ci, cj] = this.toCell(x, z);
     const rc = Math.max(1, r / this.dx);
@@ -1619,6 +1698,7 @@ export class Sand {
   step(dt) {
     this.frame++;
     this.layers.update(dt, KIND.concrete, ICE_ON ? .72 : 1);
+    if (this.layers.films.size && this.frame%6===0) this.stepFilm();
     if (this.springs) this.stepSprings(dt * WATER_PACE);   // the preserve's live river (see setRiver)
     if (this.userSprings.length) this.stepUserSprings(dt);
     if (this.waterOn) this.stepWater(dt * WATER_PACE);
@@ -1679,7 +1759,7 @@ export class Sand {
           let maxEx = 0, sumEx = 0, qMax = 0, farE = 0;
           // the sliding cell's kind of ground sets the resting angle (the same curve as restingTanG, inlined)
           // and how packed it is: loose heaps stand at their angle of repose, packed ground holds steeper faces
-          if (mat[k] === KIND.concrete && this.layers.cure(k) > 0.35) continue;
+          if (mat[k] === KIND.asphaltemulsion || (mat[k] === KIND.concrete && this.layers.cure(k) > 0.35)) continue;
           const g = mat[k], fp = pack[k] * (1 / 255), tL = G_TL[g], mMx = G_MMAX[g], mP = G_MP[g], iP = G_IMP[g], iQ = G_IMQ[g];
           const wet = w[k] > 0.03;
           const dead = wet ? slack : fp < 0.35
@@ -1816,8 +1896,7 @@ export class Sand {
             const p2 = pack[k2]; if (p2) pack[k2] = a >= 0.033 ? 0 : p2 * (1 - a * 30);
           }
           h[k] = hk - amount;
-          if (fresh[k] > 0) this.lose(k, amount);
-          else if (g !== under[k]) { const r = top[k] - amount; if (r > 0) top[k] = r; else { mat[k] = under[k]; top[k] = 0; } }
+          if (fresh[k] > 0 || g !== under[k]) this.lose(k,amount);
           moved += amount;
           if (i < mi0) mi0 = i; if (i > mi1) mi1 = i; if (j < mj0) mj0 = j; if (j > mj1) mj1 = j;
           // a big dry slide now and then takes a chunk of the flank with it (done after the sweep, see slump)
@@ -2725,15 +2804,31 @@ export class Sand {
     if (taken > 0) { this.seaOut += taken; this.waterTotal -= taken; this.waterOn = true; }
   }
 
-  addUserSpring(x, z, flow = 12) {
+  bore(x,z,r,cut,limit,mo,bevel=.35) {
+    const got = this.cutBelow(x,z,r,cut,limit,mo,{steep:true,bevel});
+    if (!(got>0)) return 0;
+    // The flights lift spoil out of the hole. Drop it on the nearest
+    // available shoulders, including at an edge of a remote worksite.
+    const spots=[];
+    for(let i=0;i<8;i++) {
+      const a=i*Math.PI/4+.14, px=x+Math.sin(a)*.99, pz=z+Math.cos(a)*.99;
+      if (this.inside(px,pz,.36)) spots.push([px,pz]);
+    }
+    if (!spots.length) spots.push([x,z]);
+    for(const [px,pz] of spots) this.addMound(px,pz,.35,got/spots.length,mo.v,mo.mat,true);
+    return got;
+  }
+
+  addUserSpring(x, z, flow = 12, grade = this.heightAt(x,z)) {
     if (!this.inside(x, z)) return;
     const q = Math.max(0, Math.min(12, flow));
     if (!q) return;
     if (this.userSprings.length >= 8) this.userSprings.shift();
     const h0 = this.heightAt(x, z);
-    this.cutBelow(x, z, 0.48, Math.max(0.15, h0 - 0.16), 18, null, { steep: true, bevel: 0.35 });
-    const hBot = this.heightAt(x, z);
-    this.userSprings.push({ x, z, q, top: Math.max(0.24, hBot + 0.16), r: 0.48 });
+    this.bore(x,z,.48,Math.max(.15,h0-.16),18,{});
+    // Pressure head follows the original collar grade. Measuring from the
+    // bottom strands the outlet below the first slump of wet gravel.
+    this.userSprings.push({ x,z,q,top:Math.max(.24,grade+.09),r:.48 });
     this.waterOn = true;
     this.addWater(x, z, 0.42, 0.35);
     if (this.onUserSpring) this.onUserSpring(x, z);
@@ -2745,8 +2840,8 @@ export class Sand {
     let added = 0;
     for (let s = 0; s < this.userSprings.length; s++) {
       const sp = this.userSprings[s];
-      sp.emitting = false;
       if (!this.inside(sp.x, sp.z)) continue;
+      sp.emitting = false;
       const [ci, cj] = this.toCell(sp.x, sp.z);
       const rc = sp.r / dx, rc2 = rc * rc;
       const i0 = Math.max(0, Math.floor(ci - rc)), i1 = Math.min(n - 1, Math.ceil(ci + rc));

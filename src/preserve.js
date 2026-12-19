@@ -4,8 +4,7 @@
 // file only sets the world up and does the few things the bigger world needs:
 //   - the fleet parks in two neat rows in the gravel yard, facing the camera, the tower crane between them
 //   - the window follows the followed machine, a picked machine at work, or else the middle of the screen
-//   - machines well outside the window wait (they still drive there, riding on the coarse ground, but they dig,
-//     dump and pour only in the window), so nothing ever changes ground that the sim is not holding
+//   - real work beyond the main window runs on additional fine ground (worksites.js)
 //   - zoomed far out, machines show as big friendly icons; the whole view shows the whole map
 //   - a yard button brings the camera home; pressed again within a few seconds, the whole fleet drives home and
 //     parks in its rows (stage 4)
@@ -36,8 +35,6 @@ const BOUND = 78;                     // machines stay this far each way from th
 // the window's wall), up to REACH_NOW slides at once in the touch's own frame; a held touch (pin) lets the window go
 // back to following the view once the view has been dragged PIN_LOOK units on from where it was
 const REACH_EDGE = 1.5, REACH_NOW = 2, PIN_LOOK = 6;
-const OUT = 1.5;                      // a machine this far past the window's edge waits (unless it is driving)
-const DRIVING = new Set(['driving', 'parking', 'waking']);   // 'waking': a machine setting off from outside the window must be allowed to start
 const RESTING = new Set(['ready', 'asleep', 'sleeping']);
 const TRIP = 16;                      // a tap farther than this from the picked machine is a long drive there (not a job)
 const HOME_AGAIN = 5000;              // the yard button pressed again within this (ms): the fleet comes home too
@@ -123,12 +120,25 @@ export class Preserve {
       else { x = S; z = f; }
       this.park(m, x, z, Math.atan2(-x, -z));
     });
-    // a machine outside the window waits where it is, unless it is driving
+    // Keep every machine on the same clock, even when only its map icon is drawn.
     for (const m of fleet) {
       if (m.preserveWait) continue;
       const up = m.update.bind(m);
       m.preserveWait = true;
-      m.update = (dt, time) => (this.mayRun(m) ? up(dt, time) : false);
+      m.update = (dt, time) => {
+        const p = m.root.position, main = this.sand;
+        if (main.inside(p.x,p.z,5) || m.sand !== main) return up(dt,time);
+        const step = m.steps?.[0];
+        const working = m.state === 'working' || m.state === 'digging' ||
+          (step && (step.k !== 'drive' || step.work)) || m.orders?.length;
+        if (!working) return up(dt,time);
+        // Prefer the point of contact when the machine straddles a chunk edge.
+        const t = m.target;
+        const at = t && Math.hypot(t.x-p.x,t.z-p.z)<6 ? t : p;
+        m.sand = this.win.sites.at(at.x,at.z,true);
+        try { return up(dt,time); }
+        finally { m.sand = main; }
+      };
       // when it was last given something to do (the window follows the machine sent most recently, see focus)
       for (const k of ['command', 'workArea']) {
         if (typeof m[k] !== 'function') continue;
@@ -159,13 +169,6 @@ export class Preserve {
     if (m.applyPose) m.applyPose();
     if (m.layoutShoes) m.layoutShoes();
     m.root.updateMatrixWorld(true);
-  }
-
-  mayRun(m) {
-    const p = m.root.position, s = this.sand, h = s.size / 2 + OUT;
-    if (Math.abs(p.x - s.ox) < h && Math.abs(p.z - s.oz) < h) return true;
-    // on a long drive (travel.js, the convoy): waking up and setting off too, wherever it is
-    return DRIVING.has(m.state) || !!(this.travel && this.travel.driving(m));
   }
 
   // ---------------- the camera and the screen ----------------
@@ -405,7 +408,12 @@ export class Preserve {
     for (const m of fl) if (m.orderAt && m.root && !RESTING.has(m.state) && (!rec || m.orderAt > rec.orderAt)) rec = m;
     if (rec) return rec.root.position;
     if (cam.view === 'whole') return null;
-    return cam.target;
+    // Dragging across the map should only change the view. Coalesce a fast
+    // sweep into one destination. Orders, follow and hand tools bypass this.
+    const t = nowMs(), p = cam.target;
+    if (!this.lastLook || Math.max(Math.abs(this.lastLook.x-p.x), Math.abs(this.lastLook.z-p.z)) > 1.5)
+      this.lastLook = {x:p.x, z:p.z, t};
+    return t - this.lastLook.t >= 110 ? p : null;
   }
 
   // ---------------- row 65: is the ground under a touch ready? ----------------
@@ -511,6 +519,14 @@ export class Preserve {
       const hw = (this.camera.right - this.camera.left) / 2, hh = (this.camera.top - this.camera.bottom) / 2 / Math.sin(cam.elev || 0.7);
       const c = cam.view === 'whole' ? this.middle : cam.target;
       view = { x: c.x, z: c.z, r: Math.hypot(hw, hh) };
+      if (cam.perspective) {
+        // Close view sees well beyond the overhead footprint. Preload visible
+        // chunks up to the fog, using the actual off-axis projection.
+        this.clip ??= new THREE.Frustum();
+        this.vp ??= new THREE.Matrix4();
+        view.clip = this.clip.setFromProjectionMatrix(this.vp.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+        view.r = this.scene.fog.far + 6;
+      }
     } else view = { x: this.sand.ox, z: this.sand.oz, r: 40 };
     if (slid) { if (this.far.indexDirty) { this.far.reindex(); busy = true; } }   // no one-frame hole in the far ground while the window slides
     else if (this.far.update(view, ppu)) busy = true;

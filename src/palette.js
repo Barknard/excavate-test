@@ -19,7 +19,8 @@ export function materialPicker(onPick) {
     const icon = document.createElement('img');
     icon.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(GROUND_ICONS[id]);
     icon.alt = '';
-    button.append(icon, GROUND[id].name);
+    const labels = {8:'Turf',9:'Hot mix asphalt',17:'Wet concrete',19:'Asphalt emulsion'};
+    button.append(icon, labels[id] || GROUND[id].name);
     button.onclick = () => { dialog.close(); onPick(id); };
     grid.append(button);
   }

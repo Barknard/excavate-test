@@ -45,7 +45,7 @@ const ownDice = () => { dice ^= dice << 13; dice ^= dice >>> 17; dice ^= dice <<
 
 export class RoadRoller extends Machine {
   static SPEC = ROLLER;
-  constructor(o) { super(o, ROLLER); this.rollAcc = 0; this.vib = 0; this.vibOn = 0; this.vibT = 0; this.hopT = 0; }
+  constructor(o) { super(o, new.target.SPEC); this.rollAcc = 0; this.vib = 0; this.vibOn = 0; this.vibT = 0; this.hopT = 0; }
 
   static buildTemplate() {
     const root = new THREE.Group();

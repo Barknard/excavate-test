@@ -1,0 +1,50 @@
+# Build 19 · Materials and water
+
+## What to try
+
+**Lay a road.** Spread road base over dirt, dampen it and run the roller over it. For a heavy surface, place hot mix and compact it. For a thin liquid coat, choose **Asphalt emulsion** on dry ground. It runs to low spots, stops flowing after about 14 simulation seconds and bonds by 45 seconds. Try a chip spreader over the coat. Drive across loose gravel or cobbles to refill its hopper once it is low. A road reclaimer cuts a shallow strip and redistributes eligible aggregate as road base.
+
+**Compare the banks.** Put silt on one side of a stream and coarse sand on the other. Drop a load into the water and watch the suspended colour travel and settle. Dig into the bank, then drive through the wet cut. The same moisture and compaction fields affect grip, tyre sink, deposition and the surface appearance.
+
+**Test a slab.** Pour fresh concrete. Compare a cut now with one after roughly 150 seconds of simulation. Cold or severe drying can slow it. Try the breaker on the hardened slab.
+
+## Audit of the complete ground palette
+
+| Material | Placement, load and terrain response | Water and traffic |
+|---|---|---|
+| Sand | Free-running grains. A damp tap can hold a mould. | A submerged load throws a small plume. Saturation weakens the pile. |
+| Soil | Mixed grains and clods. Torn sod returns as soil. | Packs when damp and loses strength when soaked. |
+| Gravel | Loose, early rolling aggregate. | Drains quickly with little sediment. Can feed the chip hopper. |
+| Red clay | Sticky, cohesive cuts. Slabs hang in a tipping bed. | Slow infiltration, slick when wet. Padfoot compaction. |
+| Snow | Light, soft heaps. The plough can move them. | Wet slush loses grip. No mineral plume on deposit. |
+| Mud | High initial moisture and a broad, low deposit. | Deep wheel sink and a strong plume when disturbed. |
+| Rock | Resists digging. A breaker produces aggregate. | Firm and minimally erodible. |
+| Red rock | A separate rock colour with the same hard-rock family. | Minimal absorption and no bucket cloud. |
+| Grass | Converts the top 6 cm of suitable ground into turf without adding height. Loose grass cargo becomes soil. | No laying through standing water or over rock, paving, concrete or snow. |
+| Asphalt hot mix | Dry aggregate placement. Loose mix gives under traffic. | Rolling increases support. Low permeability. |
+| Grey clay | Distinct moisture limit, sticky cuts and heavy dumps. | Slow erosion, wet grip loss and padfoot response. |
+| Silt | Fine, easily disturbed deposits. | The strongest initial sediment cloud and particularly slow settling. |
+| Coarse sand | More ballistic grains than fine sand. | Drains quickly with less clouding and faster settling. |
+| Peat | Soft clods with low load support. | Holds moisture and compresses poorly under the drum. |
+| Cobbles | Large rolling stones with increased cut resistance. | Fast settling and minimal fines. Can supply chips. |
+| Crushed stone | Angular, steeper heaps and less rolling than cobbles. | Interlocks under compaction. The spreader meters it from a finite load. |
+| Road base | Graded material for a firm sublayer. | Damp compaction is most effective. Less permeable than gravel. |
+| Concrete | Wet spread with an accelerated set. The blade stops cutting at 55% cure. | Strength rises over time. Breaking a slab makes rubble. |
+| Rubble | Chunky broken material and a steep heap. | Permeable with limited fines. Reclaimable into road base. |
+| Asphalt emulsion | Thin liquid treatment for exposed ground. Settles and darkens into a bonded asphalt skin. | Flows down a dry slope and avoids standing water. |
+
+The source [ground registry](src/materials.js) defines delivery moisture, airborne share and two submerged disturbance rates. [Earth layers](src/framework/earth.js) handle buried materials and curing. [The solver](src/sim.js) also tracks free water, suspended fines and coarse sediment separately from ground. Deposition, cutting and dumping use the same ground identities. Mixed machine loads can still use a dominant material.
+
+## Water and performance
+
+The near water surface uses depth-dependent transmission, a moving sky reflection, ripples, rain, sediment colour and foam driven by current speed, depth and shear. The two upper tiers add a projected map of tree crowns and up to four local wakes. On high quality up to 3.9 million pixels, a single framebuffer copy lets ripples refract the visible bed. The lower-cost path uses transparent blending. These are approximations. The game does not ray trace every reflected object or resolve a full three-dimensional fluid volume.
+
+Preserve updates active remote jobs at 30 Hz using extra patches of fine terrain. Wells can stay active. Up to six recent pour regions remain active for about 30 seconds for water or 46 seconds for emulsion, with a short grace period. Distant inactive ground uses coarse or stored state. The whole map does not run the fine solver continuously. Narrow seams and changes in simulation frequency can still affect a tool footprint or a current.
+
+## Evidence and limits
+
+Run `npm test`. [World tests](tests/world.mjs) cover all 400 ordered bed/load pairs for layer recovery, a second 400 for submerged deposition volume, 60 tipping cases, wetting, drying, terrain seeds and remote handoff. The pair tests exercise the lower-level solver. The turf and emulsion brushes have separate surface rules. These tests do not certify every sequence of tools, weather, seasons and multiplayer-style team jobs.
+
+The coefficients and times are scaled for play. There is no chemical binder model, continuous temperature-based asphalt cooling, individual grass root simulation or laboratory calibration. The road treatment split draws on [FHWA paving mixtures](https://www.fhwa.dot.gov/INNOVATION/everydaycounts/edc-1/wma-faqs.cfm) and [MnDOT on bituminous emulsions](https://www.dot.state.mn.us/materials/bituminousdocs/mndot-bituminous-manual.pdf#page=51). Other references include [Penn State turf establishment](https://extension.psu.edu/lawn-establishment), [FHWA reclaimed concrete](https://www.fhwa.dot.gov/publications/research/infrastructure/structures/97148/rcc3.cfm), [NSIDC snow density](https://nsidc.org/learn/cryosphere-glossary/snow-density) and [University of Minnesota soil compaction](https://blog-crop-news.extension.umn.edu/2022/01/strategic-farming-lets-talk-crops_18.html).
+
+Water references include [USGS sediment transport](https://www.usgs.gov/water-science-school/science/sediment-and-suspended-sediment), [River Habitat Survey on riffles and pools](https://www.riverhabitatsurvey.org/RHSfiles/RHSmanual/SectionCRifflesPoolsPointBars.html), [NVIDIA on refraction](https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-19-generic-refraction-simulation) and [shallow-water light patterns](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics).

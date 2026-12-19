@@ -12,10 +12,9 @@
 //
 // Cheap, for a 2019 iPad: every kind is one InstancedMesh (body and outline baked into one geometry, so one draw call per
 // kind, plus one in the shadow pass), and the legs, heads, tails, wings and eyes move in the vertex shader from two small
-// per-animal attributes. The thinking is a few height samples and a short loop over the machines a frame. Animals well
-// off screen freeze and are hidden; when nothing else on the site is busy they stop wandering and update() returns false,
-// so the picture can go quiet (as crew.js does). A tap still gets its happy wiggle.
-//
+// per-animal attributes. The thinking is a few height samples and a short loop over the machines a frame. The camera only
+// filters instance uploads. Every animal keeps its position and behavior while out of sight.
+
 // API: createAnimals({ scene, sand, height, water, inside, areas, fleet, audio, camera, view, playing })
 //   scene    the group of animal meshes is added here
 //   sand     optional: a Sand from sim.js (heights, water and bounds come from it when the functions below are not given)
@@ -26,7 +25,7 @@
 //   fleet    the machines (root.position, heading, radius, kind, root.userData.busy)
 //   audio    optional: audio.animal(pitch, shape) for the tap call
 //   camera   optional: turns a tapped ground point into a ray along the view, and gives the default view
-//   view     optional: () => { x, z, r } the part of the world on screen (animals beyond it freeze and hide)
+//   view     optional: () => { x, z, r } the part of the world on screen (animals beyond it are hidden)
 //   playing  optional: () => true while the day runs (no wandering when paused or asleep; moving clear never stops)
 // returns { group, animals, update(dt, sceneBusy) -> busy, tap(rayOrPoint) -> true if an animal was tapped,
 //           stats() -> { animals, shown, drawCalls }, dispose() }
@@ -38,8 +37,7 @@ const TAU = Math.PI * 2;
 const AZ = Math.PI / 4;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
-const LIVELY = 6;            // seconds they keep wandering after the last machine stops
-const HIDE_BEYOND = 7;       // units past the edge of the screen where animals freeze and hide
+const HIDE_BEYOND = 7;       // additional ground margin when no camera is supplied
 const TOO_SMALL = 48;        // zoomed out past this view radius the animals are a few pixels: all hidden
 const REACH = { excavator: 6.2, backhoe: 5.2, crane: 2.4 };   // a working arm reaches past the machine's footprint
 const INK = 0x2a2118;
@@ -553,7 +551,7 @@ export function createAnimals({ scene, sand = null, height, water, inside, areas
   });
 
   const MC = [];   // the machines, as the animals see them
-  let velT = 0, siteBusy = false, anyMoving = false;
+  let velT = 0, anyMoving = false;
   const group = new THREE.Group(); group.name = 'animals';
   if (scene) scene.add(group);
   const list = [];
@@ -667,7 +665,7 @@ export function createAnimals({ scene, sand = null, height, water, inside, areas
   function gather(dt) {
     velT += dt;
     const upd = velT >= 0.1;
-    siteBusy = false; anyMoving = false;
+    anyMoving = false;
     MC.length = fleet.length;
     for (let i = 0; i < fleet.length; i++) {
       const m = fleet[i], p = m.root.position;
@@ -675,7 +673,7 @@ export function createAnimals({ scene, sand = null, height, water, inside, areas
       if (!c || c.m !== m) c = MC[i] = { m, x: p.x, z: p.z, px: p.x, pz: p.z, vx: 0, vz: 0, rad: 2, keep: 2 };
       // working: busy and not a sleeping machine settling on its springs
       const busy = !!m.root.userData.busy, work = busy && m.state !== 'asleep' && m.state !== 'sleeping' && !m.parked;
-      if (work) { anyMoving = true; siteBusy = true; }
+      if (work) { anyMoving = true; }
       if (upd) { const k = 1 / velT; c.vx = (p.x - c.px) * k; c.vz = (p.z - c.pz) * k; c.px = p.x; c.pz = p.z; }
       if (busy && (Math.abs(c.vx) > 0.05 || Math.abs(c.vz) > 0.05)) anyMoving = true;
       c.x = p.x; c.z = p.z;
@@ -835,7 +833,7 @@ export function createAnimals({ scene, sand = null, height, water, inside, areas
         return true;
       }
     }
-    // 2. wandering, only while the site is busy (and a little after)
+    // 2. wandering, while the day runs
     if (a.mode !== 'flee' && a.mode !== 'out') {
       if (!active) {
         if (a.mode === 'walk') { a.mode = 'rest'; a.t = rnd(0.5, 2); }
@@ -1042,34 +1040,20 @@ export function createAnimals({ scene, sand = null, height, water, inside, areas
   }
 
   // ---- the frame ----
-  let lively = 0, time = 0, first = true, lastView = '';
+  let time = 0;
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4();
+  const bounds = new THREE.Sphere(new THREE.Vector3(), 2.5);
   const costs = { frames: 0, ms: 0 };
-  function update(dt, sceneBusy = false) {
+  function update(dt) {
     const t0 = performance.now();
     dt = Math.min(dt, 0.1);
     time += dt;
     gather(dt);
     const play = isPlaying();
-    if (siteBusy && play) lively = LIVELY; else lively = Math.max(0, lively - dt);
-    const active = play && lively > 0;
-    const flying = active || (sceneBusy && play);
-    const v = viewOf();
-    const tooFar = v.r > TOO_SMALL;
-    const vkey = (v.x / 2 | 0) + ',' + (v.z / 2 | 0) + ',' + (v.r | 0);
-    const viewMoved = vkey !== lastView; lastView = vkey;
+    const active = play, flying = play;
+    const v = viewOf(), tooFar = v.r > TOO_SMALL || !group.visible;
+    if (camera && !tooFar) frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const a of list) {
-      if (viewMoved || first) {
-        const near = !tooFar && Math.hypot(a.x - v.x, a.z - v.z) < v.r + HIDE_BEYOND + (a.sp.gait === 'soar' ? a.rad + 4 : 0);
-        if (near !== a.near) {
-          a.near = near; meshes.get(a.kind).dirty = true;
-          // coming into view: if the ground changed or a machine sits here while it was away, it moved off quietly
-          if (near && a.sp.medium !== 'air' && a.mode !== 'away' && (!okAt(a.sp, a.x, a.z) || hard(a.x, a.z) < 1)) {
-            const at = spotIn(a.sp, a.area, a.sp.medium === 'water', 3);
-            if (at) { a.x = at[0]; a.z = at[1]; a.y = groundY(a); a.mode = 'rest'; a.t = rnd(0.5, 2); }
-          }
-        }
-      }
-      if (!a.near) continue;
       let ch = false;
       if (a.mode === 'away') {
         if ((a.t -= dt) <= 0 && (flying || anyMoving) && comeBack(a)) ch = true;
@@ -1084,9 +1068,12 @@ export function createAnimals({ scene, sand = null, height, water, inside, areas
         if (a.mode === 'fadeIn') { a.fade = Math.min(1, a.fade + dt / 0.8); if (a.fade >= 1) { a.mode = 'rest'; } ch = true; }
         ch = stepGround(a, dt, active, time) || ch;
       }
-      if (ch) meshes.get(a.kind).dirty = true;
+      bounds.center.set(a.x, a.y + 0.4, a.z);
+      const near = !tooFar && (camera ? frustum.intersectsSphere(bounds)
+        : Math.hypot(a.x - v.x, a.z - v.z) < v.r + HIDE_BEYOND);
+      if (near !== a.near || (near && ch)) meshes.get(a.kind).dirty = true;
+      a.near = near;
     }
-    first = false;
     const busy = write();
     costs.frames++; costs.ms += performance.now() - t0;
     return busy;

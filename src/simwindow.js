@@ -9,7 +9,8 @@
 //      else, its flow included, so it simply carries on (row 59, below).
 //   3. the window terrain (windowterrain.js) builds the new chunks' meshes over the next frames; until then the far
 //      terrain (farterrain.js) still shows them.
-// The box edge is a fixed wall as in the sandbox: sand and water never leave the window; outside it nothing moves.
+// The box edge is a fixed wall as in the sandbox: sand and water never leave the window; active work beyond it has its own ground.
+import { Worksites } from './worksites.js';
 import { BLOCK } from './sim.js';
 import { CHUNK, FINE, NCX, NCZ, MAP_X0, MAP_Z0 } from './chunks.js';
 
@@ -23,11 +24,13 @@ const CELL_ARRAYS = ['h', 'm', 'w', 'mat', 'under', 'top', 'fresh', 'freshMat', 
 // and started flowing again from rest: it looked made afresh at each slide. Now the water's flow and the water sim's
 // bookkeeping per block move over with the water, and only the new chunks (and the seam beside them) start fresh.
 const FLOW_ARRAYS = ['ux', 'uz', 'fx', 'fz', 'vx', 'vz'];
-const WATER_BLOCKS = ['wake', 'inR', 'prevR', 'act', 'bCalm', 'bKeep', 'bDrop', 'wetBlock', 'blockW'];
+const LIVE_ARRAYS = [...FLOW_ARRAYS,'sed','sedMat','fine','fineMat','fresh','freshMat'];
+const WATER_BLOCKS = ['sedBlock', 'wake', 'inR', 'prevR', 'act', 'bCalm', 'bKeep', 'bDrop', 'wetBlock', 'blockW'];
 
 export class SimWindow {
   constructor(sand, store) {
     this.sand = sand; this.store = store;
+    this.sites = new Worksites(this);
     if (sand.n !== SLOTS * FINE || Math.abs(sand.size - SLOTS * CHUNK) > 1e-9) throw new Error('sim window size');
     // chunk coordinates of the window's low corner: the yard (0, 0) in the middle to start with
     this.cx0 = Math.round((0 - MAP_X0) / CHUNK) - SLOTS / 2;
@@ -63,16 +66,27 @@ export class SimWindow {
     return sx >= 0 && sz >= 0 && sx < SLOTS && sz < SLOTS ? sz * SLOTS + sx : -1;
   }
 
-  // the ground outside the window, for sand.sample (sim.js): the coarse height, and no water or wetness
-  sample(arr, x, z) { return arr === this.sand.h ? this.store.heightAt(x, z) : 0; }
+  // the ground outside the window, for sand.sample (sim.js): coarse height, water and wetness
+  sample(arr, x, z) {
+    const s = this.sand, st = this.store;
+    if (this.sites.sites.size) {
+      const cx = Math.floor((x-MAP_X0)/CHUNK), cz = Math.floor((z-MAP_Z0)/CHUNK);
+      const q = this.sites.owners.get(cz*NCX+cx)?.sand;
+      if (q && q.inside(x,z)) return q.sample(arr===s.h ? q.h : arr===s.w ? q.w : arr===s.m ? q.m : q.mat,x,z);
+    }
+    if (arr === s.h) return st.heightAt(x, z);
+    if (arr === s.w) return st.waterAt(x, z);
+    return arr === s.m ? st.M[st.cellOf(x,z)] / 255 : 0;
+  }
 
   // fill the whole window from the store (the start, and a reset)
   loadAll() {
+    this.sites.reset();
     const s = this.sand, n = s.n;
     let wet = false;
     for (let sz = 0; sz < SLOTS; sz++) for (let sx = 0; sx < SLOTS; sx++)
       wet = this.store.fillInto(this.cx0 + sx, this.cz0 + sz, s, n, sz * FINE * n + sx * FINE) || wet;
-    s.layers.pours.clear(); s.layers.buried.clear(); s.layers.seconds = s.layers.lastUpdate = 0;
+    s.layers.films.clear(); s.layers.pours.clear(); s.layers.buried.clear(); s.layers.seconds = s.layers.lastUpdate = 0;
     s.freshMat.fill(0); s.sed.fill(0); s.fine.fill(0); s.sedMat.fill(0);
     // the lake, the river and the puddles hold their level (sim.js: shore 255 cells are topped up to seaLevel)
     s.seaLevel = this.store.seaLevel ?? -1;
@@ -152,9 +166,8 @@ export class SimWindow {
     const t0 = now();
     if (J.prepared < SLOTS) {
       // one incoming chunk a frame
-      const [cx, cz] = J.incoming[J.prepared], st = this.stage[J.prepared];
-      st.wet = this.store.fillInto(cx, cz, st, FINE, 0);
-      st.sig = signatureOf(st.h, st.mat, st.w, FINE, 0);   // what the chunk will look like as it comes in
+      const [cx, cz] = J.incoming[J.prepared];
+      this.prepare(cx,cz,J.prepared);
       J.prepared++;
       const ms = now() - t0; this.stats.prepMs += ms; this.stats.maxPrepMs = Math.max(this.stats.maxPrepMs, ms);
       return true;
@@ -165,7 +178,14 @@ export class SimWindow {
     return true;
   }
 
+  prepare(cx,cz,index) {
+    const st = this.stage[index];
+    st.wet = this.store.fillInto(cx,cz,st,FINE,0);
+    st.sig = signatureOf(st.h,st.mat,st.w,FINE,0);
+  }
+
   shift(J) {
+    this.sites.handoff(J.incoming);
     const s = this.sand, n = s.n, S = FINE, nb = s.nb, BS = S / BLOCK, { ax, d } = J;
     // the river's drawn current comes off (it is laid on again for the new window: preserve.js riverEnds); the water
     // itself keeps flowing through the move (row 59)
@@ -221,12 +241,20 @@ export class SimWindow {
         s.freshMat.fill(0, b, b + S); s.sed.fill(0, b, b + S); s.fine.fill(0, b, b + S); s.sedMat.fill(0, b, b + S);
         if (s.ice) s.ice.fill(NaN, b, b + S);   // (row 95: a chunk's ice is not kept once it leaves the window)
         if (s.riverMark) s.riverMark.fill(0, b, b + S);
-        for (const name of FLOW_ARRAYS) s[name].fill(0, b, b + S);   // new water starts still
+        if (st.live) {
+          const q=st.live.s, off=st.live.base+j*q.n;
+          for (const name of LIVE_ARRAYS) s[name].set(q[name].subarray(off,off+S),b);
+        } else for (const name of FLOW_ARRAYS) s[name].fill(0, b, b + S);
       }
       for (let bj = sz * BS; bj < sz * BS + BS; bj++) for (const name of WATER_BLOCKS) s[name].fill(0, bj * nb + sx * BS, bj * nb + sx * BS + BS);
       if (s.fillRough) s.fillRough(sx * S, sz * S, sx * S + S, sz * S + S);
       wet = wet || st.wet;
-      this.touched[sz * SLOTS + sx] = 0;
+      if (st.live) {
+        for (let bj=sz*BS; bj<(sz+1)*BS; bj++)
+          s.sedBlock.fill(1,bj*nb+sx*BS,bj*nb+sx*BS+BS);
+      }
+      this.touched[sz * SLOTS + sx] = st.live ? 1 : 0;
+      st.live=null;
       this.sig[sz * SLOTS + sx] = st.sig;
     }
     // wake the new chunks and the old edge beside them, so the seam settles; the new chunks' meshes are built whole

@@ -26,7 +26,7 @@ test('bounded fixed clock, repeatable random stream, slower systems',()=>{
   assert.throws(()=>w.use('rain',()=>{}));
 });
 test('all materials are complete and support a new derived recipe',()=>{
-  assert.equal(GROUND.length,19);
+  assert.equal(GROUND.length,20);
   for(const g of GROUND)for(const field of MATERIAL_FIELDS)assert.ok(g[field]!=null,g.name+' '+field);
   const table=GROUND.slice();
   const id=registerGround(table,'test fill',1,{density:1400});
@@ -57,7 +57,7 @@ test('all bucket materials conserve mass through a cut, side ridges and dump',()
     const s=flat(); s.mat.fill(g); s.under.fill(g);
     const start=mass(s), out={};
     const amount=s.cutBelow(0,0,.52,1.72,8,out);
-    assert.equal(out.mat,g);
+    assert.equal(out.mat,g===KIND.grass ? KIND.soil : g);
     const load=s.spillEdges(0,0,0,1,.52,amount,.3,g);
     assert.ok(load<amount); near(mass(s)+load,start);
     s.addMound(1.5,0,.55,load,.3,g,true); near(mass(s),start);

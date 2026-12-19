@@ -155,7 +155,7 @@ export class Grains {
       if (this.st[i] !== PILE) continue;
       const i3 = i * 3, dx = P[i3] - x, dz = P[i3 + 2] - z, ri = r + this.r[i] * 0.5;
       if (dx * dx + dz * dz > ri * ri || P[i3 + 1] + this.r[i] * CR < cutY) continue;
-      if (this.vol[i] > 0) s.addMound(P[i3], P[i3 + 2], s.dx * 1.2, this.vol[i], this.moist[i], this.gm[i]);
+      if (this.vol[i] > 0) this.deposit(P[i3], P[i3 + 2], this.vol[i], this.moist[i], this.gm[i]);
       this.vol[i] = 0; this.st[i] = REST; this.t[i] = 0.04;
       this.scooped++;
     }
@@ -266,7 +266,9 @@ export class Grains {
   // put sand back softly: a wide, low patch, so a grain's worth of sand never makes a spike
   deposit(x, z, vol, moist, mat = -1) {
     if (!(vol > 0)) return;
-    const s = this.sand, lim = s.size / 2 - 0.05, ox = s.ox || 0, oz = s.oz || 0;   // ox, oz: the box's middle (sim.js)
+    const main = this.sand;
+    const s = main.far?.sites && !main.inside(x,z) ? main.far.sites.at(x,z,true) : main;
+    const lim = s.size / 2 - 0.05, ox = s.ox || 0, oz = s.oz || 0;   // ox, oz: the box's middle (sim.js)
     x = ox + Math.max(-lim, Math.min(lim, x - ox)); z = oz + Math.max(-lim, Math.min(lim, z - oz));
     const rc = Math.sqrt(vol / (Math.PI * 0.02));          // cells: peak height about 0.04
     s.addMound(x, z, Math.min(0.7, Math.max(1.5, rc) * s.dx), vol, moist, mat);
@@ -539,7 +541,9 @@ export class Grains {
     if (this.mpm) { if (this.mpm.n) { this.bodies(); bodied = true; } pts = this.mpm.step(dt, this); }
     if (!this.alive) { if (this.mesh.count) { this.mesh.count = 0; } return pts; }
     const frame = ++this.frame;
-    const P = this.p, V = this.v, lim = s.size / 2 - 0.05, e = s.dx * 1.5, ox = s.ox || 0, oz = s.oz || 0;
+    const P = this.p, V = this.v, lim = (s.far ? s.bound : s.size / 2) - 0.05, e = s.dx * 1.5;
+    // A sliding window edge is not a wall. Land grains at their world coordinates.
+    const ox = s.far ? 0 : s.ox || 0, oz = s.far ? 0 : s.oz || 0;
     let hi = -1, piles = 0, bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
     if (!bodied) this.bodies();
     const nM = this.nM;

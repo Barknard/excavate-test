@@ -12,20 +12,20 @@ export function extendGround(table) {
   const densities = [1600,1350,1750,1830,290,1640,2520,2390,1150,2280,1920];
   table.forEach((g,i) => { g.density = densities[i]; g.texture = i; });
   registerGround(table,'silt',1,{
-    density:1320, grain:0.52, vc:0.48, erode:1.65, settle:0.16, soak:0.004,
+    density:1320, phi:[30,35,16], hc:[.012,.14,.015], grain:0.52, vc:0.48, erode:1.65, settle:0.16, soak:0.004,
     sink:[0.08,0.11,0.28], seep:0.28, loose:[30,39,12], col:['#b9a991','#807569','#615344']
   });
   registerGround(table,'coarse sand',0,{
-    density:1700, grain:1.42, vc:1.28, roll:0.18, settle:1.7, drain:0.0022,
+    density:1700, phi:[34,39,30], grain:1.42, vc:1.28, roll:0.18, settle:1.7, drain:0.0022,
     soak:0.021, loose:[35,43,23], col:['#ce9956','#aa733b','#784c2a']
   });
   registerGround(table,'peat',1,{
-    density:660, hold:0.24, soak:0.022, drain:0.00012, dryRate:0.35, lump:1.3,
+    density:660, loose:[34,43,21], phi:[28,34,17], hc:[.09,.31,.04], packWet:[.33,.54,.14], hold:0.24, soak:0.022, drain:0.00012, dryRate:0.35, lump:1.3,
     sink:[0.15,0.22,0.34], firmK:[0.28,0.21,0.08], gripK:[0.61,0.39,0.19],
     col:['#65452d','#442e22','#291e19']
   });
   registerGround(table,'cobbles',2,{
-    density:1940, grain:2.4, roll:0.78, lump:1.58, settle:5, seep:1.5, erode:0.06,
+    density:1940, phi:[33,34,31], packWet:[.25,.29,.26], grain:2.4, roll:0.78, lump:1.58, settle:5, seep:1.5, erode:0.06,
     loose:[31,33,29], col:['#a99984','#797264','#585249']
   });
   registerGround(table,'crushed stone',2,{
@@ -43,8 +43,12 @@ export function extendGround(table) {
     col:['#c5c3b9','#979892','#707773']
   });
   registerGround(table,'rubble',6,{
-    density:1650, grain:2, lump:1.75, roll:0.22, seep:1.25, soak:0.014, drain:0.007,
+    density:1650, phi:[39,42,36], hc:[0,0,0], erode:.09, grain:2, lump:1.75, roll:0.22, seep:1.25, soak:0.014, drain:0.007,
     loose:[44,45,39], gripK:[0.64,0.59,0.45], col:['#bd8b70','#9e6b56','#764939']
+  });
+  registerGround(table,'asphalt emulsion',9,{
+    density:1020, firmK:[.35,.3,.2], gripK:[.38,.27,.15], grain:.06,
+    col:['#40352e','#392921','#281e18'], soak:0, erode:.001
   });
 }
 
@@ -54,12 +58,13 @@ export class Layers {
     this.sand = sand;
     this.buried = new Map();
     this.pours = new Map();
+    this.films = new Map();
     this.seconds = 0;
     this.lastUpdate = 0;
   }
   key(k) {
     const s = this.sand;
-    return (Math.round((s.oz || 0)/s.dx) + Math.floor(k/s.n)) * 1048576 + Math.round((s.ox || 0)/s.dx) + k%s.n;
+    return ((Math.round((s.oz || 0)/s.dx) - s.n/2) + Math.floor(k/s.n)) * 1048576 + (Math.round((s.ox || 0)/s.dx) - s.n/2) + k%s.n;
   }
   bury(k) {
     const s = this.sand;
@@ -96,7 +101,7 @@ export class Layers {
     const span = this.seconds-this.lastUpdate;
     this.lastUpdate = this.seconds;
     const s = this.sand;
-    const ox = Math.round((s.ox || 0)/s.dx), oz = Math.round((s.oz || 0)/s.dx);
+    const ox = (Math.round((s.ox || 0)/s.dx) - s.n/2), oz = (Math.round((s.oz || 0)/s.dx) - s.n/2);
     for (const [key,start] of this.pours) {
       if (start < 0) continue;
       const z = Math.round(key / 1048576), i = key - z*1048576 - ox, j = z - oz;

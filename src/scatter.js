@@ -4,9 +4,26 @@
 import * as THREE from 'three';
 import { BLOCK, GROUND } from './sim.js';
 
-const MAX_GRAVEL = 750;
-const MAX_ROCK = 450;
-const MAX_CLOD = 400;
+const MAX_GRASS = 3200;
+// A tussock of bent blades. One instanced draw, darker bases, warm tips.
+function tuft() {
+  const p=[], colors=[];
+  for(let i=0;i<26;i++) {
+    const a=i*2.4, x=Math.sin(a)*hash2(i,0,2), z=Math.cos(a)*hash2(i,1,3);
+    const w=.036+.047*hash2(i,2,4), u=w*Math.cos(a), v=w*Math.sin(a);
+    const h=.50+hash2(i,4,6);
+    p.push(x-u,0,z+v,x+u,0,z-v,x*1.37+.15,h,z*1.26);
+    colors.push(.27,.31,.19,.34,.41,.23,1.42,1.19,.85);
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  return geo;
+}
+const MAX_GRAVEL = 1400;
+const MAX_ROCK = 810;
+const MAX_CLOD = 1000;
 const STRIDE = 4; // ~4 sim cells per world lattice step
 
 const MAT_PALETTE = GROUND.map((g) => g.col.map((h) => new THREE.Color(h)));
@@ -67,12 +84,16 @@ export class SurfaceScatter {
     this.rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, MAX_ROCK);
     this.clodMesh = new THREE.InstancedMesh(clodGeo, clodMat, MAX_CLOD);
 
+    this.grassMesh=new THREE.InstancedMesh(tuft(),new THREE.MeshLambertMaterial({
+      vertexColors:true,side:THREE.DoubleSide
+    }),MAX_GRASS);
+    this.grassMesh.name='turf';
     this.gravelMesh.name = 'scatter-gravel';
     this.rockMesh.name = 'scatter-rock';
     this.clodMesh.name = 'scatter-clod';
 
     const dummyColor = new THREE.Color(1, 1, 1);
-    for (const m of [this.gravelMesh, this.rockMesh, this.clodMesh]) {
+    for (const m of [this.gravelMesh, this.rockMesh, this.clodMesh,this.grassMesh]) {
       m.receiveShadow = true;
       m.castShadow = false;
       m.frustumCulled = false;
@@ -109,6 +130,7 @@ export class SurfaceScatter {
     // Preallocated candidate slot index lists
     this._candG = new Int32Array(cap);
     this._candR = new Int32Array(cap);
+    this._candT = new Int32Array(cap);
     this._candC = new Int32Array(cap);
 
     this.update(true);
@@ -142,11 +164,14 @@ export class SurfaceScatter {
 
     const q = s.mat[k];
     let kind = 0;
-    if ((q===0 || q===12) && s.pack[k] < 75) kind=1;
+    if (q===8 && s.pack[k]<185 && wk<.015) kind=4;
+    else if ((q===0 || q===12) && s.pack[k] < 75) kind=1;
     else if (q === 2 || q === 15 || q === 16) kind = 1;
     else if (q === 6 || q === 7 || q === 14 || q === 18) kind = 2;
     else if (q === 1 || q === 3 || q === 10 || q === 13) kind = 3;
 
+    // Cluster exposed fragments around rough patches, remove them after packing.
+    if (kind && kind!==4 && (s.pack[k]>208 || (s.pack[k]>115 && hash2(gx,gz,421) > .15+s.rough[k]/375))) kind=0;
     if (kind === 0) {
       if (prevKind === 0) return 0;
       this._kind[slot] = 0;
@@ -270,7 +295,14 @@ export class SurfaceScatter {
         sz = base * (1.10 - 0.25 * rAsp);
       }
 
-      pos.set(wx, s.heightAt(wx,wz) - sy * 0.22, wz);
+      const broken = Math.max(0,1-s.pack[k]/145);
+      const scale = (.74+1.55*rSize*rSize)*(.78+broken*.88);
+      sx *= scale; sz *= scale; sy *= scale*(.78+.44*broken);
+      if (kind===4) {
+        sx=sz=.2+rAsp*.23;
+        sy=(.078+.19*rSize)*(.58+s.rough[k]/235)*Math.min(1,(190-s.pack[k])/54);
+      }
+      pos.set(wx, s.heightAt(wx,wz) - sy * (kind===4 ? .10 : .29), wz);
       quat.setFromUnitVectors(up, nrm);
       qYaw.setFromAxisAngle(up, rYaw);
       quat.multiply(qYaw);
@@ -294,6 +326,8 @@ export class SurfaceScatter {
     mesh.count = outIdx;
     mesh.visible = outIdx > 0;
     if (outIdx > 0) {
+      mesh.instanceMatrix.clearUpdateRanges(); mesh.instanceMatrix.addUpdateRange(0,outIdx*16);
+      mesh.instanceColor.clearUpdateRanges(); mesh.instanceColor.addUpdateRange(0,outIdx*3);
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
@@ -329,7 +363,7 @@ export class SurfaceScatter {
           dirtyMask |= this._evalSlot(row + lx, this._gx0 + lx, gz, stepW, wx0, wz0);
         }
       }
-      dirtyMask = 7;
+      dirtyMask = 15;
     } else {
       const sd = s.dirty, db = this._dirtyBlocks, nb = s.nb, B = BLOCK;
       if (sd) {
@@ -375,8 +409,9 @@ export class SurfaceScatter {
     this._pendingMask = 0;
 
     const total = nx * nz;
-    let nG = 0, nR = 0, nC = 0;
+    let nG = 0, nR = 0, nC = 0, nT=0;
     const candG = this._candG, candR = this._candR, candC = this._candC, kinds = this._kind;
+    if (rebuildMask & 8) for (let slot=0;slot<total;slot++) if(kinds[slot]===4) this._candT[nT++]=slot;
     if (rebuildMask === 7) {
       for (let slot = 0; slot < total; slot++) {
         const k = kinds[slot];
@@ -395,6 +430,7 @@ export class SurfaceScatter {
 
     if (rebuildMask & 1) this._packLayer(1, this.gravelMesh, MAX_GRAVEL, candG, nG);
     if (rebuildMask & 2) this._packLayer(2, this.rockMesh, MAX_ROCK, candR, nR);
+    if (rebuildMask & 8) this._packLayer(4,this.grassMesh,MAX_GRASS,this._candT,nT);
     if (rebuildMask & 4) this._packLayer(3, this.clodMesh, MAX_CLOD, candC, nC);
     return true;
   }
