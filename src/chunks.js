@@ -10,7 +10,7 @@
 // The yard sits round the world's middle (0, 0), which is a chunk corner, so a 64 x 64 sim window centred on the
 // yard lines up with whole chunks. North is -z, east is +x.
 
-import { RegionalWorld, binWall, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
+import { RegionalWorld, seedYard, WATER_LEVEL, G, B, hash2, vnoise } from './biomes.js';
 import { RainDamp } from './damp.js';
 import { Geology } from './geology.js';
 import { season } from './season.js';
@@ -348,17 +348,8 @@ return class Grid {
     }
     // Build the wall as a structural sill with actual depth and a continuous floor.
     // Both water and loose material can overtop it. The mesh covers only the sill.
-    if(!this.core && X0<11 && X0+CHUNK>-11 && Z0< -5 && Z0+CHUNK> -11){
-      for(let j=0;j<FINE;j++)for(let i=0;i<FINE;i++){
-        const x=X0+(i+.5)*DXF,z=Z0+(j+.5)*DXF,k=o+j*n+i;
-        if(Math.abs(x)>10.5 || z< -10.5 || z> -4.5)continue;
-        const wall=binWall(x,z), heap=this.world.pileAt(x,z,ga);
-        A.h[k]=BASE+(wall?2.14:heap.h);
-        if(A.rock)A.rock[k]=wall?A.h[k]:BASE;
-        A.mat[k]=A.under[k]=wall?KIND.concrete:heap.p?.kind??G.GRAVEL;
-        A.top[k]=0; A.pack[k]=wall?255:heap.p?20:190;
-      }
-    }
+    if(!this.core && X0<29 && X0+CHUNK>-29 && Z0<18 && Z0+CHUNK>-18)
+      seedYard(A,n,o,X0,Z0,FINE,DXF,this.world.piles,BASE);
     this.dampIn(A, n, o);
     return wet;
   }

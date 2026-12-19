@@ -1,0 +1,161 @@
+import * as T from 'three';
+import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
+import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marker, stack, lamp,
+  lampMarker, tailMarkers, axle, clamp, wrapAngle } from './kit.js';
+import { DECK, TAIL, PIN, BOGIE, HEIGHT, RUN, followHitch, Transport } from '../transport.js';
+
+const sea=0x058487, ember=0xb93421;
+function profile(kind,label,short){
+  return {...TRUCK_COMMON,kind,label,short,action:'transport',alwaysLit:true,
+    speed:short?3.55:3.25,turnR:short?4.35:5.25,pivot:PIN,
+    voice:{kind:'diesel',pitch:short?.81:.69,gain:short?.47:.51},
+    halfSize:{x:1.16,y:2.65,z:short?2.35:2.81},boxOffset:{x:0,y:0,z:short?0:.46},
+    discs:[[short?1.35:2.24,1.05],[.58,1.08],[PIN,1.12]],radius:short?2.5:3.32};
+}
+function tractor(root,s,paint){
+  const b=new CB(), short=s.short, z=short?1.39:.91, nose=short?2.24:3.17;
+  const chrome=short?WH:CH;
+  for(const side of [-1,1]){
+    b.add(box(.16,.24,nose+1.92),BK,side*.46,.65,(nose-2.14)/2);
+    b.add(rod(.22,.84,16),chrome,side*.84,.61,.04);
+    for(const dz of [-.25,.3])b.add(rod(.235,.065,16),DK,side*.84,.61,dz);
+    b.add(rbox(.44,.1,.95,.04),paint,side*.88,.98,short?1.35:2.18);
+    for(let i=0;i<2;i++)b.add(box(.26,.06,.54),ST,side*1.02,.48+i*.2,.53);
+    const exhaust=stack(b,side*.86,.76,-.22,short?1.68:2.1,.082);
+    if(side>0)marker(root,'exhaustAt',...exhaust);
+    b.add(box(.46,.32,.06),BK,side*.87,.45,-2);
+  }
+  const d=short?1.62:1.32;
+  b.add(rbox(1.92,.54,d,.09),paint,0,1.15,z);
+  const roof=cab(b,{y:1.39,z,w:1.87,h:short?1.04:.9,d,frame:paint,roof:chrome,mirror:2});
+  if(!short){
+    b.add(rbox(1.29,.72,1.68,.13),paint,0,1.11,2.28);
+    b.add(box(.08,.03,1.56),CH,0,1.47,2.3);
+    for(const side of [-1,1])b.add(rod(.135,.83,12).rotateX(Math.PI/2),CH,side*.77,1.23,1.65);
+  }
+  b.add(rbox(2.13,.21,.22,.055),chrome,0,.49,nose);
+  b.add(box(1.18,short?.63:.94,.12),chrome,0,short?.96:1.06,nose-.05);
+  b.addT(box(1.06,short?.51:.83,.04),mats().grille,0,short?.96:1.06,nose+.028);
+  for(let i=-3;i<=3;i++)b.add(box(.034,.07+(short?.43:.73),.04),CH,.14*i,short?.96:1.06,nose+.055);
+  for(const side of [-1,1]){
+    b.add(rbox(.44,.38,.26,.06),paint,side*.81,.81,nose-.1);
+    lampMarker(root,side===1?0:1,lamp(b,side*.81,.84,nose+.04,1,1.22));
+    b.add(box(.41,.07,d-.04),chrome,side*.782,1.28,z);
+    b.add(box(.05,.08,d-.05),chrome,side*.957,1.28,z);
+  }
+  for(let j=-2;j<=2;j++)b.add(box(.116,.076,.12),AMB,j*.32,roof+.017,z+d*.45);
+  b.add(box(1.55,.08,.25),DK,0,roof+.06,z);
+  marker(root,'lightBar',0,roof+.116,z);
+  b.add(box(1.32,.18,1.4),DK,0,.88,PIN);
+  b.build(root);truckWheels(root);
+  if(!short)for(const k of ['wFL','wFR'])root.getObjectByName(k).position.z=2.18;
+}
+function platform(root,paint){
+  const deck=new T.Group();deck.name='fifthWheel';root.add(deck);
+  deck.position.set(0,HEIGHT,PIN);
+  const b=new CB(), mid=-TAIL+DECK/2;
+  b.add(box(2.86,.18,DECK),DK,0,-.16,mid);
+  b.add(box(1.18,.15,1.26),BK,0,-.13,-.18);
+  for(let i=-5;i<=5;i++)b.add(box(.232,.08,DECK-.1),i%2?0x966342:0xb7804d,i*.239,-.04,mid);
+  for(const side of [-1,1]){
+    b.add(box(.15,.27,DECK),paint,side*1.396,-.135,mid);
+    b.add(box(.36,.24,DECK-1),BK,side*.78,-.32,mid+.18);
+    for(let j=0;j<22;j++){
+      const z=-TAIL+.3+j*.729;
+      b.add(box(.034,.08,.41),j%2?WH:AMB,side*1.482,-.115,z);
+      if(j%2)b.add(box(.152,.042,.16),ST,side*1.397,.01,z);
+    }
+    for(let j=0;j<3;j++)b.add(box(.17,.035,1.36),WH,side*1.386,.01,-TAIL+DECK*(j+.5)/3);
+    for(const z of [-3.1,-10])b.add(rbox(.64,.44,1.03,.048),ST,side*1.01,-.49,z);
+  }
+  for(let i=0;i<=3;i++)b.add(box(2.65,.025,.115),i%3?WH:AMB,0,.002,-TAIL+.07+(DECK-.14)*i/3);
+  for(const x of [-1.16,1.16])b.add(box(.39,.1,.08),LR,x,-.14,-TAIL);
+  b.build(deck);
+  tailMarkers(deck,{x:1.15,y:-.14,z:-TAIL-.05,rx:.84,rw:.12});
+  for(let j=0;j<3;j++){
+    const a=axle(deck,'bogie'+j,[1.04,-1.04],.42,.57,-BOGIE+(j-1)*.95,ST,{dual:true});
+    delete a.userData.contact;a.position.y-=HEIGHT;
+  }
+  const ramp=new T.Group();ramp.name='ramp';deck.add(ramp);
+  const rails=new CB();
+  rails.add(box(2.68,.115,RUN),DK,0,-.063,-RUN/2);
+  for(const side of [-1,1]){
+    rails.add(box(.12,.15,RUN),AMB,side*1.338,-.068,-RUN/2);
+    for(let i=0;i<22;i++)rails.add(box(1.07,.046,.12),i%5?ST:AMB,side*.72,.003,-.13-i*(RUN-.23)/21);
+  }
+  rails.build(ramp);
+}
+const point=new T.Vector3(),rot=new T.Euler();
+export class Cabover extends TruckBase{
+  static SPEC=profile('cabover','Tide · Cabover',true);
+  constructor(o){super(o,new.target.SPEC);this.transport=new Transport(this);this.align();}
+  static buildTemplate(s){
+    const root=new T.Group(),paint=s.short?sea:ember;
+    tractor(root,s,paint);platform(root,paint);return root;
+  }
+  rigMore(){
+    this.deck=this.part('fifthWheel');this.tail=this.part('ramp');
+    this.axles=[0,1,2].map(i=>this.part('bogie'+i));
+    this.towAngle=this.heading;this.tail.visible=false;
+  }
+  workMore(){return {positions:3,deck:DECK,ramp:RUN,kingpin:PIN,bogie:BOGIE};}
+  collides(x,z,h){
+    const state=followHitch(this.tow,{x:x+PIN*Math.sin(h),z:z+PIN*Math.cos(h)},h);
+    const limit=this.sand.bound-1.52;
+    const tail=TAIL-BOGIE;
+    if(Math.abs(state.x-tail*Math.sin(state.heading))>limit||Math.abs(state.z-tail*Math.cos(state.heading))>limit)return true;
+    return super.collides(x,z,h);
+  }
+  readyTick(){if(this.transport.locked)this.idle=0;}
+  makeWay(o){return !this.transport.locked&&super.makeWay(o);}
+  goTo(...a){return !this.transport.locked&&super.goTo(...a);}
+  moveBy(d,dh,s,back){
+    const t=this.transport;
+    if(t.locked){this.v=this.turn=0;return 0;}
+    const bend=wrapAngle(this.heading-this.towAngle);
+    const share=(d<0?.62:1)/(1+.11*t.weight+.19*Math.abs(bend));
+    const turn=clamp(dh,-Math.abs(d)/this.spec.turnR,Math.abs(d)/this.spec.turnR);
+    // Prevent backing into a jackknife. Steer out or pull forward.
+    if(d<0 && Math.abs(bend)>1.02 && turn*bend>=0){this.v=this.turn=0;return 0;}
+    const steer=clamp(turn*share,Math.min(0,-1.07-bend),Math.max(0,1.07-bend));
+    return super.moveBy(d*share,steer,s,back);
+  }
+  animate(dt){
+    super.animate(dt);
+    const k=clamp(this.kappa,-1/this.spec.turnR,1/this.spec.turnR),L=this.spec.short?2.47:3.3;
+    for(const [w,side] of [[this.wFL,1],[this.wFR,-1]])w.rotation.y=Math.atan2(L*k,1-side*.88*k);
+  }
+  align(){
+    this.root.updateMatrixWorld(true);
+    const pin=this.deck.getWorldPosition(point);
+    const state=followHitch(this.tow,pin,this.heading);
+    this.towAngle=state.heading;this.tow=state;
+    const rear=this.sand.heightAt(state.x,state.z)+HEIGHT;
+    const pitch=clamp(Math.atan2(rear-pin.y,BOGIE),-.29,.29);
+    this.deck.quaternion.copy(this.root.quaternion).invert().multiply(new T.Quaternion().setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));
+    this.deck.updateMatrixWorld(true);
+    for(const a of this.axles){
+      a.rotation.x+=state.travel/.42;
+      const p=this.deck.localToWorld(point.set(0,0,a.position.z));
+      const x=Math.cos(state.heading),z=-Math.sin(state.heading);
+      const l=this.sand.heightAt(p.x-x,p.z-z),r=this.sand.heightAt(p.x+x,p.z+z);
+      a.position.y=.42-HEIGHT+clamp((l+r)/2+HEIGHT-p.y,-.21,.14);
+      a.rotation.z=clamp(Math.atan2(r-l,2.08),-.17,.17);
+    }
+  }
+  update(dt,time){
+    const active=super.update(dt,time);
+    this.align();this.transport.step(dt);
+    return active || this.transport.locked;
+  }
+  focusAt(){return this.transport.point(12);}
+  hitPoints(){
+    const pts=super.hitPoints().slice();
+    for(let i=1;i<17;i+=2)pts.push(this.deck.localToWorld(new T.Vector3(0,0,-i)));
+    return pts;
+  }
+}
+export class Longnose extends Cabover{
+  static SPEC=profile('longnose','Canyon · Longnose',false);
+}
+export const SEMIS=[Cabover,Longnose].map(cls=>({cls,spec:cls.SPEC,heft:HEFT[cls.SPEC.kind],actions:['drive','transport']}));

@@ -21,7 +21,7 @@ export const awake = (m) => !!m && !m.parked && !asleep(m);
 // free to be asked: nothing to do, not parked, not on anyone's team (the child's own pairings too: teamup.js assist),
 // no work area of its own
 export function isFree(m) {
-  if (!m || m.parked || m.parkWanted || m.helping || m.job || m.haulMate || m.area || m.assisting) return false;
+  if (!m || m.assignedTo || m.transport?.locked || m.parked || m.parkWanted || m.helping || m.job || m.haulMate || m.area || m.assisting) return false;
   if ((m.orders && m.orders.length) || m.target || m.queued) return false;
   return asleep(m) || m.state === 'ready';
 }
@@ -141,11 +141,12 @@ export function areaKind(sand, area) {
 }
 // three spots on a pile's near side, where a truck tips its load (the pile grows outward from there)
 function pileSpots(sand, P, fx, fz) {
+  if(P.dx!=null){fx=P.x+P.dx;fz=P.z+P.dz;}
   let ux = fx - P.x, uz = fz - P.z; const d = Math.hypot(ux, uz) || 1; ux /= d; uz /= d;
   const ox = sand.bound != null ? 0 : (sand.ox || 0), oz = sand.bound != null ? 0 : (sand.oz || 0);
   const r = Math.max(1.2, P.r * 0.5), lim = (sand.bound ?? sand.size / 2) - 2.5;
   const c = { x: P.x + ux * r, z: P.z + uz * r };
-  return [0, 2.4, -2.4].map((o) => ({ x: Math.max(ox - lim, Math.min(ox + lim, c.x - uz * o)), z: Math.max(oz - lim, Math.min(oz + lim, c.z + ux * o)), cells: null, depot: P }));
+  return [0, 1.12, -1.12].map((o) => ({ x: Math.max(ox - lim, Math.min(ox + lim, c.x - uz * o)), z: Math.max(oz - lim, Math.min(oz + lim, c.z + ux * o)), cells: null, depot: P }));
 }
 // where sand dug from (x, z), of kind mat, is tipped when nobody picked a spot: its pile at the depot, or null
 export function depotDump(fleet, sand, mat, x, z) {
@@ -161,7 +162,7 @@ export function depotTake(fleet, sand, x, z, mat = -1, keep = [], shun = null, r
   let best = null, bs = Infinity;
   for (const P of D.piles) {
     const k = pileKind(P);
-    if (!usable(sand, P, x, z, reach) || (want >= 0 && k !== want) || k === GROUND.findIndex((g) => g.name === 'rock')) continue;
+    if (!usable(sand, P, x, z, reach) || (want >= 0 && k !== want)) continue;
     if (!pileHasEnough(D, P)) { P.low = true; continue; }
     const sc = Math.hypot(P.x - x, P.z - z) + (want < 0 && k !== 0 ? 25 : 0);
     if (sc < bs) { bs = sc; best = P; }
@@ -170,9 +171,10 @@ export function depotTake(fleet, sand, x, z, mat = -1, keep = [], shun = null, r
   // the pile's face on the side toward the work, near the toe (a heap's top is out of a small digger's reach, and
   // a real crew loads from the face)
   let ux = x - best.x, uz = z - best.z; const dl = Math.hypot(ux, uz) || 1; ux /= dl; uz /= dl;
+  if(best.dx!=null){ux=best.dx;uz=best.dz;}
   const fx = best.x + ux * best.r * 0.55, fz = best.z + uz * best.r * 0.55;
-  const s = spotNear(sand, fleet, fx, fz, { r0: 0, r1: 1.2, step: 0.4, avoid: [], keep, shun })
-    || spotNear(sand, fleet, best.x, best.z, { r0: 0, r1: Math.max(1, best.r * 0.8), step: 0.6, avoid: [], keep, shun });
+  const s = spotNear(sand, fleet, fx, fz, { r0: 0, r1: 1.2, step: 0.4, avoid: [], keep, shun, stock:best })
+    || spotNear(sand, fleet, best.x, best.z, { r0: 0, r1: Math.max(1, best.r * 0.8), step: 0.6, avoid: [], keep, shun, stock:best });
   if (s) s.depot = best;
   return s;
 }
@@ -187,7 +189,7 @@ export function sourceSpot(sand, fleet, cx, cz, opt = {}) {
   }
   return spotNear(sand, fleet, cx, cz, opt);
 }
-function spotNear(sand, fleet, cx, cz, { r0 = 0, r1 = 8, step = 1, avoid = [], keep = [], from = null, lowest = false, shun = null } = {}) {
+function spotNear(sand, fleet, cx, cz, { r0 = 0, r1 = 8, step = 1, avoid = [], keep = [], from = null, lowest = false, shun = null, stock = null } = {}) {
   let best = null, bs = -Infinity;
   const ox = sand.bound != null ? 0 : (sand.ox || 0), oz = sand.bound != null ? 0 : (sand.oz || 0);
   const lim = (sand.bound ?? sand.size / 2) - 3;
@@ -195,6 +197,8 @@ function spotNear(sand, fleet, cx, cz, { r0 = 0, r1 = 8, step = 1, avoid = [], k
     const d = Math.hypot(dx, dz);
     if (d < r0 || d > r1) continue;
     const x = cx + dx, z = cz + dz;
+    if(stock && (sand.materialAt(x,z)!==pileKind(stock) || (stock.dx!=null &&
+      (x-stock.x)*stock.dx+(z-stock.z)*stock.dz<0)))continue;
     if (Math.abs(x - ox) > lim || Math.abs(z - oz) > lim) continue;
     let bad = false;
     for (const a of avoid) if (a.contains(x, z, 1.8)) { bad = true; break; }
@@ -233,7 +237,7 @@ export function haulAwaySpots(sand, fleet, area) {
   let ux = s.x - I.cx, uz = s.z - I.cz; const d = Math.hypot(ux, uz) || 1; ux /= d; uz /= d;
   const ox = sand.bound != null ? 0 : (sand.ox || 0), oz = sand.bound != null ? 0 : (sand.oz || 0);
   const lim = (sand.bound ?? sand.size / 2) - 2.5;
-  return [0, 2.4, -2.4].map((o) => ({ x: Math.max(ox - lim, Math.min(ox + lim, s.x - uz * o)), z: Math.max(oz - lim, Math.min(oz + lim, s.z + ux * o)) }));
+  return [0, 1.12, -1.12].map((o) => ({ x: Math.max(ox - lim, Math.min(ox + lim, s.x - uz * o)), z: Math.max(oz - lim, Math.min(oz + lim, s.z + ux * o)) }));
 }
 
 // keeps the fleet's painted areas honest: an area whose machine has nothing left to do there fades away

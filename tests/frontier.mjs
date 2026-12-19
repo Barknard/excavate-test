@@ -44,7 +44,8 @@ test('100x Preserve uses a fixed-size local simulation, retaining edits across d
 test('open-front bunkers retain a fresh deposit and do not count the divider as sand',()=>{
   const {s,w}=setup();
   const bins=w.store.world.piles;
-  assert.deepEqual(bins.map(p=>p.name),['sand','soil','gravel','rock']);
+  assert.equal(new Set(bins.map(p=>p.kind)).size,16);
+  assert.deepEqual(bins.slice(0,4).map(p=>p.name),['sand','soil','gravel','rock']);
   const volume=p=>{
     let v=0;
     for(let i=-19;i<19;i++)for(let j=-19;j<19;j++){
@@ -54,9 +55,10 @@ test('open-front bunkers retain a fresh deposit and do not count the divider as 
     return v;
   };
   for(const p of bins){
-    assert.ok(volume(p)>20);
-    assert.equal(s.rock[s.cellAt(p.x,p.z-2.5)]>BASE+2,true);
-    assert.ok(s.h[s.cellAt(p.x,p.z+2.6)]<=BASE+.01);
+    assert.equal(s.materialAt(p.x,p.z),p.kind,p.name);
+    assert.ok(volume(p)>20,p.name+" "+volume(p));
+    assert.equal(s.rock[s.cellAt(p.x-p.dx*2.5,p.z-p.dz*2.5)]>BASE+2,true);
+    assert.ok(s.h[s.cellAt(p.x+p.dx*2.6,p.z+p.dz*2.6)]<=BASE+.01);
   }
   const [sand,soil]=bins, before=volume(sand),adjacent=volume(soil);
   s.addMound(-6.15,-8.1,.82,44,.1,KIND.sand,true);

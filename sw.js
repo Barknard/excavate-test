@@ -1,6 +1,7 @@
 // Keeps Excavate playable offline once it has been opened from the website.
-const CACHE = 'excavate-test-19-strata2';
-const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
+const CACHE = PREFIX+'193-haulers1';
+const FILES = ['./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/earthlook.js', './src/waterlook.js',
@@ -64,7 +65,7 @@ const FILES = ['./', './index.html', './manifest.webmanifest', './vendor/three.m
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('excavate-test-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || e.request.headers.has('range')) return;   // video streams by ranges: leave those to the browser

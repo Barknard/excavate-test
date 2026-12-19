@@ -24,7 +24,7 @@
 //   follow(m, trail, limit, ahead, from)  drive m along trail ({ x: [], z: [], s: [] }) up to limit() (convoy.js)
 //   progress(m)                 how far along its trail a follower is
 //   stop(m)  driving(m)  update(dt) -> busy
-import { GROUND } from './sim.js';
+
 import { MAP_X0, MAP_Z0, MAP_X1, MAP_Z1, WATER, YARD } from './chunks.js';
 import { settled, feet } from './contact.js';
 
@@ -675,13 +675,8 @@ export function areaFeel(m, dt) {
   const s = m.sand;
   if (!s || s.far === null || s.far === undefined) return;
   const p = m.root.position;
-  let kind, wet;
-  const k = s.cellAt(p.x, p.z);
-  if (k >= 0) { kind = s.mat[k]; wet = s.w[k] > 0.02 ? 1 : s.m[k]; }
-  else { const st = s.far.store; kind = st ? st.kindAt(p.x, p.z) : 0; wet = st ? st.moisture(p.x,p.z) : 0; }
-  const G = GROUND[kind] || GROUND[0];
-  const t = clamp((wet - 0.3) / 0.5, 0, 1);
-  const grip = G.grip + (G.wetGrip - G.grip) * t, firm = G.firm + (G.wetFirm - G.firm) * t;
+  const kind=s.materialAt(p.x,p.z), wet=s.sample(s.m,p.x,p.z);
+  const {firm,grip}=s.groundFeel(p.x,p.z,m._areaFeel??={});
   const soft = clamp((0.75 - firm) / 0.4, 0, 1);
   const H = m.heft, hv = H ? H.heavy : 1, track = H && H.track, tread = H && H.tread > 1 ? H.tread : 1;
   // slippery: how far the grip falls short of good dirt's (tracks and 4x4 mud tyres feel it less)

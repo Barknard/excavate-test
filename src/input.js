@@ -70,9 +70,8 @@ const ASSIST_MS = 600;   // crew hook: a press on another machine held this long
 const WAIT_MS = 1500, DROP_GAP = 300;
 const HOLD_START_MS = 600;   // (row 89) a still press on the sand this long with a digger picked starts airbrushing
 const TAP_MS = 450, TAP_PX = 12, HOLD_MS = 2000, CORNER_PX = 140, EDGE_PX = 34, PALM_PX = 75;
-const SAND_COLOR = new THREE.Color(0xe3c286), WET_COLOR = new THREE.Color(0xb08f5c);
-// the shovel's load, dry and wet, for each kind of ground (sand, soil, gravel, clay, and the rest of GROUND)
-const LOAD_COLOR = GROUND.map((g, q) => q === 0 ? [SAND_COLOR, WET_COLOR] : [new THREE.Color(g.gcol[0]), new THREE.Color(g.gcol[2])]);
+import {LoadHeap} from './loadheap.js';
+import {inBank} from './biomes.js';
 // the hand: how high what it holds is lifted, and how long setting it down takes (seconds)
 const HAND_LIFT = 0.5, HAND_DOWN = 0.2;
 // the hand's toss (toss-research.md): the finger's last 100 ms on the ground, a pause over 40 ms before the lift is a
@@ -140,7 +139,7 @@ export class Input {
     this.carry = 0; this.carryMoist = 0; this.carryAt = null;
     // kind of ground on the shovel, and the kind the bucket pours (0 sand, 1 soil, 2 gravel, 3 clay, 6 rock); carryK:
     // how much of each kind the shovel holds (every kind, so the preserve's snow or a scoop of rock counts too)
-    this.carryMat = 0; this.bucketMat = 0; this.carryK = new Float32Array(GROUND.length);
+    this.carryMat = 0; this.bucketMat = 0; this.carryK = new Float64Array(GROUND.length);
     this.load = this.makeLoad();
     // the hand: what it holds (a prop: extras.js toys and the preserve's logs and rocks, fell.js), where it is taking
     // it, how far it is lifted (0..1) and, while it is being set down, how far down (-1: not setting it down)
@@ -286,6 +285,7 @@ export class Input {
       this.jobs.clearDriller(null);
     }
     if (this.driver.m && s !== this.driver.m) this.driver.release();   // (row 107) put down: its own job carries on
+    if(s!=='shovel' && this.carry>0)this.putDownAll();
     if (s !== 'push') this.letGo();   // the hand puts down what it holds
     this.sel = s;
     this.workHint = null; this.craneHint = null; this.wheelAcc = 0;
@@ -492,7 +492,12 @@ export class Input {
   }
   toolStart(p) {
     p.last = p.cur.clone();
-    if (p.mode === 'shovel') { this.digRemove(p.cur, 0.65); this.chunk(0.06); p.dug = true; }
+    if(p.mode==='shovel'){
+      p.transfer=this.carry>0 || inBank(p.cur.x,p.cur.z);
+      if(this.carry>0)this.dump(p.cur);
+      else if(p.transfer)this.scoop(p.cur);
+      else {this.digRemove(p.cur,.65);this.chunk(.06);p.dug=true;}
+    }
     if (p.mode === 'water') this.pourWater(p.cur, 0.05, true);
   }
 
@@ -609,8 +614,12 @@ export class Input {
     if (!p.last) { p.last = w.clone(); return; }
     const d = Math.hypot(w.x - p.last.x, w.z - p.last.z);
     if (d < this.sand.dx * 0.8) return;
-    if (p.mode === 'shovel') this.shovelDrag(p, w, d);
-    else if (p.mode === 'bucket') this.bucketDrag(w, d);
+    if (p.mode === 'shovel') {if(!p.transfer)this.shovelDrag(p,w,d);else if(this.carry>0)this.carryAt=w.clone();}
+    else if (p.mode === 'bucket') {
+      // Resample coalesced pointer events, dividing the same volume along the path.
+      const steps=Math.min(48,Math.ceil(d/Math.max(.12,this.brushR*.52)));
+      for(let i=1;i<=steps;i++)this.bucketDrag(p.last.clone().lerp(w,i/steps),d/steps);
+    }
     else if (p.mode === 'water') this.pourWater(w, d * 0.35, false);
     p.last = w.clone();
   }
@@ -877,17 +886,20 @@ export class Input {
     const room = this.capacity() - this.carry;
     if (room <= 0) return 0;
     const ground = this.sand.heightAt(w.x, w.z);
-    const got = this.sand.cutBelow(w.x, w.z, r, Math.max(0, ground - r * 0.45), room, mo);
+    const parts=new Float64Array(GROUND.length);
+    const got = this.sand.cutBelow(w.x, w.z, r, Math.max(0, ground - r * 0.45), room, mo, {parts});
     if (got > 0) {
-      // a quarter of the bite flies off the shovel as big grains that land around the hole
-      const fly = got * 0.25, keep = got - fly;
-      this.carryMoist = (this.carryMoist * this.carry + mo.v * keep) / (this.carry + keep);
-      this.carryKind(mo.mat, keep);
-      this.carry += keep;
-      this.carryAt = w.clone();
-      this.particles.spill({ x: w.x, y: ground + 0.1, z: w.z }, fly, mo.v, 10 + Math.round(r * 8), 1.6 + r, 3.2, 0, 0, mo.mat);
-      this.particles.spray({ x: w.x, y: ground, z: w.z }, 3 + Math.round(r * 2), mo.mat);
-      if (mo.v < 0.5) this.particles.dust({ x: w.x, y: ground, z: w.z }, 1);
+      for(const [k,vol] of parts.entries()){
+        if(vol<=0)continue;
+        const fly=vol*.045*GROUND[k].delivery.ballistic*(1-mo.v*.75),keep=vol-fly;
+        this.carryMoist=(this.carryMoist*this.carry+mo.v*keep)/(this.carry+keep);
+        this.carryKind(k,keep);
+        this.carry+=keep;
+        this.handHeap.sync(this.carry/this.capacity(),this.carryMoist,k);
+        if(fly>0)this.particles.spill({x:w.x,y:ground+.06,z:w.z},fly,mo.v,Math.ceil(6*vol/got),.46+r*.27,.72,0,0,k);
+      }
+      this.carryAt=w.clone();
+      if(mo.v<.18 && GROUND[mo.mat].delivery.cutCloud>.02)this.particles.dust({x:w.x,y:ground,z:w.z},1);
       this.scrapeLevel = 1;
       this.chunk(0.07);
     } else this.particles.tapPuff(w);
@@ -902,8 +914,8 @@ export class Input {
     const vol = Math.PI * r * r * depthStep * 0.95 / this.dx2;
     const got = this.sand.cutBelow(w.x, w.z, r, Math.max(0, ground - depthStep), vol, mo, { steep: true, bevel: 0.32 });
     if (got > 0) {
-      this.particles.spray({ x: w.x, y: ground, z: w.z }, Math.max(2, Math.round((3 + r * 2) * Math.min(1, scale))), mo.mat);
-      if (mo.v < 0.5 && Math.random() < 0.65) this.particles.dust({ x: w.x, y: ground, z: w.z }, 1);
+      const {cutCloud}=GROUND[mo.mat].delivery;
+      if (mo.v < .2 && Math.random() < Math.min(.25,cutCloud*scale*3)) this.particles.dust({ x: w.x, y: ground, z: w.z }, 1);
       this.scrapeLevel = 1;
     }
     this.hooks.wake();
@@ -923,11 +935,14 @@ export class Input {
     const r = this.brushR;
     const g = this.sand.heightAt(w.x, w.z);
     // most lands at once; the rest pours down as a stream of grains that piles on top
-    const fall = this.carry * 0.4, k = this.carryMat;
-    this.sand.addMound(w.x, w.z, r * 0.95, this.carry - fall, this.carryMoist, k);
-    this.particles.drop({ x: w.x, y: g + 0.7, z: w.z }, fall, this.carryMoist, 16 + Math.round(r * 10), r * 0.9, k);
-    this.particles.pour({ x: w.x, y: g + 0.6, z: w.z }, g, 4 + Math.round(r * 3), this.carryMoist, k);
-    if (this.carryMoist < 0.5 && k !== 2) this.particles.dust({ x: w.x, y: g, z: w.z }, 2);
+    for(const [k,vol] of this.carryK.entries()){
+      if(vol<=0)continue;
+      const fall=vol*GROUND[k].delivery.ballistic*.48;
+      this.sand.addMound(w.x,w.z,r*.95,vol-fall,this.carryMoist,k);
+      if(fall>0)this.particles.drop({x:w.x,y:g+.58,z:w.z},fall,this.carryMoist,Math.ceil((14+r*7)*vol/this.carry),r*.82,k);
+      this.particles.pour({x:w.x,y:g+.5,z:w.z},g,Math.ceil(6*vol/this.carry),this.carryMoist,k);
+    }
+    this.handHeap.sync(0,0,0);
     this.carry = 0; this.carryAt = null; this.carryK.fill(0);
     this.pourLevel = 1;
     this.chunk(0.1);
@@ -1453,31 +1468,19 @@ export class Input {
 
   // ---------- the shovel's load ----------
   makeLoad() {
-    const geo = new THREE.IcosahedronGeometry(1, 2);
-    const pos = geo.attributes.position;
-    for (let k = 0; k < pos.count; k++) {
-      const y = pos.getY(k);
-      const n = 1 + 0.08 * Math.sin(pos.getX(k) * 7.1 + pos.getZ(k) * 5.3);
-      pos.setXYZ(k, pos.getX(k) * n, (y < 0 ? y * 0.35 : y * 0.75) * n, pos.getZ(k) * n);
-    }
-    geo.computeVertexNormals();
-    const mat = new THREE.MeshToonMaterial({ color: SAND_COLOR.clone() });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.castShadow = true;
-    mesh.visible = false;
-    return mesh;
+    const group=new THREE.Group();
+    this.handHeap=new LoadHeap({w:1.05,l:1.12,nx:14,nz:15,cap:1,fullH:.32,wallH:.62});
+    this.handHeap.mesh.position.z=-.56;
+    group.add(this.handHeap.mesh);group.visible=false;
+    return group;
   }
-
   updateLoad(time) {
-    const m = this.load;
-    if (this.carry <= 0 || !this.carryAt || this.asleep) { const was = m.visible; m.visible = false; return was; }
-    const size = Math.cbrt(this.carry * this.dx2) * 0.62;
-    const a = this.carryAt, g = this.sand.heightAt(a.x, a.z);
-    m.visible = true;
-    m.scale.setScalar(size);
-    m.position.set(a.x, g + 0.35 + size * 0.5 + Math.sin(time * 2.2) * 0.04, a.z);
-    const lc = LOAD_COLOR[this.carryMat] || LOAD_COLOR[0];
-    m.material.color.copy(lc[0]).lerp(lc[1], Math.min(1, this.carryMoist * 1.3));
+    const m=this.load;
+    if(this.carry<=0 || !this.carryAt || this.asleep){const was=m.visible;m.visible=false;return was;}
+    const a=this.carryAt;
+    m.visible=true;
+    m.position.set(a.x,this.sand.heightAt(a.x,a.z)+.3,a.z);
+    this.handHeap.draw();
     return true;
   }
 
@@ -1571,7 +1574,7 @@ export class Input {
       if (p.cur && p.mode === 'bucket' && held > TAP_MS && (!p.moved || this.pourLevel < 0.5)) {
         this.pourSand(p.cur, Math.PI * this.brushR * this.brushR * 0.35 * dt / this.dx2); busy = true;
       }
-      if (p.cur && p.mode === 'shovel' && held > 120) {
+      if (p.cur && p.mode === 'shovel' && !p.transfer && held > 120) {
         this.digRemove(p.cur, dt * 1.15); busy = true;
       }
     }

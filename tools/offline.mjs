@@ -12,5 +12,5 @@ const paths = readdirSync('dist',{recursive:true,withFileTypes:true}).filter(f=>
 const digest = createHash('sha256');
 for(const name of paths) digest.update(name).update(readFileSync('dist/'+name));
 const worker=readFileSync('sw.js','utf8');
-writeFileSync('dist/sw.js',"const CACHE = 'excavate-test-"+digest.digest('hex').slice(0,12)+"';\nconst FILES = "+
+writeFileSync('dist/sw.js',worker.slice(0,worker.indexOf('const CACHE'))+"const CACHE = PREFIX+'dist-"+digest.digest('hex').slice(0,12)+"';\nconst FILES = "+
   JSON.stringify(['./',...paths])+";\n"+worker.slice(worker.indexOf('self.addEventListener')));

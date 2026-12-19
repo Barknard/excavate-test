@@ -325,7 +325,7 @@ export class Flora {
       if (x < MAP_X0 + 1.5 || x > MAP_X1 - 1.5 || z < MAP_Z0 + 1.5 || z > MAP_Z1 - 1.5) continue;
       if (SP>2 && st.regionAt(x,z)!==st) continue;
       const yd = Wd.yardDist(x, z);
-      if (yd < YARD + 2.5) continue;                                         // organic super-ellipse yard stays clear
+      if (yd < YARD + 2.5 || (Math.abs(x)<29 && Math.abs(z)<28)) continue;                                         // organic super-ellipse yard stays clear
       if (Wd.trackNear(x, z, 2.5) > 0.05) continue;                           // and the tracks
       const wet = st.waterAt(x, z);
       if (wet > 0.0) continue;

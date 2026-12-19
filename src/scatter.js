@@ -290,46 +290,57 @@ export class SurfaceScatter {
   closePieces(cam,tier){
     const s=this.sand, n=s.n, dx=s.dx;
     const span=cam.perspective?9:cam.span;
-    const end=tier===0?12:21;
+    // Physical grain size is invariant. Fade individual stones into the matching
+    // atlas as their projected size falls below a few pixels.
+    const end=tier===0?23:37;
+    if(cam.view==='whole'){if(this.close)this.close.mesh.visible=false;return;}
     if(span>=end){
       if(this.close)this.close.mesh.visible=false;
       return;
     }
     const batch=this.close??=new Fragments(6000,0);
     if(!batch.mesh.parent)this.group.add(batch.mesh);
-    const dist=Math.min(tier===0?4:7.8,span*.78+1.45);
+    const dist=Math.min(tier===0?9:16,span*1.12+2);
     const ci=Math.floor((cam.target.x-s.ox+s.size*.5)/dx),cj=Math.floor((cam.target.z-s.oz+s.size*.5)/dx);
-    const r=Math.ceil(dist/dx),fade=Math.min(1,(end-span)/4);
+    const r=Math.ceil(dist/dx),fade=Math.min(1,(end-span)/(end*.54));
     let dirty=false;
     const nb=s.nb, B=BLOCK;
     for(let j=Math.max(0,(cj-r)/B|0);j<=Math.min(nb-1,(cj+r)/B|0)&&!dirty;j++)
       for(let i=Math.max(0,(ci-r)/B|0);i<=Math.min(nb-1,(ci+r)/B|0);i++)
         if(s.dirty[j*nb+i]){dirty=true;break;}
     this.closeDirty||=dirty;
-    const move=ci!==this.lastI||cj!==this.lastJ||this.lastR!==r||this.lastFade!==fade||
+    const move=ci!==this.lastI||cj!==this.lastJ||this.lastR!==r||this.lastFade!==fade||this.lastTier!==tier||
       this.lastX!==s.ox||this.lastZ!==s.oz||!batch.mesh.visible;
     if(!move && (!this.closeDirty || (s.frame&1)))return;
     this.closeDirty=false;this.lastI=ci;this.lastJ=cj;this.lastR=r;this.lastFade=fade;
-    this.lastX=s.ox;this.lastZ=s.oz;batch.mesh.visible=true;
+    this.lastTier=tier;this.lastX=s.ox;this.lastZ=s.oz;batch.mesh.visible=true;
     const budget=tier===0?1300:tier===1?3300:6000;
     const x0=s.ox-s.size*.5,z0=s.oz-s.size*.5;
-    // Traverse from the focus point outwards. Low tiers lose peripheral
-    // coverage first. A given cell always draws the same sequence.
-    for(let ring=0;ring<=r && batch.count<budget;ring++){
-      for(let a=-ring;a<=ring;a++){
-        const row=Math.abs(a)===ring;
-        for(let b=-ring;b<=ring;b+=row?1:2*ring){
-          const i=ci+b,j=cj+a;
-          if(i<1 || j<1 || i>=n-1 || j>=n-1)continue;
-          const k=j*n+i, g=s.mat[k], p=grains[g], pk=s.pack[k];
-          if(pk>=110 || s.w[k]>.026 || !p.cover || g===8 || s.h[k]<.06)continue;
-          const radial=Math.max(0,Math.min(1,2.6*(1-(a*a+b*b)/(r*r))));
-          const exposed=fade*radial*Math.min(1,(110-pk)/55);
-          if(exposed<=0)continue;
+    // Budget the entire patch before drawing. A dense pile under the
+    // crosshair must never exhaust all samples on the other side of a road.
+    const fields=this.fields??=new Float32Array(n*n);
+    const cells=this.cells??=new Uint32Array(n*n);
+    let expected=0,nc=0;
+    for(let j=Math.max(1,cj-r);j<=Math.min(n-2,cj+r);j++){
+      for(let i=Math.max(1,ci-r);i<=Math.min(n-2,ci+r);i++){
+        const k=j*n+i,g=s.mat[k],p=grains[g],pk=s.pack[k];
+        if(pk>=110 || s.w[k]>.026 || !p.cover || g===8 || s.h[k]<.06)continue;
+        const t=((j-cj)**2+(i-ci)**2)/(r*r);
+        if(t>=1)continue;
+        const weight=Math.min(1,3*(1-t))/(1+2*t);
+        const density=Math.min(12,dx*dx*p.cover/((p.radius>.07?1.96:2.72)*p.radius*p.radius));
+        fields[k]=density*weight*fade;
+        cells[nc++]=k;expected+=fields[k];
+      }
+    }
+    const share=Math.min(1,budget*.94/Math.max(1,expected));
+    for(let c=0;c<nc;c++){
+          const k=cells[c],i=k%n,j=k/n|0,g=s.mat[k],p=grains[g],pk=s.pack[k];
           const wx=x0+i*dx,wz=z0+j*dx;
           const key=Math.imul(Math.round(wx/dx),73856093)^Math.imul(Math.round(wz/dx),19349663)^Math.imul(g+3,83492791);
-          const count=Math.min(12,Math.floor(dx*dx*p.cover/((p.radius>.07?1.96:2.72)*p.radius*p.radius)+noise(key+49)));
-          if(!count)continue;
+          const quota=fields[k]*share;
+          const offset=noise(key+49),count=Math.ceil(quota-offset);
+          if(count<=0)continue;
           const ax=(s.h[k+1]-s.h[k-1])/(2*dx),az=(s.h[k+n]-s.h[k-n])/(2*dx);
           for(let t=0;t<count && batch.count<budget;t++){
             // Bury individual pieces at staggered depths. A dig exposes
@@ -340,11 +351,10 @@ export class SurfaceScatter {
             const x=wx+dx*((noise(key+5)+.754877*t+.16*noise(anchor+53))%1);
             const z=wz+dx*((noise(key+19)+.56984*t+.16*noise(anchor+87))%1);
             const size=gradeRadius(g,noise(id+31)),depth=size*p.thick;
+            const exposed=Math.min(1,(quota-t-offset)/Math.max(.04,.23*quota))*Math.min(1,(110-pk)/55);
             const y=s.drawnAt(x,z)+depth*(exposed*(.98+.45*noise(id+71))-(p.cover<.3?1.49:1.09));
             batch.put(id,g,s.m[k],x,y,z,size,-Math.atan(az)*.72,noise(id+318)*6.28,Math.atan(ax)*.72,.84+.16*noise(id+344));
           }
-        }
-      }
     }
     batch.finish();
   }

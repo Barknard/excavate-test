@@ -37,7 +37,7 @@ export function vibTan(g, wet) {
   return Math.tan(ang * VIB.settle * Math.PI / 180);
 }
 // the kinds of ground a shaking drum makes slide (loose grains; clay, mud, rock, turf, snow and road hold)
-const VIB_LOOSE = new Set([KIND.sand, KIND.soil, KIND.gravel]);
+const VIB_LOOSE = new Set([KIND.sand, KIND.soil, KIND.gravel, KIND.coarsesand, KIND.crushedstone, KIND.roadbase, KIND.rubble]);
 // (the shiver and the dancing grains are only for show: they draw on their own dice, so shaking never changes what else
 // happens in the game; where to look for a slide uses them too, so a slide lands the same way each run)
 let dice = 2654435769;

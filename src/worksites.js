@@ -33,6 +33,11 @@ export class Worksites {
     if (this.pools.size > 6) this.pools.delete(this.pools.keys().next().value);
   }
 
+  activeAt(x,z) {
+    const s=this.owners.get(id(cxOf(x),czOf(z)))?.sand;
+    return s?.inside(x,z) ? s : null;
+  }
+
   at(x,z,work = false) {
     const w = this.win, main = w.sand, cx = cxOf(x), cz = czOf(z);
     if (!valid(cx,cz) || w.slotOf(cx,cz) >= 0) return main;

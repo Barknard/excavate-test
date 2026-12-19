@@ -3,6 +3,7 @@
 // TruckBase). A machine's RECIPE lists the verbs it does; any one of the methods named below is enough to count.
 // check.mjs fails a push when a recipe names a verb its machine has no method for.
 export const ACTIONS = {
+  transport:{what:'dispatch, secure and deliver equipment',methods:['align']},
   drive: { what: 'drive to a spot, find a way round, give way, park', methods: ['goTo', 'driveStep', 'followRoute'] },
   survey: { what: 'read a painted area and plan the passes or spots to work it', methods: ['planArea'] },
   dig: { what: 'take ground away (bucket, blade cut, scoop)', methods: ['scoopTool', 'scoop', 'armStep', 'pushTool'] },

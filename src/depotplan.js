@@ -3,8 +3,9 @@
 export function planDepot(sand,random,count,piles) {
   const start=random()*Math.PI*2;
   let best=[];
-  for(const [n,r] of [[24,16.75],[26,17.7],[28,19],[30,20.4],[32,21.6]]) {
+  for(const [n,r] of [[24,16.75],[25,16.55],[24,15.86],[26,17.7],[28,19],[30,20.4],[32,21.6]]) {
     for(let turn=0;turn<6;turn++){
+      if(piles.length && r>17.7)continue;
       const slots=[];
       for(let i=0;i<n;i++){
         const heading=(start+(i+turn/6)*Math.PI*2/n)%(2*Math.PI);

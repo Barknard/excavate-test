@@ -27,7 +27,9 @@ const MIXER = {
 // kind of ground (the same volume, damp), stacking on top of whatever is there. water pours water from the truck's own
 // tank (the one added from nowhere, as the water truck's is) and leaves the drum's load as it is.
 // col: the band round the drum and the heap in its hopper for that pour (null: the plain drum)
+import { BATCHES } from '../pourpick.js';
 export const MIX_POURS = {
+  ...Object.fromEntries(BATCHES.map(([key,k])=>[key,{mat:k,moist:GROUND[k].delivery.moisture,col:GROUND[k].gcol[0]}])),
   cement: { mat: -1, moist: 1, col: null },
   sand: { mat: 0, moist: 0.45, col: GROUND[0].gcol[0] },
   soil: { mat: 1, moist: 0.45, col: GROUND[1].gcol[0] },
@@ -477,14 +479,14 @@ export class MixerTruck extends TruckBase {
           const mat = mat0 >= 0 ? mat0 : o.build ? this.loadMat : KIND.concrete;
           this.sand.addMound(x, z, 0.2, amt, mat0 >= 0 ? P.moist : PUMP_WET, mat, true);
           // the layer settles as it lands (a pour sets, it is not a loose heap), so its edges keep the brushed shape
-          this.sand.packAt(x, z, 0.26, POUR_SET, 1);
+          if(mat===KIND.concrete)this.sand.packAt(x, z, 0.26, POUR_SET, 1);
           // and levels out over its cell as it comes (concrete finds its own level), so no peak is left to slide off
-          if ((s.flatDt = (s.flatDt || 0) + dt) >= 0.1) { this.sand.flattenRect(cx, cz, 1, 0, CELL * 0.5, CELL * 0.5, SCREED * Math.min(1, s.flatDt * 10)); s.flatDt = 0; }
+          if (mat===KIND.concrete && (s.flatDt = (s.flatDt || 0) + dt) >= 0.1) { this.sand.flattenRect(cx, cz, 1, 0, CELL * 0.5, CELL * 0.5, SCREED * Math.min(1, s.flatDt * 10)); s.flatDt = 0; }
           this.load = Math.max(0, this.load - amt);
         }
       }
       J.got.set(c, got + amt);
-      if (got + amt >= J.per - 1e-6) { J.done.add(c); A.doneCells([c]); s.i++; if (!P.water) markFresh(cx, cz); }   // no-drive till it sets
+      if (got + amt >= J.per - 1e-6) { J.done.add(c); A.doneCells([c]); s.i++; if (!P.water && mat0<0 && !o.build) markFresh(cx, cz); }   // no-drive till it sets
       // the hose sweeps over the cell, the boom after it
       const e = Math.min(1, dt * 9);
       H.x += (x - H.x) * e; H.z += (z - H.z) * e;

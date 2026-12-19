@@ -97,7 +97,17 @@ const particles = new Particles(sand);
 particles.audio = audio;   // row 69: worked-ground looks also make their touch sound (the preserve sets it again in fell.js)
 // the preserve lays its big map under the sand and slides the sand over it as a window; its terrain draws both
 // river rework: no seed passed, so the preserve picks a new random world each visit (?seed=123 brings one back)
+import {pileRecipes,seedYard} from './biomes.js';
+import {Depot} from './preserve.js';
 const preserve = PRESERVE ? new Preserve({ sand }) : null;
+const piles=preserve?.store.world.piles || [];
+function seedSandboxYard(seed){
+  piles.splice(0,piles.length,...pileRecipes(seed));
+  sand.binBase=new Float32Array(sand.h.length);
+  seedYard(sand,sand.n,0,-sand.size/2,-sand.size/2,sand.n,sand.dx,piles,DEPTH);
+}
+function sandboxDepot(){return new Depot(sand,{world:{piles},heightAt:(x,z)=>sand.heightAt(x,z)});}
+if(!preserve)seedSandboxYard(SEED);
 let activeSeed = preserve ? preserve.seed : SEED;
 const buildBadge = document.createElement('div');
 buildBadge.id = 'build-badge';
@@ -142,9 +152,9 @@ sand.onUserSpring = (x, z) => {
 };
 registerVehicle('excavator', { cls: Excavator, spec: { kind: 'excavator', steer: 'track' }, actions: ['drive','dig','carry','dump'] });
 registerVehicle('crane', { cls: TowerCrane, spec: { kind: 'crane' }, actions: ['lift'] });
-import { planDepot, paintDepot, buildBins } from './depot.js';
+import { planDepot, paintDepot, buildBins, binFinder } from './depot.js';
 import { Meadow } from './machines/bramble.js';
-const piles=preserve?.store.world.piles || [];
+
 function centralSpot(radius,other) {
   for(let i=0;i<600;i++) {
     const a=parkingRandom()*Math.PI*2,d=2.8+parkingRandom()*(i<100?3.3:9);
@@ -160,7 +170,10 @@ function centralSpot(radius,other) {
 const bays=planDepot(sand,parkingRandom,preserve || /[?&]newmachines=1/.test(location.search)?23:19,piles);
 const HOME=bays.pop() || centralSpot(3);
 const excavator = spawnVehicle('excavator', { sand, audio, particles, terrain, home: { ...HOME } });
+import {FleetMind} from './fleetmind.js';
+import {transportPanel} from './transportpanel.js';
 const fleet = [excavator];
+fleet.mind=new FleetMind(fleet);
 excavator.fleet = fleet;
 // the tower crane stands in the middle of the sandbox (second in the tray); placed first so the others park clear of it.
 // Each start reserves separate clear sites for the mast and digging arm.
@@ -171,7 +184,8 @@ const nursery=fleet.find(m=>m.kind==='bramble');
 if(nursery) nursery.meadow=new Meadow(scene,sand);
 particles.grains.setFleet(fleet);   // row 67: flung grains bounce off machine bodies from the first dig, not only after the first pour
 if (preserve) preserve.setupFleet(fleet);
-if(preserve)buildBins(scene,piles);
+else fleet.depot=sandboxDepot();
+buildBins(scene,piles);
 const refreshDepot=paintDepot(scene,sand,fleet);
 for (const m of fleet) m.startHome = { ...m.home };
 const marker = new Marker(sand);
@@ -305,6 +319,7 @@ function buildSelBox(m) {
 }
 const stopSign = new StopSign({ camera, canvas, onDone() { audio.tock(); select(null); }, onStop(m) {
   builder.release(m, false);   // a machine building a scene stops building it (the build goes on without it)
+  if(m.transport?.locked)m.transport.stow();
   m.stopNow();
   if (input.machine === m) marker.cancel();
   audio.tock();
@@ -565,6 +580,7 @@ function updateCamera(dt) {
 
 // ---------------- what the finger does: a hand tool or a machine ----------------
 function select(s, keepView = false) {
+  if(s?.assignedTo)s=s.assignedTo;
   // (row 93) null puts down the picked machine or tool: nothing picked, the machine's running orders carry on
   if (s === null) {
     if (input.sel === null) return;
@@ -604,7 +620,7 @@ function saveNow() {
 function endOfDay() {
   // the digger settles down right where it is and goes to sleep; taps only get a soft hush now
   // every machine settles down right where it is and goes to sleep; taps only get a soft hush now
-  for (const m of fleet) { m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
+  for (const m of fleet) { if(m.assignedTo)continue; m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
   marker.cancel();
   hose.stop();
   input.putDownAll();   // the shovel's load and what the hand holds go down where they are (no sand is lost)
@@ -638,6 +654,7 @@ function resetSandbox() {
     world.reset(newSeed);
     sand.roughSeed(newSeed);
     sand.fill(DEPTH, newSeed, true);
+    seedSandboxYard(newSeed);fleet.depot=sandboxDepot();
     updateBadge();
   }   // the preserve: its whole map as new
   extras.reset();
@@ -664,7 +681,7 @@ const panel = new ParentPanel(store, {
     daylight.reset();
     daylight.sunrise = 0;
     daylight.sessionLength = store.data.minutes * 60;
-    for (const m of fleet) { m.unpark(); m.home = { ...m.startHome }; }
+    for (const m of fleet) { if(!m.assignedTo)m.unpark(); m.home = { ...m.startHome }; }
     input.asleep = false;
     input.updateCursor(null);
     goodnight.hide();
@@ -743,6 +760,20 @@ function setGround(g, save) {
 const pickMaterial = materialPicker(id => { setGround(id,true); select('bucket'); });
 setGround(+store.data.ground || 0, false);
 toolbar.setMachines(fleet);
+binFinder(piles,(k,p)=>{
+  setGround(k,true);select('bucket');
+  if(p){
+    cam.view='close';cam.span=19;cam.perspective=false;
+    cam.follow={depot:true,root:{position:new THREE.Vector3(p.x,DEPTH,p.z).addScaledVector(down,2)}};
+    layoutCamera();
+  }
+  wakeRender();
+});
+const transportUI=transportPanel(fleet,wakeRender,m=>{
+  cam.view='close';cam.span=32;cam.perspective=false;
+  cam.follow={depot:true,root:{get position(){return m.transport.point(9).addScaledVector(down,8).addScaledVector(right,3);}}};
+  layoutCamera();
+});
 // the job ring beside the picked machine: picks what its next tap or painted patch does (jobring.js)
 const jobRing = new JobRing({ camera, canvas, stop: stopSign, tray: toolbar, audio, ctx: { fleet, sand, paint: marker.paint },
   onPick() { input.updateCursor(null); wakeRender(); } });
@@ -769,7 +800,7 @@ world.use('ground', step => sand.step(step))
   .use('fleet', (step, clock) => {
     let active = false;
     for (const machine of fleet) {
-      const moving = machine.update(step, clock);
+      const moving = machine.assignedTo ? true : machine.update(step, clock);
       machine.root.userData.busy = !!moving;
       active = moving || active;
     }
@@ -799,11 +830,12 @@ function frameBody(now) {
     const h=m.hheap||m.heap||m.hopper||(m.chips?.setDetail ? m.chips : null);
     if(!h?.setDetail)continue;
     const p=m.root.position;
-    const near=(cam.perspective||cam.span<(tier()===0?20:35)) &&
-      Math.hypot(p.x-cam.target.x,p.z-cam.target.z)<Math.max(12,cam.span*1.4);
+    const near=cam.view!=='whole' && Math.hypot(p.x-cam.target.x,p.z-cam.target.z) <
+      Math.max(16,Math.hypot(camera.right,camera.top/Math.sin(cam.elev))+5+(h.detail?3:0));
     h.setDetail(near,dtSim);
   }
-  particles.grains.close=(cam.perspective||cam.span<(tier()===0?21:37));
+  // Keep the same graded parcels in flight throughout a zoom.
+  particles.grains.close=cam.view!=='whole';
   busy = particles.update(dt) || busy;
   if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
 
@@ -842,6 +874,7 @@ function frameBody(now) {
   busy = updateRing() || busy;
   busy = marker.update(input.machine || excavator, fleet) || busy;
   busy = updateSelBox(dt) || busy;
+  transportUI(input.asleep||panel.isOpen);
   if ((awakeClock += dt) > 0.5) { awakeClock = 0; toolbar.refreshAwake(); }
   if (terrain.updateMarks(dt)) busy = true;
   if (daylight.justEnded) { daylight.justEnded = false; endOfDay(); busy = true; }

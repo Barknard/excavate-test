@@ -130,7 +130,7 @@ export function* routeSearch(m, goal, opts = {}) {
   // waiting with its nose on the circle planned forward into it again and again for over a minute)
   const houses = [];
   if (m.spec && m.spec.halfSize && typeof m.intoDisc === 'function') for (const o of m.fleet || []) {
-    if (o === m || o.kind !== 'excavator' || !o.root || typeof o.houseRadius !== 'function') continue;
+    if (o.carrier || o === m || o.kind !== 'excavator' || !o.root || typeof o.houseRadius !== 'function') continue;
     const loads = typeof m.loadsAt === 'function' && m.loadsAt(o);
     houses.push(o.root.position.x, o.root.position.z, o.houseRadius() + (loads || !(o.swinging && o.swinging()) ? 0 : HOUSE_CLEAR));
   }

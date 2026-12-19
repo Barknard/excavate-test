@@ -73,7 +73,7 @@ export const GROUND = [
     vc: 3, settle: 0.04, psi: 0.85, mStage: 0.6,
     coh: 10, chunk: 0.45, roll: 0, seep: 0.02, slump: 0.04, lump: 1.35,
     col: ['#c45d36', '#963c1f', '#6b2912'], gcol: ['#b8542f', '#89361a', '#60230e'] },
-  // The Nature Preserve's kinds (the sandbox never has them): snow, mud, grey rock, red rock and grass (a thin skin
+  // Additional materials shared by both maps include snow, mud, grey rock, red rock and grass (a thin skin
   // on soil). Rock and red rock are what the mountain and the canyon are made of (Sand.rock holds their walls up);
   // broken loose they lie like coarse rubble.
   { name: 'snow', firm: 0.45, grip: 0.55, wetFirm: 0.3, wetGrip: 0.38,

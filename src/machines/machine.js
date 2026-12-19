@@ -986,7 +986,7 @@ export class Machine {
     if (!F || !this.spec || !this.spec.halfSize) return false;
     const p = this.root.position;
     for (const o of F) {
-      if (o === this || o.kind !== 'excavator' || !o.root || typeof o.houseRadius !== 'function') continue;
+      if (o.carrier || o === this || o.kind !== 'excavator' || !o.root || typeof o.houseRadius !== 'function') continue;
       const q = o.root.position;
       if (Math.abs(q.x - nx) > 7 || Math.abs(q.z - nz) > 7) continue;
       const R = o.houseRadius() + (this.loadsAt(o) || !o.swinging() ? 0 : HOUSE_CLEAR);
@@ -1380,6 +1380,7 @@ export class Machine {
       }
     }
     shiftPose(H, S, fr, l, sd);
+    if(this.transport)fr=Math.min(1.4,this.transport.weight/3.5);
     H.carry((this.heftSpec.load || 0) * fr);
   }
 

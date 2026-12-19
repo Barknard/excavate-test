@@ -47,6 +47,7 @@ const JOBS = {
   bulldozer: ['move', 'work'],
   grader: ['move', 'work'],
   roller: ['move', 'work'],
+  cabover:['move'],longnose:['move'],
   padfoot: ['move','work'], reclaimer: ['move','work'], spreader: ['move','work'], strata: ['move','work'], bramble: ['move','work'],
   watertruck: ['move', 'work'],
   snowplow: ['move', 'work'],

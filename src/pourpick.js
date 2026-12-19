@@ -57,3 +57,15 @@ export const POUR_PICS = {
     <ellipse cx="35" cy="51" rx="10" ry="3" fill="none" stroke="#cdeafc" stroke-width="2"/><ellipse cx="35" cy="51" rx="17" ry="5.4" fill="none" stroke="#9fd3f5" stroke-width="1.6"/>
     <circle cx="23" cy="38" r="2" fill="#9fd3f5" stroke-width="1.3"/><circle cx="47" cy="40" r="2.2" fill="#9fd3f5" stroke-width="1.3"/><circle cx="43" cy="32" r="1.6" fill="#9fd3f5" stroke-width="1.2"/>`),
 };
+
+// Additional pump batches. The job strip scrolls on small displays.
+import {KIND,GROUND} from './materials.js';
+export const BATCHES=['coarsesand','silt','greyclay','mud','roadbase','crushedstone'].map(key=>[key,KIND[key]]);
+for(const [key,k] of BATCHES){
+  const {name,col}=GROUND[k];
+  POUR_JOBS.push(key);
+  POUR_LABEL[key]=name[0].toUpperCase()+name.slice(1);
+  POUR_TIP[key]='Pour '+name;
+  POUR_COLORS[key]=['#fff5dd',col[1]];
+  POUR_PICS[key]=wrap(CHUTE+stream(col[1])+heap(col[1],col[0]));
+}

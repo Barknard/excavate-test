@@ -122,16 +122,79 @@ const TRACK_KEYS = [
   { to: 'jungle', pts: [[-15, 15], [-28, 26], [-42, 38], [-54, 48]] },
   { to: 'forest', pts: [[-16, -2], [-32, -6], [-46, -10], [-58, -12]] },
 ];
-// Four loose stockpiles on a common slab north of the crane. Each bay is
-// five units wide. The exposed face follows its material's loose slope.
-export const PILES = ['sand','soil','gravel','rock'].map((name,i)=>({
-  kind:KIND[name],name,x:-7.5+i*5,z:-7.5,r:2.5
+// Bank centres and face directions are shared by both maps, structures,
+// terrain, dispatch and the material finder. Only bulk stock goes in bays.
+export const BANKS=[
+  {x:0,z:-7.5,dx:0,dz:1,keys:['sand','soil','gravel','rock']},
+  {x:-25,z:-10,dx:1,dz:0,keys:['peat','silt','grey clay']},
+  {x:-25,z:10,dx:1,dz:0,keys:['clay','mud','coarse sand']},
+  {x:25,z:-10,dx:-1,dz:0,keys:['road base','crushed stone','asphalt']},
+  {x:25,z:10,dx:-1,dz:0,keys:['cobbles','red rock','rubble']}
+];
+export const PILES=BANKS.flatMap(({x,z,dx,dz,keys},bank)=>keys.map((name,i)=>{
+  const u=(i-(keys.length-1)/2)*5;
+  return {kind:KIND[name.replaceAll(' ','')],name,x:x+dz*u,z:z-dx*u,r:2.5,dx,dz,bank};
 }));
-// The concrete toes occupy two 12.5 cm cells. The open face points south.
-export function binWall(x,z){
-  return z>=-10.125 && z<-5 && Math.abs(x)<10.125 &&
-    (z< -9.875 || Math.abs(x-5*Math.round(x/5))<.125);
+export function pileRecipes(seed){
+  return PILES.map(p=>{
+    const slope=Math.tan(GROUND[p.kind].loose[0]*Math.PI/180)*PILE_STEEP;
+    const key=seed+5549+97*p.kind,grade=GRADES[p.kind];
+    return {...p,slope,top:slope*p.r*.86,key,shoulder:(vnoise(1,2,key)-.5)*1.86,
+      lean:(vnoise(6,11,key)-.5)*.44,split:.36+grade.spread*1.26,relief:grade.relief};
+  });
 }
+export function inBank(x,z,margin=0){
+  return BANKS.some(b=>Math.abs((x-b.x)*b.dx+(z-b.z)*b.dz)<=2.5+margin &&
+    Math.abs((x-b.x)*b.dz-(z-b.z)*b.dx)<=b.keys.length*2.5+margin);
+}
+export function binWall(x,z){
+  for(const bank of BANKS){
+    const {dx,dz}=bank,u=(x-bank.x)*dz-(z-bank.z)*dx,v=(x-bank.x)*dx+(z-bank.z)*dz;
+    const half=bank.keys.length*2.5;
+    if(v>=-2.625&&v<2.5&&Math.abs(u)<half+.125&&
+      (v< -2.375||Math.abs(u+half-5*Math.round((u+half)/5))<.125))return true;
+  }
+  return false;
+}
+// Seed a bay only on first generation. Saved edits always win on re-entry.
+export function seedYard(A,n,o,x0,z0,width,dx,piles,base){
+  const floor=A.rock||A.binBase, out={};
+  for(const bank of BANKS){
+    const hz=bank.keys.length*2.5+.5, rx=bank.dx?3:hz,rz=bank.dx?hz:3;
+    const i0=Math.max(0,Math.floor((bank.x-rx-x0)/dx)),i1=Math.min(width,Math.ceil((bank.x+rx-x0)/dx));
+    const j0=Math.max(0,Math.floor((bank.z-rz-z0)/dx)),j1=Math.min(width,Math.ceil((bank.z+rz-z0)/dx));
+    for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
+      const x=x0+(i+.5)*dx,z=z0+(j+.5)*dx,k=o+j*n+i;
+      const wall=binWall(x,z),heap=stockAt(piles,x,z,out),p=heap.p;
+      const g=wall?KIND.concrete:p?.kind??KIND.gravel;
+      A.h[k]=base+(wall?2.14:heap.h);
+      if(floor)floor[k]=wall?A.h[k]:base;
+      A.mat[k]=g;A.under[k]=wall?g:KIND.gravel;
+      A.top[k]=wall||g===KIND.gravel?0:heap.h;A.pack[k]=wall?255:p?20:190;
+      A.m[k]=p&&!wall?GROUND[g].delivery.moisture:0;
+      A.w[k]=0;if(A.shore)A.shore[k]=0;
+    }
+  }
+}
+function stockAt(piles,x,z,out){
+    for (const p of piles) {
+      const dx=(x-p.x)*p.dz-(z-p.z)*p.dx, dz=(x-p.x)*p.dx+(z-p.z)*p.dz;
+      if(Math.abs(dx)>=2.48 || dz<=-2.49 || dz>=2.5)continue;
+      // Two overlapping drops in each bay, biased to different sides.
+      const a=dx-p.shoulder-p.lean*dz,b=dz+.81;
+      const crown=1.77-.15*a*a-.17*b*b;
+      const second=1.5-.25*(a+1.65*p.split)**2-.28*(b-1.04)**2;
+      const rough=fbm(dx*1.15,dz*1.15,p.key)-.5;
+      const face=p.slope*(2.46-dz)*(1+.16*rough)-.065*(dx+p.lean)**2;
+      out.h=Math.max(0,Math.min(Math.max(crown,second)+rough*(.19+4*p.relief),face));
+      if(!out.h)continue;
+      out.p = p;
+      return out;
+    }
+    out.h=0; out.p = null;
+    return out;
+  }
+
 const PILE_STEEP = 0.88;   // its sides' slope, of its kind's loose (dry) angle's
 const TRACK_HW = 2.6, TRACK_FADE = 4.2, PAD_R = 5.5, MAX_GRADE = 0.13;
 // the eight neighbours on a grid, and how far each is
@@ -291,13 +354,7 @@ export class World {
     // the areas for the animals and the plants: each biome's middle and reach (the meadow: round the yard)
     this.areas = this.biomes.map((b, q) => (q === 0 ? { kind: 'meadow', x: 0, z: 0, r: 34 } : { kind: b.name, x: b.x, z: b.z, r: b.r }));
     // the yard's stockpiles (row 62): each with its sides' slope and its peak's height above the yard
-    this.piles = PILES.map((p) => {
-      const slope = Math.tan(GROUND[p.kind].loose[0] * Math.PI / 180) * PILE_STEEP;
-      const key=this.seed+5549+97*p.kind, grade=GRADES[p.kind];
-      return { ...p, slope, top: slope*p.r*.86, key,
-        shoulder:(vnoise(1,2,key)-.5)*1.86, lean:(vnoise(6,11,key)-.5)*.44,
-        split:.36+grade.spread*1.26, relief:grade.relief };
-    });
+    this.piles=pileRecipes(this.seed);
   }
 
   // Where everything lies for this seed: each area a little off its usual spot (BIOMES) and a little bigger or smaller,
@@ -766,24 +823,7 @@ export class World {
   }
 
   // the yard's stockpile at (x, z), if any: its height above the yard there in out.h, its kind in out.p (null: none)
-  pileAt(x, z, out) {
-    for (const p of this.piles) {
-      const dx=x-p.x, dz=z-p.z;
-      if(Math.abs(dx)>=2.48 || dz<=-2.49 || dz>=2.5)continue;
-      // Two overlapping drops in each bay, biased to different sides.
-      const a=dx-p.shoulder-p.lean*dz,b=dz+.81;
-      const crown=1.77-.15*a*a-.17*b*b;
-      const second=1.5-.25*(a+1.65*p.split)**2-.28*(b-1.04)**2;
-      const rough=fbm(dx*1.15,dz*1.15,p.key)-.5;
-      const face=p.slope*(2.46-dz)*(1+.16*rough)-.065*(dx+p.lean)**2;
-      out.h=Math.max(0,Math.min(Math.max(crown,second)+rough*(.19+4*p.relief),face));
-      if(!out.h)continue;
-      out.p = p;
-      return out;
-    }
-    out.h=0; out.p = null;
-    return out;
-  }
+  pileAt(x,z,out){return stockAt(this.piles,x,z,out);}
 
   // Multi-scale domain-warped ecotone dither in roughly [-0.40, +0.40].
   _dither(x, z, off) {
@@ -881,7 +921,10 @@ export class World {
     const yDist = this.yardDist(x*this.units, z*this.units);
     const yd = 1 - smooth((yDist - this.yard) / 6);
     h = h + (base - h) * yd;
-    const pile = yd > 0.99 ? this.pileAt(x*this.units, z*this.units, this._pile).p : null;
+    const wx=x*this.units,wz=z*this.units;
+    const bay=Math.abs(wx)<29 && Math.abs(wz)<19 && inBank(wx,wz,.5);
+    if(bay)h=base;
+    const pile = bay ? this.pileAt(wx,wz,this._pile).p : null;
     if (pile) h += this._pile.h;
     h = Math.max(1.2, h);
     out.h = h;
@@ -1077,6 +1120,10 @@ export class World {
       } else if (g===G.SAND && w[B.DESERT]>.25 && dune>.66 && grain>.34) g=KIND.coarsesand;
     }
 
+    if(bay){
+      g=u=pile?.kind??G.GRAVEL;wet=pile?GROUND[g].delivery.moisture:0;
+      pack=pile?20:190;out.water=false;shore=0;
+    }
     // Clamp continuous moisture strictly <= GROUND[g].mMax (and <= 255 in uint8 encoding)
     const gMax = (GROUND[g] && GROUND[g].mMax) || 1;
     wet = clamp(wet, 0, gMax);

@@ -544,11 +544,11 @@ export class Sand {
       return ((u ^ (u >>> 14)) >>> 0) / 4294967296;
     };
     const specs = [
-      () => ({ r: 4.0 + rnd() * 0.8, g: KIND.sand, u: KIND.gravel, t: 0.40 + rnd() * 0.15 }),
+      () => ({ r: 4.0 + rnd() * 0.8, g: KIND.coarsesand, u: KIND.cobbles, t: 0.40 + rnd() * 0.15 }),
       () => ({ r: 4.8 + rnd() * 1.0, g: KIND.soil, u: KIND.clay, t: 0.30 + rnd() * 0.15, wet: 0.15 + rnd() * 0.10 }),
       () => ({ r: 4.2 + rnd() * 0.8, g: KIND.clay, lift: -(0.75 + rnd() * 0.20), wet: 0.45 + rnd() * 0.10 }),
       () => ({ r: 3.6 + rnd() * 0.8, g: KIND.greyclay, lift: -0.45, wet: 0.78, spring: 0.72 }),
-      () => ({ r: 3.4 + rnd() * 0.8, g: KIND.soil, wet: 0.30 + rnd() * 0.15 }),
+      () => ({ r: 3.4 + rnd() * 0.8, g: KIND.peat, u: KIND.silt, t:.42, wet: 0.30 + rnd() * 0.15 }),
       () => ({ r: 4.0 + rnd() * 0.8, g: KIND.gravel }),
       () => ({ r: 3.5 + rnd() * 0.7, g: KIND.soil, u: KIND.gravel, t: 0.35 + rnd() * 0.15, wet: 0.15 + rnd() * 0.10 }),
     ];
@@ -727,7 +727,7 @@ export class Sand {
   // the kind of ground at world (x, z): the nearest cell's (sand outside the box)
   materialAt(x, z) {
     const k = this.cellAt(x, z);
-    return k < 0 ? (this.far?.store?.kindAt(x,z) ?? 0) : this.mat[k];
+    return k < 0 ? (this.far?.sites?.activeAt?.(x,z)?.materialAt(x,z) ?? this.far?.store?.kindAt(x,z) ?? 0) : this.mat[k];
   }
 
   // how the ground feels to a wheel or track at (x, z), already adjusted for wetness: { firm, grip } 0..1.
@@ -736,6 +736,8 @@ export class Sand {
   groundFeel(x, z, out = {}) {
     const k = this.cellAt(x, z);
     if (k<0 && this.far?.store) {
+      const active=this.far.sites?.activeAt?.(x,z);
+      if(active)return active.groundFeel(x,z,out);
       const st=this.far.store.regionAt(x,z), c=st.cellOf(x,z);
       return feelOf(st.K[c],st.waterAt(x,z)>.02 ? 1 : st.M[c]/255,st.P[c],out);
     }
@@ -743,7 +745,7 @@ export class Sand {
     if (k >= 0 && this.w[k] > 0.02) wet = 1;
     // row 95: ice is hard and slick (a little slicker still with water on it)
     if (k >= 0 && this.ice !== null && this.iced(k)) {
-      out.firm = ICE_FEEL.firm; out.grip = this.w[k] > 0.005 ? ICE_FEEL.wetGrip : ICE_FEEL.grip; out.state = 'icy';
+      out.firm = ICE_FEEL.firm; out.grip = this.w[k] > 0.005 ? ICE_FEEL.wetGrip : ICE_FEEL.grip; out.sink=0; out.state = 'icy';
       return out;
     }
     // (materials.js feelOf: packed ground is a little firmer, freshly dug ground a little softer)
@@ -818,6 +820,7 @@ export class Sand {
     if (g===KIND.asphaltemulsion && a>=GROUND_LAYER) this.layers.films.set(this.layers.key(k),this.layers.seconds);
     const mat = this.mat;
     if (mat[k] === g) {
+      if(g===KIND.concrete && a>=GROUND_LAYER && this.layers.cure(k)>.55)this.layers.pour(k);
       if (this.under[k] !== g) this.top[k] += a;
       this.fresh[k] = 0;
       return;
@@ -1003,6 +1006,7 @@ export class Sand {
       if (this.h[k] > c) {
         const depth=this.h[k]-Math.max(0,c);
         let take=depth*f*(opts?.breaker?1:this.biteFraction(k,depth)),hard=0;
+        if(this.binBase?.[k])take=Math.min(take,Math.max(0,this.h[k]-this.binBase[k]));
         // the preserve's rock: the part of the bite below the rock's top comes away slowly, and broken loose it is gravel
         if (rock !== null && this.h[k] - take < rock[k]) {
           const soft = Math.max(0, this.h[k] - rock[k]);
@@ -1022,7 +1026,7 @@ export class Sand {
         if (this.w[k] > 0.015 && take > 0) {
           const suspRate = GROUND[mk].delivery.cutCloud;
           if (suspRate > 0) {
-            const floor = rock !== null ? rock[k] : 0.05;
+            const floor = rock !== null ? rock[k] : this.binBase?.[k] || 0.05;
             const avail = Math.max(0, this.h[k] - floor);
             const extra = Math.min(avail, take * suspRate);
             if (extra > 0) {
@@ -1326,6 +1330,7 @@ export class Sand {
               if (hk > cutY + 1e-5) {
                 if (this.mat[k]===KIND.concrete && this.layers.cure(k)>.55) continue;
                 let take = (hk-cutY)*this.biteFraction(k,hk-cutY), hard = 0;
+                if(this.binBase?.[k])take=Math.min(take,Math.max(0,hk-this.binBase[k]));
                 // the preserve's rock: a blade only scrapes a little off it; poured rock is chunky and slow
                 if (rock !== null && hk-take < rock[k]) {
                   const soft = Math.max(0, hk - rock[k]);
@@ -1468,7 +1473,7 @@ export class Sand {
     // grader's wheels (0.05 to 0.1) pack it only a little past a fresh sandbox's middling
     const pk = this.pack, tgt = Math.min(255, (0.4 + strength * 2) * 255), rate = Math.min(1, strength * 0.8);
     // the preserve's rock: tracks do not wear it down, so the low cells get only what the others could give
-    const rock = this.rock;
+    const rock = this.rock||this.binBase||null;
     let give = 1;
     if (rock !== null) {
       let neg = 0, pos = 0;
@@ -1498,7 +1503,7 @@ export class Sand {
   layCourse(strip, g, thick) {
     const pts = strip && strip.pts, n = this.n, dx = this.dx, h = this.h;
     if (!pts || pts.length < 2 || !(strip.w > 0) || !(thick > 0)) return 0;
-    const half = strip.w / 2, rock = this.rock;
+    const half = strip.w / 2, rock = this.rock||this.binBase||null;
     // arc length at each point, and the bounds of the strip in cells
     const L = [0];
     for (let q = 1; q < pts.length; q++) L.push(L[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
@@ -1568,7 +1573,7 @@ export class Sand {
     if (!c) return;
     const mean = s / c, e = Math.min(1, rate);
     let moved = 0;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= rc2) { const k = j * n + i; if (firm(k)) continue; const d = (mean - h[k]) * e; if (this.rock === null || h[k] + d >= this.rock[k]) { h[k] += d; moved += d; } }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= rc2) { const k = j * n + i; if (firm(k)) continue; const d = (mean - h[k]) * e; if (h[k] + d >= (this.rock?.[k] ?? this.binBase?.[k] ?? 0)) { h[k] += d; moved += d; } }
     if (Math.abs(moved) > 1e-9) { h[anchor] -= moved; }   // (bedrock kept a cell from moving: square the sand)
     this.packAt(x, z, r, 1, rate);
     this.wakeCells(i0, j0, i1, j1);
@@ -1750,7 +1755,7 @@ export class Sand {
 
   settle() {
     const n = this.n, B = BLOCK, nb = this.nb, h = this.h, m = this.m, w = this.w, dx = this.dx, mat = this.mat;
-    const under = this.under, fresh = this.fresh, top = this.top, pack = this.pack, rock = this.rock, rough = this.rough, grit = this.grit;
+    const under = this.under, fresh = this.fresh, top = this.top, pack = this.pack, rock = this.rock||this.binBase||null, rough = this.rough, grit = this.grit;
     const NI = FNI, NJ = FNJ, ND = this._rdND;
     const ex = this._stEx, exr = this._stExr, tanQ = this._stTan;
     const slack = dx * 0.025;

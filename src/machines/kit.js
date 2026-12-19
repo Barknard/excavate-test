@@ -309,6 +309,8 @@ export const gridInside = (reg, spacing, cap) => reg.cover(spacing, cap, 0.6);
 // row 92: how long after a tap wakes a machine that has an order it starts to move (its start-up finishes on the way)
 export const WAKE_GO = 0.35;
 export const HEFT = {
+  cabover:{mass:1.76,load:1.58,spread:1.42,heavy:true,ruts:true,plants:true,shift:{p:.024,y:.05,at:-1}},
+  longnose:{mass:1.98,load:1.68,spread:1.47,heavy:true,ruts:true,plants:true,shift:{p:.022,y:.05,at:-1}},
   bulldozer: { mass: 1.7, spread: 2.4, track: true, bounce: 0.3, lean: 0.03, freq: 1.9, damp: 0.7, heavy: true,
     shift: { p: 0.006, y: 0.015, at: 2.2 } },   // the heap against a full blade dips its nose a touch
   grader: { mass: 1.25, spread: 1.15, bounce: 0.85, lean: 0.12, freq: 2.5, damp: 0.33, ruts: true },

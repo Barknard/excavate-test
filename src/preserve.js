@@ -666,7 +666,7 @@ export class Preserve {
 export class Depot {
   constructor(sand, store) {
     this.sand = sand; this.store = store;
-    this.piles = (store.world.piles || []).map((p) => ({ name: p.name, kind: p.kind, x: p.x, z: p.z, r: p.r }));
+    this.piles = (store.world.piles || []).map((p) => ({ name: p.name, kind: p.kind, x: p.x, z: p.z, r: p.r, dx:p.dx, dz:p.dz }));
     this._full = new Map();
     for (const p of this.piles) this._full.set(p, this.amount(p));
   }
@@ -706,8 +706,9 @@ export class Depot {
   }
   scoopAt(p, x, z) {
     if (!p || this.amount(p) < 0.05 * this.full(p)) return null;
-    for(let z=p.z+2.05;z>=p.z-2;z-=.3)for(const d of [0,-.85,.85,-1.55,1.55]){
-      if(this.sand.heightAt(p.x+d,z)>BASE+.22)return {x:p.x+d,z};
+    for(let u=2.05;u>=-2;u-=.3)for(const d of [0,-.85,.85,-1.55,1.55]){
+      const x=p.x+u*p.dx+d*p.dz,z=p.z+u*p.dz-d*p.dx;
+      if(this.sand.heightAt(x,z)>BASE+.22 && this.sand.materialAt(x,z)===p.kind)return {x,z};
     }
     return null;
   }

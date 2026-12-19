@@ -504,7 +504,7 @@ export class Grains {
   land(i, x, g, z) {
     const s = this.sand, i3 = i * 3;
     this.release(i);
-    const wet = s.inside(x, z) ? s.sample(s.w, x, z) : 0;
+    const wet = s.inside(x, z) || s.far ? s.sample(s.w, x, z) : 0;
     if (this.hybrid && wet <= 0.02) {
       // (the hybrid: it lies as a grain, its sand still in it, until it melts in: see update's PILE)
       if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);

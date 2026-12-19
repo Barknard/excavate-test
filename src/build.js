@@ -34,6 +34,8 @@ const SPREAD = 1.5;   // seconds from the middle starting to the edge starting
 const WDUR = 1.0;     // seconds the water takes to rise once the ground is done (a flat surface rising, so it hardly flows)
 const ODUR = 0.3;     // seconds the water already standing in the scene takes to drain away first
 const MARGIN = 2.2;   // world units past the scene where it blends into the sand around it
+import {KIND} from './materials.js';
+import {inBank} from './biomes.js';
 const SAND = 0, SOIL = 1, GRAVEL = 2, CLAY = 3;
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -92,7 +94,7 @@ const MAKERS = {
         const d = Math.abs(b - bc) / Math.sqrt(1 + sl * sl);   // distance across the road
         o.S = LIFT * sstep(HW + SW, HW + 0.05, d);
         o.m = 0.1;
-        if (d < HW) { o.g = GRAVEL; o.u = SOIL; o.t = 0.22; }
+        if (d < HW) { o.g = GRAVEL; o.u = KIND.roadbase; o.t = 0.22; }
         else if (d < HW + SW + 0.35) { o.g = SOIL; o.u = SOIL; }
       },
     };
@@ -189,7 +191,7 @@ const MAKERS = {
         if (qs < 1.4) { S = Math.min(S, bed - 0.08 * bump(qs / 1.4) + 0.02); if (qs < 1.1) { o.g = CLAY; o.u = SOIL; o.t = 0.12; o.m = 1; } }
         // the pond, with a sandy bank
         if (qp < 1) { const t = 1 - qp * qp; S = Math.min(S, -0.62 * t * (0.7 + 0.3 * t)); }
-        if (qp < 0.95) { o.g = CLAY; o.u = SOIL; o.t = 0.15; o.m = 1; }
+        if (qp < 0.95) { o.g = KIND.silt; o.u = KIND.greyclay; o.t = 0.15; o.m = 1; }
         else if (qp < 1.5 && o.g !== CLAY) { o.g = SAND; o.u = SOIL; o.t = 0.12; o.m = 0.35; }
         if (qp < 1.02 && S < WL) o.W = WL;
         o.S = S;
@@ -266,7 +268,7 @@ const MAKERS = {
         }
         // the gravel heap
         const qh = Math.hypot(a - hx, b - hz) / hr;
-        if (qh < 1) { S = Math.max(S, 1.25 * (1 - qh * qh) ** 1.3); o.g = GRAVEL; o.u = GRAVEL; o.m = 0.1; }
+        if (qh < 1) { S = Math.max(S, 1.25 * (1 - qh * qh) ** 1.3); o.g = KIND.crushedstone; o.u = KIND.rubble; o.t = .55; o.m = 0.1; }
         if (q < 0.25 && S < -STEP * 3 + 0.1) o.W = -STEP * 3 + 0.08;
         o.S = S;
       },
@@ -356,6 +358,8 @@ export class Builder {
       const ox = x - cx, oz = z - cz, a = ox * AX + oz * AZ, b = ox * BX + oz * BZ;
       const p = Math.hypot(a / ra, b / rb);
       if (p >= ext) continue;
+      const wx=x+s.ox,wz=z+s.oz;
+      if(inBank(wx,wz,.5))continue;
       const wgt = p <= 1 ? 1 : sstep(ext, 1, p);
       sc.cell(a, b, o);
       const k = j * n + i, c = J.N++;

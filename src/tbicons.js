@@ -165,6 +165,8 @@ export const TRAY = {
     <circle cx="45" cy="42" r="14" fill="#686d70" stroke-width="6" stroke-dasharray="5 4"/><circle cx="45" cy="42" r="6" fill="#ffd049"/>${wheel(15,48,9)}`),
   reclaimer: wrap(`<path fill="#ef852f" d="M4 42V23H30V9H49V24H60V42Z"/><path fill="#b7e2ec" d="M33 22V12H46V22Z"/>
     <circle cx="32" cy="48" r="9" fill="#868b90" stroke-dasharray="3 2" stroke-width="5"/>${wheel(12,47,9)}${wheel(53,47,9)}`),
+  cabover: wrap(`<path fill="#078587" d="M3 38h38V17h17l4 10v17H3Z"/><path d="M46 20h10l3 10H46z" fill="#bde4fb"/><path d="M4 35h34M5 39h32" stroke="#eca537"/>${beacon(50,16)}${wheel(10,45,5)}${wheel(21,45,5)}${wheel(36,45,5)}${wheel(55,45,6)}`),
+  longnose: wrap(`<path fill="#bd3b21" d="M3 37h31V18h14v11l13 3v12H3Z"/><path d="M38 21h7v9h-7z" fill="#bde4fb"/><path d="M30 34V14" stroke-width="4"/><path d="M4 35h23" stroke="#eca537"/>${beacon(40,17)}${wheel(10,45,5)}${wheel(21,45,5)}${wheel(33,45,5)}${wheel(54,45,6)}`),
   bramble: wrap(`<path d="M6 52L12 31L25 41M58 52L52 31L39 41M16 58L23 40M48 58L41 40" fill="none" stroke-width="7" stroke-linecap="round"/>
     <path d="M14 33A18 22 0 0 1 50 33Z" fill="#a5f4e7"/>
     <path d="M32 32Q14 26 22 17Q31 16 32 32Q32 12 44 15Q43 28 32 32" fill="#80c529"/>

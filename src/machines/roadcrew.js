@@ -162,7 +162,7 @@ export class Spreader extends StripMachine {
   applyStrip(x,z) {
     const s=this.sand, g=s.materialAt(x,z);
     // Refill by driving the hopper across a gravel stockpile.
-    if((this.refilling || this.aggregate<CHIPS*.35) && this.aggregate<CHIPS && (g===KIND.gravel || g===KIND.cobbles) && s.pack[s.cellAt(x,z)]<115) {
+    if((this.refilling || this.aggregate<CHIPS*.35) && this.aggregate<CHIPS && (g===KIND.gravel || g===KIND.crushedstone) && s.pack[s.cellAt(x,z)]<115) {
       this.refilling=true;
       this.aggregate+=s.cutBelow(x,z,.20,s.heightAt(x,z)-.09,Math.min(.4,CHIPS-this.aggregate),this.mo);
       return;
