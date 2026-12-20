@@ -1,3 +1,4 @@
+import {operatorFor,arcSpeed,plannedSpeed,burden,trackScale,travelGear} from '../framework/operators.js';
 import {advanceChassis} from '../framework/chassis.js';
 import {forceState} from '../framework/forces.js';
 import {loadCentre} from '../framework/cargo.js';
@@ -75,7 +76,7 @@ export class Machine {
     this.recipe = opts.recipe;
     this.spec = spec;
     this.recipe = opts.recipe;
-    this.kind = spec.kind; this.label = spec.label; this.action = spec.action;
+    this.kind = spec.kind; this.operator=operatorFor(this); this.label = spec.label; this.action = spec.action;
     this.radius = spec.radius; this.halfSize = spec.halfSize; this.boxOffset = spec.boxOffset || { x: 0, y: 0, z: 0 };
     this.discs = spec.discs;
     this.capacity = spec.capacity || 0;
@@ -369,7 +370,7 @@ export class Machine {
     return true;
   }
   // the steps of a move: drive to the spot (the tools stay as they are; every job ends with them tucked in)
-  goPlan(p) { return [{ k: 'drive', x: p.x, z: p.z, tol: 0.5, ...(p.straight ? { straight: true } : {}), ...(p.face !== undefined ? { face: p.face, parking: Number.isFinite(p.face) && this.spec.steer==='wheel' && !this.trailer && !p.straight } : {}) }]; }
+  goPlan(p) { return [{ k: 'drive', x: p.x, z: p.z, tol: Number.isFinite(p.face)?.09:.5, ...(p.straight ? { straight: true } : {}), ...(p.face !== undefined ? { face: p.face, parking: Number.isFinite(p.face) && this.spec.steer==='wheel' && !this.trailer && !p.straight } : {}) }]; }
 
   // a painted Region (or an old outline polygon): plan the machine's job over exactly the painted cells.
   // Paint added while it is still working there joins the area, and only the new (or already worked) part is planned.
@@ -789,10 +790,12 @@ export class Machine {
         s.arrived = true; return 0;
       }
       let want = Math.atan2(dx, dz), dir = 1;
-      if (s.rev) { want += Math.PI; dir = -1; }
-      // a goal close behind: back to it rather than spin round (a skid steer backs further, unless it has to end up
-      // facing a set way: it works in short forward and back runs, row 49)
-      else if (!s.work && dist < (S.steer === 'skid' && s.face === undefined ? 5 : 2.5) && Math.abs(wrapAngle(want - this.heading)) > Math.PI * 0.65) { want += Math.PI; dir = -1; }
+      if(s.rev)dir=-1;
+      else if(!s.work&&!s.pass&&!s.leg){
+        dir=s.gear??=travelGear(this.operator,S,dist,Math.abs(wrapAngle(want-this.heading)),
+          s.face==null?null:wrapAngle(s.face-want),burden(this));
+      }
+      if(dir<0)want+=Math.PI;
       const e = wrapAngle(want - this.heading);
       if (Math.abs(e) > 0.12) { this.turnBy(Math.sign(e) * Math.min(Math.abs(e), dt * S.turnRate), s); return 0; }
       const v = Math.min(dist, dt * Math.min(speed, 0.35 + dist * 1.6));
@@ -860,8 +863,7 @@ export class Machine {
     // a backing leg whose goal is well in front (an earlier leg was cut short): just drive to it
     if (s.rev && lz > 1.0 && Math.abs(lx) < lz) s.rev = false;
     const dir = s.rev ? -1 : 1;
-    // going forward, steer the rear axle (the turning circles are level with it); backing, the reference point itself
-    const pz = s.rev ? 0 : S.pivot || 0;
+    const pz = dir*(S.pivot||0);
     if (s.rev) { lz = -lz; lx = -lx; }
     const ax = lx, az = lz - pz;
     const inCircle = 2 * Math.abs(ax) * R > 0.94 * (ax * ax + az * az);   // needs a tighter turn than the steering allows
@@ -897,7 +899,8 @@ export class Machine {
 
   // rotate in place (crawlers and skid steers)
   turnBy(dh, s) {
-    dh *= this.turnGrip;   // turning on the spot: the going counts, pulling away does not
+    dh *= this.turnGrip;
+    if(this.operator?.halfGauge && this.dt>0)dh*=trackScale(this.operator,this.spec,0,dh,this.dt,burden(this));   // turning on the spot: the going counts, pulling away does not
     if (this.collides(this.root.position.x, this.root.position.z, this.heading + dh)) { this.blockT += this.dt; return; }
     this.blockT = 0;
     this.heading = wrapAngle(this.heading + dh);
@@ -909,7 +912,20 @@ export class Machine {
   // move d along the heading (negative = backward) while turning by dh
   moveBy(d, dh, s, backing = false) {
     this.holdReason='';
-    d *= this.grip; dh *= this.grip;
+    d*=this.grip;dh*=this.grip;
+    // The trailer controller already applies its gear, load and steering limits.
+    if(this.operator && !this.trailer && this.dt>0 && Math.abs(d)>1e-9){
+      const op=this.operator,load=burden(this);
+      const scale=op.halfGauge ? trackScale(op,this.spec,d,dh,this.dt,load)
+        : Math.min(1,arcSpeed(op,this.spec,Math.sign(d),dh/d,load)*this.dt/Math.abs(d));
+      d*=scale;dh*=scale;
+    }
+    // Don't run past a steering or gear change on particularly firm ground.
+    const planned=s?.route?.[s.ri];
+    if(planned && Number.isFinite(s.rd) && !this.trailer && Math.abs(d)>1e-9){
+      const scale=Math.min(1,Math.max(0,Math.abs(planned.d)-s.rd)/Math.abs(d));
+      d*=scale;dh*=scale;
+    }
     // look ahead first (contact.js): slow for whatever is in the way, and give way to a machine with a better claim
     const k = traffic(this, d, dh, this.dt);
     const gw = this.giveWay && takeGiveWay(this);
@@ -942,9 +958,8 @@ export class Machine {
     }
     d *= k; dh *= k;
     const pos = this.root.position;
-    // All articulation stays at the fifth wheel in either gear. Rigid
-    // machines retain the original centre pivot when reversing.
-    const pivot=d>0 || this.trailer ? this.spec.pivot || 0 : 0;
+    // A gear change reverses travel, not the position of the axle.
+    const pivot=this.spec.pivot || 0;
     const next=advanceChassis(pos.x,pos.z,this.heading,d,dh,pivot,this._proposal??={});
     const nh=next.heading;
     const [nx,nz]=this.clampXZ(next.x,next.z);
@@ -966,7 +981,7 @@ export class Machine {
     this.v = moved;
     this.turn = dh;
     this.reversing = d < 0;
-    if (Math.abs(moved) > 1e-5) this.kappa = dh / moved;
+    if (Math.abs(d) > 1e-5) this.kappa = dh / d;
     this.travel += moved * (1 + this.slip * 1.5);   // spinning wheels turn faster than the machine goes
     this.trackMove(moved, dh);
     this.afterMove(Math.abs(moved), backing);
@@ -1141,12 +1156,13 @@ export class Machine {
         s.driveRate=0;return 0;
       }
       s.steered=s.ri;
-    }else if((s.parking || this.trailer) && s.shiftUntil>s.t)return 0;
+    }else if(s.shiftUntil>s.t)return 0;
     const dir = Math.sign(mv.d), rem = Math.abs(mv.d) - s.rd;
     // ease off toward a change of direction or the end
     let runLeft = rem;
     for (let j = s.ri + 1; j < rt.length && Math.sign(rt[j].d) === dir; j++) runLeft += Math.abs(rt[j].d);
-    let requested = dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3);
+    let requested=dt*Math.min(speed,.3+runLeft*1.3);
+    if(!this.trailer&&this.operator)requested=Math.min(requested,dt*plannedSpeed(this,s,runLeft));
     // A rig has its own reverse ratio, acceleration and axle stopping
     // distance. Feed the speed limit to it once, without a second gear cut.
     if(this.trailer && s.rear)requested=dt*speed;
@@ -1154,10 +1170,11 @@ export class Machine {
     const v = this.trailer ? requested : Math.min(rem,requested);
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
     if (moved === 0 && v > 1e-6) return 0;   // something in the way: the blocked logic above deals with it
-    s.rd += this.trailer ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
+    s.rd += Math.abs(this.axleTravel);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {
       s.ri++; s.rd = 0;
-      if((this.trailer||s.parking) && rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)s.shiftUntil=s.t+(this.spec.backing?.shift??.38);
+      if(rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)
+        s.shiftUntil=s.t+(this.spec.backing?.shift??(this.operator?.job==='shuttle'?.21:.38));
       // pushed off the plan (a bump, the edge, grip): plan again from here
       if (Math.hypot(pos.x - mv.x, pos.z - mv.z) > 0.45 || Math.abs(wrapAngle(mv.h - this.heading)) > 0.3 ||
           (this.trailer && Math.abs(wrapAngle(this.heading-this.towAngle-mv.bend))>.1)) s.route = null;

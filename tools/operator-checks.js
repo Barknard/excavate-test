@@ -5,6 +5,7 @@
 async (e,options)=>{
   const {sand:s,fleet:F}=e,all=[...F],rows=[],suites=options.suites;
   const {overlapAt}=await import('./src/contact.js');
+  const {operatorFor}=await import('./src/framework/operators.js');
   const {planRoute}=await import('./src/nav.js');
   const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),rad=x=>Math.abs(wrap(x));
   const rigs=all.filter(m=>m.trailer),parked=all.filter(m=>m.kind==='dumptruck'&&!m.trailer);
@@ -39,7 +40,10 @@ async (e,options)=>{
       }
       return original.call(this,step,rt,speed);
     };
-    const accept=m.goTo(goal,opts);
+    const command=m.root.position.clone().set(goal.x,4,goal.z);
+    const accept=m.goTo(command,opts);
+    const digging=m.kind==='excavator',spec=m.constructor.EX||m.spec;
+    let maxSpeed=0,maxSpin=0;
     let dir=0,changes=0,fwd=0,rev=0,peak=0,slip=0,hit=0,tries=0,straight=0,samples=0;
     let lastWheel=0,lastSteer=0,swaps=0,biggest=0,first=-1,wait=0,rest=0,longest=0,ms=0;
     const trace=[];
@@ -48,15 +52,18 @@ async (e,options)=>{
       const start=performance.now();
       F.mind.beginFrame(5);m.update(1/60,++frame/60);F.mind.scheduled=false;
       ms+=performance.now()-start;
-      const step=m.steps[0],a=m.heading;
+      const step=m.steps?.[0],a=m.heading;
+      const turnStep=rad(a-old);
+      maxSpin=Math.max(maxSpin,turnStep*60);
       if(step?.route&&!runs.includes(step.route))runs.push(step.route);
-      if(Math.abs(m.v)>.000001){
-        const d=m.axleTravel,h=t?m.tow.heading:a;
+      if(Math.abs(digging?m.exV:m.v)>.000001){
+        const d=digging?m.exV:m.axleTravel,h=t?m.tow.heading:a;
         if(first<0)first=samples;
         if(dir&&dir!==Math.sign(d))changes++;
         dir=Math.sign(d);
         if(dir>0)fwd+=Math.abs(d);else rev+=Math.abs(d);
-        const bend=rad(a-h),steer=m.turn/d;
+        const bend=rad(a-h),steer=wrap(a-old)/d;
+        maxSpeed=Math.max(maxSpeed,Math.abs(d)*60);
         peak=Math.max(peak,bend);
         straight=dir<0&&rad(h-opts.face)<.025&&bend<.036&&Math.abs(steer)<.012?straight+Math.abs(d):0;
         const turn=Math.sign(m.turn);
@@ -65,7 +72,7 @@ async (e,options)=>{
         if(t){
           const mid=prev.heading+wrap(h-prev.heading)/2;
           slip+=Math.abs((m.tow.x-prev.x)*Math.cos(mid)-(m.tow.z-prev.z)*Math.sin(mid));
-        }else{
+        }else if(spec.steer==='wheel'){
           const mid=old+wrap(a-old)/2,pivot=m.spec.pivot||0;
           slip+=Math.abs((m.root.position.x-oldX)*Math.cos(mid)-(m.root.position.z-oldZ)*Math.sin(mid)+2*pivot*Math.sin(wrap(a-old)/2));
         }
@@ -74,7 +81,7 @@ async (e,options)=>{
         if(samples%20===0)trace.push([samples,m.root.position.x,m.root.position.z,a,h,d,steer]);
       }else{wait++;longest=Math.max(longest,++rest);}
       tries=Math.max(tries,step?.routeTries||0);
-      if(samples>3&&!m.steps.length&&!m.orders.length&&!m.target&&!m.drive)break;
+      if(samples>3&&!m.steps?.length&&!m.orders.length&&!m.target&&!m.drive)break;
     }
     if(reference)m.takeRoute=original;
     const heading=m.heading,tail=t?m.towAngle:heading;
@@ -82,7 +89,7 @@ async (e,options)=>{
     const yaw=opts.face==null?0:rad(tail-opts.face),bend=rad(heading-tail);
     const ok=!!accept&&err<.36&&yaw<.08&&bend<.1&&slip<.007&&samples<9000&&hit<.01&&(!reference||used);
     const paths=runs.map(rt=>rt.map(({k,d})=>[d,k]));
-    const result={id,ok,err,yaw,bend,hit,slip,peak,straight,fwd,rev,changes,swaps,biggest,tries,seconds:(samples+1)/60,first:first/60,wait:wait/60,longest:longest/60,ms,paths,trace};
+    const result={id,ok,maxSpeed,maxSpin,err,yaw,bend,hit,slip,peak,straight,fwd,rev,changes,swaps,biggest,tries,seconds:(samples+1)/60,first:first/60,wait:wait/60,longest:longest/60,ms,paths,trace};
     rows.push(result);return result;
   }
   if(suites.includes('alley'))for(const m of rigs){
@@ -104,6 +111,25 @@ async (e,options)=>{
     const a=test('optimizer',ref),b=test('operator',null);
     b.ratio=(b.fwd+b.rev)/(a.fwd+a.rev);b.timeRatio=b.seconds/a.seconds;
     b.ok&&=b.ratio<1.15&&b.timeRatio<1.15&&b.changes<=1&&b.tries===1;
+  }
+  if(suites.includes('fleet')){
+    for(const m of all){
+      const op=operatorFor(m);
+      if(!op)throw Error('Missing operator '+m.kind);
+      if(op.steering==='stationary'){
+        rows.push({id:m.kind,ok:m.kind==='crane'&&!m.drive});continue;
+      }
+      F.splice(0,F.length,m);
+      const label=m.spec?.label||m.kind;
+      const targets=[[4,12,.4],[-4,12,-.4],[0,-3,0]];
+      for(const [x,z,face] of targets){
+        reset(m);F.mind.routes.clear();
+        const r=measure(m,label+' '+x+'/'+z,{x,z},{face});
+        r.steering=op.steering;
+        r.ok&&=m.operator===op&&r.changes<=1;
+        if(z<0)r.ok&&=r.fwd<.1&&r.rev>2.6;
+      }
+    }
   }
   F.splice(0,F.length,...all);
   return rows;

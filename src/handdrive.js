@@ -1,3 +1,4 @@
+import {operators,trackScale,burden} from './framework/operators.js';
 // Row 107 (Eddie: "possible to let me drive any vehicle manually with the arrow keys if i have it highlighted?").
 // With a machine picked, the arrow keys drive it: up forward, down back, left and right steer. Wheeled machines steer
 // round their own turning circle (spec.turnR, the rear axle following, backing turns the other way as a real one does);
@@ -27,8 +28,6 @@ const toward = (v, to, up, down, dt) => {
 const THR_UP = 2.2, THR_DOWN = 3.5;
 // the steering wheel: about a third of a second from straight to full lock, back to straight a little quicker
 const STEER_UP = 3, STEER_DOWN = 4.5;
-// wheeled machines back up at three quarters of their speed (as their routes do: profile.js DRIVE.revK)
-const REV_WHEEL = 0.75;
 // how far (m) or how much turning (rad) makes a job start its part again from the new spot when let go
 const MOVED = 1.2, TURNED = 0.6;
 const EX_SPEED = 1.6, EX_TURN = 1.4;   // the excavator's own (excavator.js updateDrive)
@@ -92,7 +91,8 @@ export class HandDrive {
     m.drive = this.thr ? st : null;
     let load = 0.25;
     if (this.thr) {
-      const sp = S.speed * (this.thr < 0 && wheel ? REV_WHEEL : 1);
+      // The shared motion controller owns reverse speed for each chassis.
+      const sp = S.speed;
       const d = this.thr * sp * dt;
       const dh = wheel ? d * this.steer / S.turnR : this.steer * (S.turnRate || 1) * dt * 0.6;   // (tracks: left turns it left, going either way)
       const h0 = m.heading, x0 = pos.x, z0 = pos.z;
@@ -128,7 +128,7 @@ export class HandDrive {
     }
     if (this.steer && Math.abs(this.thr) < 0.2) {
       // turning on the spot
-      const st = this.steer * EX_TURN * dt;
+      const st = this.steer * EX_TURN * dt*(1-.28*burden(m));
       if (blocked(m, pos.x, pos.z, m.heading + st)) m.blockT = (m.blockT || 0) + dt;
       else {
         m.blockT = 0; m.heading += st; m.turnTracks(st); movedNow(m);
@@ -138,8 +138,10 @@ export class HandDrive {
       const dir = Math.sign(this.thr);
       m.feelTraction(dir, pv);
       let v = Math.abs(this.thr) * EX_SPEED * dt * m.grip;
-      v *= traffic(m, v * dir, 0, dt);
-      const nh = m.heading + this.steer * EX_TURN * dt * 0.5;
+      const dh=this.steer*EX_TURN*dt*.5;
+      const scale=trackScale(operators.excavator,m.constructor.EX,v*dir,dh,dt,burden(m))*traffic(m,v*dir,dh,dt);
+      v*=scale;
+      const nh=m.heading+dh*scale;
       if (v > 1e-6 && blocked(m, pos.x + Math.sin(nh) * v * dir, pos.z + Math.cos(nh) * v * dir, nh)) {
         if (!m.blockT) bump(m, m.blocker, m.spd || 0);
         m.blockT = (m.blockT || 0) + dt;
@@ -154,8 +156,7 @@ export class HandDrive {
         this.pv = v * dir;
         pos.x += Math.sin(m.heading) * v * dir;
         pos.z += Math.cos(m.heading) * v * dir;
-        m.trackOffset[0] += v * dir; m.trackOffset[1] += v * dir;
-        m.prints(v, v);
+        m.turnTracks(dh*scale,v*dir);
         this.moved += v;
         moving = 1;
       }

@@ -1,3 +1,4 @@
+import {steerFront} from '../framework/operators.js';
 import {stream} from '../framework/streams.js';
 const simDice=stream('machines/backhoe');
 import { transferLoad, emptyAt, inventory, roomFor } from '../framework/cargo.js';
@@ -538,9 +539,7 @@ export class Backhoe extends Machine {
   }
 
   animate(dt) {
-    const st = clamp(Math.atan(1.6 * this.kappa), -0.5, 0.5);
-    this.steerVis += (st - this.steerVis) * Math.min(1, dt * 5);
-    this.wFL.rotation.y = this.wFR.rotation.y = this.steerVis;
+    steerFront(this,dt);
     this.spins[0].rotation.x = this.spins[1].rotation.x = this.travel / 0.34;
     this.wR.rotation.x = this.travel / 0.52;
     if (this.state === 'sleeping' || this.state === 'waking' || this.state === 'driving' || this.state === 'parking') {

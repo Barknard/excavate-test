@@ -39,7 +39,10 @@ with sync_playwright() as p:
  try:
 
   for valley in [False,True]:
-   load(valley)
+   flags='&seed=123'
+   if 'chips' in sys.argv:flags+='&chips=1'
+   if 'forge' in sys.argv:flags+='&forge=1'
+   load(valley,flags)
    page.set_default_timeout(115000)
    if 'operators' in sys.argv:
     options=dict(suites=sys.argv[sys.argv.index('operators')+1].split(','))

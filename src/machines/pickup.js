@@ -1,3 +1,4 @@
+import {steerFront} from '../framework/operators.js';
 import { emblem as fleetBadge, wordmark as fleetName } from '../detail.js';
 import * as THREE from 'three';
 import { Machine } from './machine.js';
@@ -31,7 +32,7 @@ import { addWinch } from '../winch.js';
 //                       foreman's findings (foreman.js newFound) and whether every stop was looked at
 //   surveying (the survey under way, or null)       found (the findings so far)
 const PICK = {
-  kind: 'pickup', label: 'Site Pickup', action: 'survey', steer: 'wheel', speed: 2.7, turnR: 2.4, helps: false, capacity: 0,
+  kind: 'pickup', label: 'Site Pickup', action: 'survey', steer: 'wheel', speed: 2.7, turnR: 2.4, pivot: -1.05, helps: false, capacity: 0,
   radius: 2.1, halfSize: { x: 1.0, y: 2.26, z: 2.12 }, boxOffset: { x: 0, y: 0, z: 0.08 },
   discs: [[1.0, 0.98], [-0.92, 0.98]], foot: { l: 1.1, w: 0.84 },
   voice: { pitch: 1.12, gain: 0.34, kind: 'diesel' },
@@ -135,9 +136,7 @@ export class PickupTruck extends Machine {
   }
 
   animate(dt) {
-    const st = clamp(Math.atan(2.2 * this.kappa), -0.55, 0.55);
-    this.steerVis += (st - this.steerVis) * Math.min(1, dt * 5);
-    this.wFL.rotation.y = this.wFR.rotation.y = this.steerVis;
+    steerFront(this,dt);
     const a = this.travel / WR;
     for (const w of this.spins) w.rotation.x = a;
     this.ringTick(dt);

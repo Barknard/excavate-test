@@ -1,6 +1,6 @@
 // Route planning for wheeled machines: a small search over forward and reverse arcs (hybrid A*), so a truck
 // picks the way a driver would: pull forward, back up on the right lock, three-point turn, reverse into a spot.
-// The moves copy Machine.moveBy (articulated carriers pivot at the drive axles in both gears),
+// The moves copy Machine.moveBy (steering geometry is identical in both gears),
 // so a planned route replays on the sand the way it was planned.
 import { HITCH } from './framework/hitch.js';
 import { backingPaths, dockPaths, parkingPaths, tangentPaths, trailerYaw, throughPaths, driveCost } from './rig.js';
@@ -14,8 +14,8 @@ const TAU = Math.PI * 2;
 const wrap = (a) => { a = (a + Math.PI) % TAU; return a < 0 ? a + Math.PI : a - Math.PI; };
 
 // one move of signed length d with heading change d*k, from (x, z, h), exactly as moveBy does it in small slices
-export function advance(x, z, h, d, k, pivot, slices = SUB, articulated=false) {
-  const pz = d > 0 || articulated ? pivot : 0, sd = d / slices;
+export function advance(x, z, h, d, k, pivot=0, slices = SUB) {
+  const pz = pivot, sd = d / slices;
   // each slice starts at the heading the last one ended on, so its sine and cosine carry over (four calls a slice, not six)
   let sh = Math.sin(h), ch = Math.cos(h);
   for (let i = 0; i < slices; i++) {
@@ -340,15 +340,14 @@ export function* routeSearch(m, goal, opts = {}) {
         // back onto the spot on one steady lock: try a few locks, and stop where the tail passes over the spot
         const had = n.dir < 0 ? n.run : 0;
         for (const k of rearKs) {
-          let x = n.x, z = n.z, h = n.h, bestE = 1e9, bestL = 0, sh, ch;
+          // Integrate the axle group and project from it to the tail.
+          let x=n.x+pivot*Math.sin(n.h),z=n.z+pivot*Math.cos(n.h);
+          let h=n.h,bestE=1e9,bestL=0,sh,ch;
           for (let L = 0.1; L <= 7.01; L += 0.1) {
-            // advance(x, z, h, -0.1, k, 0, 1) written out: backing turns about the middle, so its pivot terms are zero and
-            // drop out, and the heading's sine and cosine serve the tail's distance too (this loop runs thousands of times
-            // a search; two calls a step instead of eight, and no new array)
             const dh = -0.1 * k, mh = h + dh / 2;
             x += Math.sin(mh) * -0.1; z += Math.cos(mh) * -0.1;
             h = wrap(h + dh); sh = Math.sin(h); ch = Math.cos(h);
-            const e = Math.hypot(x - sh * reach - gx, z - ch * reach - gz);
+            const e = Math.hypot(x-sh*(reach+pivot)-gx,z-ch*(reach+pivot)-gz);
             if (e < bestE) { bestE = e; bestL = L; } else if (e > bestE + 0.5) break;
           }
           if (bestE > tol * 0.8 || had + bestL < minRun) continue;
@@ -359,14 +358,16 @@ export function* routeSearch(m, goal, opts = {}) {
       }
       const dx = gx - n.x, dz = gz - n.z;
       const lx = dx * Math.cos(n.h) - dz * Math.sin(n.h), lz = dx * Math.sin(n.h) + dz * Math.cos(n.h);
-      const L2 = lx * lx + lz * lz;
-      if (L2 > 16 || lz * dir < 0.2) continue;
-      // the arc through the goal tangent to the heading (curvature of the centre's path; near enough for the axle too)
-      let k = 2 * lx / L2;
-      if (Math.abs(k) > 1 / R) continue;
-      const ang = Math.abs(k) > 1e-4 ? 2 * Math.asin(Math.min(1, Math.sqrt(L2) * Math.abs(k) / 2)) : 0;
-      const L = Math.abs(k) > 1e-4 ? ang / Math.abs(k) : Math.sqrt(L2);
-      const r = tryArc(n, dir * L, k);
+      // The waypoint is the body origin. Its circle is concentric
+      // with the pivot's circle, but has a different radius.
+      const norm=lx*lx+lz*lz-2*pivot*lz;
+      if(lx*lx+lz*lz>16 || lz*dir<.2 || Math.abs(norm)<1e-7)continue;
+      const k=2*lx/norm;
+      if(Math.abs(k)>1/R)continue;
+      const angle=Math.atan2(k*(lz-pivot*lx*k),1-k*lx+k*k*pivot*(pivot-lz));
+      const d=Math.abs(k)<1e-6?lz:angle/k;
+      if(d*dir<=0||Math.abs(d)>6.5)continue;
+      const r=tryArc(n,d,k);
       if (r) return r;
     }
     return null;
@@ -375,7 +376,7 @@ export function* routeSearch(m, goal, opts = {}) {
     const pieces = Math.max(1, Math.ceil(Math.abs(d) / 0.35));
     let x = n.x, z = n.z, h = n.h, pp = n.pen, trailer=n;
     for (let i = 0; i < pieces; i++) {
-      [x, z, h] = advance(x, z, h, d / pieces, k, pivot, 2, !!rig);
+      [x, z, h] = advance(x, z, h, d / pieces, k, pivot, 2);
       if(rig && !(trailer=project(trailer,x,z,h)))return null;
       if (!inside(x, z)) return null;
       const q = pen(x, z, h);
@@ -447,10 +448,10 @@ export function* routeSearch(m, goal, opts = {}) {
     }
   }
   if(!rig && goal.parking && !goalTaken){
-    const options=[...parkingPaths(start,goal,R),...tangentPaths(start,goal,R,pivot)];
+    const options=[...parkingPaths(start,goal,R,pivot),...tangentPaths(start,goal,R,pivot)];
     options.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
     for(const path of options){
-      if(driveCost(path,R)>Math.max(5.5*R,2*bestH+4))continue;
+      if(driveCost(path,R)>Math.max(7*R,2*bestH+4))continue;
       if(opts.sliceMs&&clock()>=until){yield null;until=clock()+opts.sliceMs;}
       if((found=replay(start,path)))break;
     }
@@ -604,7 +605,7 @@ export function* routeSearch(m, goal, opts = {}) {
     if (hh < 4.5) { const s = shot(n); if (s) { found = s; break; } }
     for (const dir of [1, -1]) for (const k of ks) {
       const d = dir * STEP;
-      const [x, z, h] = advance(n.x, n.z, n.h, d, k, pivot, SUB, !!rig);
+      const [x, z, h] = advance(n.x, n.z, n.h, d, k, pivot, SUB);
       const trailer=rig && project(n,x,z,h);
       if(rig && !trailer)continue;
       if (!inside(x, z)) continue;
@@ -653,7 +654,7 @@ export function* routeSearch(m, goal, opts = {}) {
     for(const mv of out){
       const pieces=Math.ceil(Math.abs(mv.d)/.65);
       for(let j=0;j<pieces;j++){
-        const [x,z,h]=advance(n.x,n.z,n.h,mv.d/pieces,mv.k,pivot,4,true);
+        const [x,z,h]=advance(n.x,n.z,n.h,mv.d/pieces,mv.k,pivot,4);
         n=project(n,x,z,h);
         if(!n)break;
         penObs(x,z,h);

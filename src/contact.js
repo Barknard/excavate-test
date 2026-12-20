@@ -664,7 +664,7 @@ function ahead(m, dir, kap) {
   if (!near) for (const o of props(m.fleet)) { const op = o.root.position, e = R + (o.ext || 1); if (Math.abs(op.x - p.x) < e && Math.abs(op.z - p.z) < e) { near = true; break; } }
   if (!near) return null;
   const base = overlapAt(m, p.x, p.z, h, 0.12);
-  const pivot=(dir>0||m.trailer)?m.spec?.pivot||0:0;
+  const pivot=m.spec?.pivot||0;
   const route=m.kf>0&&m.esc?null:m.drive;
   const sample=m._approachPose??={};
   for (const look of [0.45, 0.9, 1.5, LOOK]) {
@@ -767,7 +767,7 @@ function turnout(m,o,ux,uz,along,pref){
   let best=null,cost=Infinity;
   for(const dir of [1,-1])for(const turn of [0,pref,-pref]){
     const k=turn*Math.sign(side||1)/R;
-    const pivot=dir>0||T?m.spec.pivot||0:0;
+    const pivot=m.spec.pivot||0;
     const bend0=T?m.heading-m.towAngle:0,path=[];
     let x=p.x,z=p.z,h=m.heading,a=m.towAngle,dist=0;
     const corner=k?Math.min(.82*R,T&&dir<0?.46*R:Infinity):0;

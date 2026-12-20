@@ -1,3 +1,4 @@
+import {steerFront} from '../framework/operators.js';
 import {stream} from '../framework/streams.js';
 const simDice=stream('machines/grader');
 import {beginBite} from '../materials.js';
@@ -243,9 +244,7 @@ export class MotorGrader extends Machine {
   animate(dt) {
     this.blade.position.y = 0.02 + this.bladeT * 0.25;
     this.blade.rotation.y = this.bladeYaw;
-    const st = clamp(Math.atan(2.9 * this.kappa), -0.5, 0.5);
-    this.steerVis += (st - this.steerVis) * Math.min(1, dt * 5);
-    this.wFL.rotation.y = this.wFR.rotation.y = this.steerVis;
+    steerFront(this,dt);
     const a = this.travel / 0.4;
     for (const w of this.spins) w.rotation.x = a;
   }

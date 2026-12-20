@@ -1,3 +1,4 @@
+import {operatorFor,travelGear} from '../framework/operators.js';
 // Row 104: one profile per machine, for the router and the job planner (crew lane): how big it is, how fast it goes
 // forward and back, how quickly it gets going and stops, how it turns (a turning circle for wheels, a turn on the spot
 // for tracks and skid steers), how soon a tap gets it moving, what slopes and wet ground it can take, and what its
@@ -36,7 +37,7 @@ export const PROFILE_VERSION = 1;
 // by profilecheck, so a change to the driving that is not made here shows up as drift
 export const DRIVE = {
   ease: { track: [0.35, 1.6], skid: [0.35, 1.6], wheel: [0.3, 1.3] },   // speed near the end: a + dist * k (m/s)
-  revK: { wheel: 0.75, track: 1, skid: 1 },   // backing speed against forward (wheeled routes back at 3/4)
+  revK: { wheel: 0.75, track: 1, skid: 1 },   // fallback for tooling with no identified chassis
   thr0: 0.2, thrK: 2.2,                       // pulling away: from thr0 of full speed, rising thrK / heavy a second
   tol: { wheel: 0, track: 0.12, skid: 0.12 },   // where it stops short of the goal (a wheeled route runs to its end)
   aim: 0.12,                                  // tracks: turn on the spot until within this of the way (rad)
@@ -70,7 +71,7 @@ export function profileOf(m) {
   const kind = kindOf(m);
   const key=m.spec?.tipper?m.spec.look:kind;
   if (cache.has(key)) return cache.get(key);
-  const S = m.spec || {}, D = driveSpec(m);
+  const S = m.spec || {}, D = driveSpec(m),operator=operatorFor(m);
   const H0 = m.heft || new Heft(HEFT[kind] || {}), hl = (m.heftSpec && m.heftSpec.load) ?? (HEFT[kind] && HEFT[kind].load) ?? D.load ?? 0;
   const hs = { mass: H0.mass0, spread: H0.spread, track: H0.track, tread: H0.tread, load: hl };
   const box = S.halfSize || m.halfSize, off = S.boxOffset || m.boxOffset || { x: 0, z: 0 };
@@ -88,7 +89,8 @@ export function profileOf(m) {
     },
     drive: {
       speed: D.speed,                                       // top speed on flat dry going (m/s)
-      reverse: D.speed * (S.backing?.ratio??1) * (DRIVE.revK[steer] ?? 1),          // backing
+      operator,
+      reverse: D.speed * (operator?.reverse ?? DRIVE.revK[steer] ?? 1),          // backing
       turnR: D.turnR,                                       // wheels: tightest turning circle's radius (m)
       turnRate: D.turnRate,                                 // tracks, skid steers: turning on the spot (rad/s)
       pivot: D.pivot,                                       // where along it the rear axle turns about (m)
@@ -150,7 +152,7 @@ const sinOf = (grade) => grade / Math.sqrt(1 + grade * grade);
 // the going's share of top speed (Heft.base: 0 where it stalls)
 function baseOn(p, opts) {
   const H = settle(p, opts, sinOf(opts.slope || 0));
-  return H.stall > 0.5 ? 0 : H.base;
+  return H.stall > 0.5 ? 0 : Math.min(1,H.base);
 }
 export function speedOn(p, opts = {}) {
   return (opts.reverse ? p.drive.reverse : p.drive.speed) * baseOn(p, opts);
@@ -200,8 +202,12 @@ export function driveTime(p, path, opts = {}) {
   for (let i = 1; i < path.length; i++) {
     const dx = path[i][0] - path[i - 1][0], dz = path[i][1] - path[i - 1][1], d = Math.hypot(dx, dz);
     if (d < 1e-6) continue;
-    const want = Math.atan2(dx, dz);
+    let want = Math.atan2(dx, dz),speed=p.drive.speed;
     if (h !== undefined) {
+      const angle=Math.abs(Math.atan2(Math.sin(want-h),Math.cos(want-h)));
+      if(travelGear(p.drive.operator,p.drive,d,angle,null,Math.min(1,opts.loaded||0))<0){
+        want+=Math.PI;speed=p.drive.reverse;
+      }
       let e = want - h;
       while (e > Math.PI) e -= Math.PI * 2;
       while (e < -Math.PI) e += Math.PI * 2;
@@ -214,7 +220,7 @@ export function driveTime(p, path, opts = {}) {
         t += (Math.abs(e) * R - cut) / v;
       }
     }
-    t += runTime(p, d, p.drive.speed, base);
+    t += runTime(p, d, speed, base);
     h = want;
   }
   return t;

@@ -1,3 +1,4 @@
+import {operators,operatorFor,trackScale,travelGear,burden} from './framework/operators.js';
 import {forceState} from './framework/forces.js';
 import {stream} from './framework/streams.js';
 const simDice=stream('excavator');
@@ -48,7 +49,7 @@ const SWING_HANG = 0.95, SWING_RATE = 2.4;
 const BOULDER_PAD = 0.06;   // row 66: the bucket keeps this much clear of a standing boulder
 const EX_WAKE_GO = 0.6, WAKE_GO_X = 0.35;
 const HOLD_TUCK = { r: 1.9, y: 2.4, th: -2.9 };   // (row 66: tucked in closer, r 1.6, the bucket came 0.7 m into the cab)
-const TRACK_X = 0.95, TRACK_R = 0.3, TRACK_A = 1.28;
+const TRACK_X = operators.excavator.halfGauge, TRACK_R = 0.3, TRACK_A = 1.28;
 const CAPACITY = 46; // bucket volume in sand-cell units (a big, satisfying scoop)
 const TEETH = new THREE.Vector3(0, -0.15, 0.95);   // tooth tips, bucket frame
 const CUTTER = new THREE.Vector3(0, -0.05, 0.55);  // middle of the bucket mouth, bucket frame
@@ -177,7 +178,7 @@ export class Excavator {
     this.recipe = recipe;
     this.terrain = terrain || null;
     // shared machine API (see vehicles.js)
-    this.kind = 'excavator'; this.label = 'Excavator'; this.action = 'dig';
+    this.kind = 'excavator'; this.operator=operatorFor(this); this.label = 'Excavator'; this.action = 'dig';
     this.radius = 2.0; this.halfSize = { x: 1.45, y: 2.25, z: 2.0 }; this.boxOffset = { x: 0, y: 0, z: 0.1 };
     this.selected = false; this.fleet = null; this.feedsTrucks = true;
     this.orders = [];        // dig spots waiting their turn (taps and marked areas)
@@ -1215,7 +1216,7 @@ export class Excavator {
       if (want !== undefined) {
         const e = wrapAngle(want - this.heading);
         if (Math.abs(e) > 0.04) {
-          const st = Math.sign(e) * Math.min(Math.abs(e), dt * EX.turnRate);
+          const st = Math.sign(e) * Math.min(Math.abs(e), dt * EX.turnRate*(1-.28*burden(this)));
           if (blocked(this, pos.x, pos.z, this.heading + st)) { this.blockT = (this.blockT || 0) + dt; return { moving: 0, arrived: false }; }
           this.blockT = 0;
           this.heading += st;
@@ -1228,11 +1229,17 @@ export class Excavator {
       return { moving: 0, arrived: true };
     }
     let want = Math.atan2(dx, dz);
-    let dir = 1;
-    if (Math.abs(wrapAngle(want - this.heading)) > Math.PI * 0.6) { want = wrapAngle(want + Math.PI); dir = -1; }
+    // Reconsider at a detour or new target, never flip halfway down a leg.
+    if(goal.gearX!==gx||goal.gearZ!==gz){
+      goal.gearX=gx;goal.gearZ=gz;
+      goal.gear=travelGear(this.operator,EX,dist,Math.abs(wrapAngle(want-this.heading)),
+        goal.finalHeading==null?null:wrapAngle(goal.finalHeading-want),burden(this));
+    }
+    const dir=goal.gear||1;
+    if(dir<0)want=wrapAngle(want+Math.PI);
     const e = wrapAngle(want - this.heading);
     if (Math.abs(e) > 0.1) {
-      const st = Math.sign(e) * Math.min(Math.abs(e), dt * EX.turnRate);
+      const st = Math.sign(e) * Math.min(Math.abs(e), dt * EX.turnRate*(1-.28*burden(this)));
       if (blocked(this, pos.x, pos.z, this.heading + st)) this.blockT = (this.blockT || 0) + dt;
       else {
         this.blockT = 0;
@@ -1245,8 +1252,10 @@ export class Excavator {
       this.feelTraction(dir, pv);
       let v = Math.min(dist,dt*Math.sqrt(.05+2*this.forces.brake*dist), dt * EX.speed * this.grip / (1 + 0.12 * payload(this, materialTypes, CAPACITY)));
       // look ahead (slow for what is in the way, or wait for a machine with a better claim), then the move rule
-      v *= traffic(this, v * dir, 0, dt);
-      const nh = this.heading + e * Math.min(1, dt * 4);
+      const change=e*Math.min(1,dt*4);
+      const scale=trackScale(this.operator,EX,v*dir,change,dt,burden(this))*traffic(this,v*dir,change,dt);
+      v*=scale;
+      const nh=this.heading+change*scale;
       if (v > 1e-6 && (blocked(this, pos.x + Math.sin(nh) * v * dir, pos.z + Math.cos(nh) * v * dir, nh))) {
         if (!this.blockT) bump(this, this.blocker, this.spd || 0);
         this.blockT = (this.blockT || 0) + dt;
@@ -1260,8 +1269,8 @@ export class Excavator {
       this.exV = v * dir;
       pos.x += Math.sin(this.heading) * v * dir;
       pos.z += Math.cos(this.heading) * v * dir;
-      this.trackOffset[0] += v * dir; this.trackOffset[1] += v * dir;
-      this.prints(v, v);this.fleet?.environment?.traffic(this,v);
+      this.turnTracks(change*scale,v*dir);
+      this.fleet?.environment?.traffic(this,v);
       moving = 1;
       // tracks press the sand under them
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -1349,10 +1358,11 @@ export class Excavator {
     return [best[0], best[1]];
   }
 
-  turnTracks(st) {
-    const d = st * TRACK_X;
-    this.trackOffset[0] -= d; this.trackOffset[1] += d;
-    this.prints(-d, d);
+  turnTracks(st,travel=0) {
+    // Shoes are stored at -X then +X. Their travel is v - x * yaw.
+    const dl=travel+st*TRACK_X,dr=travel-st*TRACK_X;
+    this.trackOffset[0]+=dl;this.trackOffset[1]+=dr;
+    this.prints(dl,dr);
   }
 
   // track-shoe prints and a little groove pressed into the sand under each track

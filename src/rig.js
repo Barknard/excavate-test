@@ -340,9 +340,10 @@ export function driveCost(path,R){
 // Local solution for a facing waypoint on a rigid chassis. Each S bend
 // spends part of the lateral displacement. Close the longitudinal error
 // by varying that split before considering a straight at the gear change.
-export function parkingPaths(start,goal,R) {
+export function parkingPaths(start,goal,R,pivot=0) {
   const dx=goal.x-start.x,dz=goal.z-start.z,c=Math.cos(start.h),s=Math.sin(start.h);
-  const x=dx*c-dz*s,z=dx*s+dz*c,side=Math.sign(x)||1;
+  const angle=goal.face-start.h;
+  const x=dx*c-dz*s+pivot*Math.sin(angle),z=dx*s+dz*c+pivot*(Math.cos(angle)-1),side=Math.sign(x)||1;
   const yaw=side*wrap(goal.face-start.h),width=Math.abs(x),paths=[];
   if(!Number.isFinite(yaw)||Math.abs(yaw)>.74||width>3*R||R<=0)return paths;
   const C=Math.cos(yaw),S=Math.sin(yaw);
@@ -376,7 +377,7 @@ export function tangentPaths(start,goal,R,pivot=0,allowReverse=true){
     return [q.x+offset*Math.sin(h)+r*Math.cos(h),q.z+offset*Math.cos(h)-r*Math.sin(h)];
   }
   for(const dir of allowReverse?[1,-1]:[1]){
-    const off=dir>0?pivot:0;
+    const off=pivot;
     for(const i of [1,-1])for(const j of [1,-1]){
       const [x,z]=centre(start,start.h,off,i*R),[X,Z]=centre(goal,goal.face,off,j*R);
       const dx=X-x,dz=Z-z,w=(j-i)*R,len2=dx*dx+dz*dz-w*w;
