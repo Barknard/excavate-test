@@ -210,12 +210,14 @@ export const Articulated=Base=>class extends Base {
       }
     }
     const curve=Math.min(1,Math.abs(dh/Math.max(.00001,Math.abs(d)))*this.spec.turnR);
+    let rolling=0;
     let share=(d<0?this.spec.backing.ratio:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
     // Ease speed at the inside corner without changing the requested curvature.
     share/=1+Math.max(0,Math.abs(bend)-1.06)*1.45;
+    const cruise=mv ? Math.abs(d)*share : 0;
     if(mv && Math.sign(d)===Math.sign(mv.d)){
       const rem=Math.max(0,Math.abs(mv.d)-s.rd);
-      if(s.rear && this.dt>0){
+      if(this.dt>0){
         const gear=Math.sign(d);
         // Brake to rest for a direction change or a steering change that
         // must be made while stationary. Carry speed across smooth joins.
@@ -231,6 +233,10 @@ export const Articulated=Base=>class extends Base {
         const safe=Math.sqrt(2*brake*stopping);
         const v=Math.min(limit,(s.driveRate||0)+launch*this.dt,safe);
         share=v*this.dt/Math.max(Math.abs(d),1e-9);
+        // Finishing a short ramp sample may use a fraction of the tick.
+        // Preserve the commanded speed into the next sample. A real
+        // traffic stop still zeroes it. Never accelerate across a shift.
+        if(stopping>rem && rem<Math.abs(d)*share*this.grip)rolling=v;
       }
       share=Math.min(share,rem/Math.max(1e-9,Math.abs(d)*this.grip));
     }
@@ -249,9 +255,10 @@ export const Articulated=Base=>class extends Base {
     if(Math.abs(next)>HITCH.stop && Math.abs(next)>Math.abs(bend)){
       this.v=this.turn=0;this.blockT+=this.dt;return 0;
     }
-    const moved=super.moveBy(d*share,steer,s,back);
-    if(mv && s.rear && this.dt>0)s.driveRate=moved?
-      Math.abs(this.axleTravel)/(this.dt*Math.max(.05,this.grip)):0;
+    const moved=super.moveBy(d*share,steer,s,back,cruise);
+    if(rolling && Math.abs(this.axleTravel)+1e-6<Math.abs(ds*this.grip))rolling=0;
+    if(mv && this.dt>0)s.driveRate=moved?
+      Math.max(rolling,Math.abs(this.axleTravel)/(this.dt*Math.max(.05,this.grip))):0;
     if(moved){
       if(mv?.d<0 && d<0){
         advanceReference(s.reference,this.axleTravel,mv.k);

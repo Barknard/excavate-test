@@ -1,5 +1,6 @@
 import {holdText} from './framework/obstruction.js';
-import {along,heading,distance,travelTime} from './framework/schedule.js';
+import {routeSeconds} from './framework/operators.js';
+import {along,heading,distance} from './framework/schedule.js';
 import {itinerary,pose,sweep} from './dispatch.js';
 import {pullLine} from './trenching.js';
 import {sample} from './roadline.js';
@@ -92,7 +93,7 @@ function* fieldTrip(job,m,poses){
     if(!approach)continue;
     const leave=yield* itinerary(m,exit,home,poses);
     if(!leave)continue;
-    const seconds=travelTime([...approach,...work,...leave],m.spec.speed);
+    const seconds=routeSeconds(m,approach)+routeSeconds(m,work,1.68)+routeSeconds(m,leave);
     const marks=pit?[0,-.86,.86,-.43,.43,0].map(side=>({...along(p,h,0,side),dir:[Math.sin(h),Math.cos(h)]})):
       [plant?{...p,to:field.end}:{...p}];
     for(const mark of marks)mark.y=s.heightAt(mark.x,mark.z);
@@ -214,7 +215,7 @@ function* planSpoil(job,poses){
         job.crew.set('dumptruck',m);job.field.spoilSide=-side;
         job.field.stock=tip;job.field.bay=bay;
         dig.leave=pullout;
-        const seconds=travelTime([...empty,...approach,...leave],m.spec.speed);
+        const seconds=routeSeconds(m,empty)+routeSeconds(m,approach)+routeSeconds(m,leave);
         return {home,bay,empty,entry,exit:entry,approach,work:[],leave,marks:[tip],seconds};
       }
       yield;

@@ -1,5 +1,6 @@
 import {holdText} from './framework/obstruction.js';
-import {angle,along,distance,heading,toolCourse,travelTime} from './framework/schedule.js';
+import {routeSeconds} from './framework/operators.js';
+import {angle,along,distance,heading,toolCourse} from './framework/schedule.js';
 import {routeSearch,advance} from './nav.js';
 import {feet,askAside} from './contact.js';
 import {forceState} from './framework/forces.js';
@@ -41,7 +42,7 @@ export function sweep(m,from,route){
   for(const mv of route){
     const n=Math.ceil(Math.abs(mv.d)/.55);
     for(let i=0;i<n;i++){
-      [x,z,h]=advance(x,z,h,mv.d/n,mv.k,m.spec.pivot||0,3,!!m.trailer);
+      [x,z,h]=advance(x,z,h,mv.d/n,mv.k,m.spec.pivot||0,3);
       mark();
     }
   }
@@ -78,7 +79,7 @@ export function* roadTrip(m,pts,poses,volume){
   yield;
   const leave=yield* itinerary(m,exit,home,poses);
   if(!leave)return null;
-  const d=profile.drive,seconds=travelTime([...approach,...work,...leave],d.speed,d.reverse);
+  const seconds=routeSeconds(m,approach)+routeSeconds(m,work,1.68)+routeSeconds(m,leave);
   const trips=volume?volume.reduce((n,v)=>n+Math.ceil(v/Math.max(m.capacity,1)),0):1;
   return {home,entry,exit,tool,approach,work,leave,seconds,score:seconds*trips};
 }
@@ -87,7 +88,7 @@ export function startLeg(job,m,route,to,phase){
   if(!route)return null;
   const speed=m.spec.speed,step={t:0,x:to.x,z:to.z,parking:true,face:to.h,routeTries:1,phase,managed:true};
   const points=sweep(m,pose(m),route);
-  if(!job.mind.board.reserve(job,m,points,travelTime(route,speed),intersect))return null;
+  if(!job.mind.board.reserve(job,m,points,routeSeconds(m,route),intersect))return null;
   if(route.length)m.takeRoute(step,route,speed);
   else {step.arrived=true;step.ri=0;step.rd=0;step.route=[];}
   m.state='driving';m.quiet=false;m.lights=1;m.voice?.start();m.drive=step;m.blockT=0;m.blocker=m.waitFor=null;m.holdReason='';

@@ -1,4 +1,4 @@
-import {operatorFor,arcSpeed,plannedSpeed,burden,trackScale,travelGear} from '../framework/operators.js';
+import {operatorFor,arcSpeed,plannedSpeed,burden,trackScale,travelGear,trafficScale} from '../framework/operators.js';
 import {advanceChassis} from '../framework/chassis.js';
 import {forceState} from '../framework/forces.js';
 import {loadCentre} from '../framework/cargo.js';
@@ -910,7 +910,7 @@ export class Machine {
   }
 
   // move d along the heading (negative = backward) while turning by dh
-  moveBy(d, dh, s, backing = false) {
+  moveBy(d, dh, s, backing = false, cruise = 0) {
     this.holdReason='';
     d*=this.grip;dh*=this.grip;
     // The trailer controller already applies its gear, load and steering limits.
@@ -956,7 +956,8 @@ export class Machine {
       this.v = 0; this.turn = 0; this._spd = 0;
       return 0;
     }
-    d *= k; dh *= k;
+    const factor=trafficScale(k,d,cruise*this.grip);
+    d *= factor; dh *= factor;
     const pos = this.root.position;
     // A gear change reverses travel, not the position of the axle.
     const pivot=this.spec.pivot || 0;
@@ -1147,7 +1148,7 @@ export class Machine {
       if (rt.found || (s.routeTries || 0) >= 3) s.routeDone = true;
       return s.routeDone ? undefined : 0;
     }
-    if(this.trailer && s.rear){
+    if(this.trailer){
       // Transfer steering lock while stopped at a tight steering reversal.
       // Actual curvature and the front wheel pose must agree when rolling.
       s.wheelTarget=mv.k;
@@ -1165,7 +1166,7 @@ export class Machine {
     if(!this.trailer&&this.operator)requested=Math.min(requested,dt*plannedSpeed(this,s,runLeft));
     // A rig has its own reverse ratio, acceleration and axle stopping
     // distance. Feed the speed limit to it once, without a second gear cut.
-    if(this.trailer && s.rear)requested=dt*speed;
+    if(this.trailer)requested=dt*speed;
     // Articulated rigs cap the distance after payload and grip reductions.
     const v = this.trailer ? requested : Math.min(rem,requested);
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
@@ -1206,7 +1207,8 @@ export class Machine {
       s.steered=-1;s.driveRate=0;s.initialPose={x:this.root.position.x,z:this.root.position.z,h:this.heading};
       const mass=this.trailer.weight||0;
       const duration=route.reduce((a,v)=>a+Math.abs(v.d)*(v.d<0?3.5:1.6),0);
-      s.maxT=Math.max(s.maxT,s.t+duration*(1+.095*mass)/Math.max(.3,speed)+10+route.length*2.8);
+      const stops=route.reduce((n,a,i)=>n+Number(i===0||a.d*route[i-1].d<0||Math.abs(a.k-route[i-1].k)>.012),0);
+      s.maxT=Math.max(s.maxT,s.t+duration*(1+.095*mass)/Math.max(.3,speed)+10+stops*2.8);
     }
     if (s.rear && route.found) { const e = route[route.length - 1]; s.x = e.x; s.z = e.z; }
     return 0;

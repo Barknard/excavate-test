@@ -51,6 +51,26 @@ for(const [name,p] of Object.entries(motionProfiles)){
     }
   });
 }
+test('rolling lock changes are solved into the approach before clearance checks',()=>{
+  for(const p of Object.values(motionProfiles)){
+    const {bogie:L,turnR:R}=p;
+    if(!L)continue;
+    for(const s of [-1,1]){
+      const paths=[
+        [offsetDock(L,R,0,s*3,0,0,.97,true),s*3,0,0],
+        [alleyDocks(L,R,0,-s*8,10,s*Math.PI/2,true).next().value,-s*8,10,s*Math.PI/2]
+      ];
+      for(const [path,x,z,h] of paths){
+        const v=drive(path,p);
+        assert.ok(Math.hypot(v.x-x,v.z-z,v.h-h,v.b)<.0001);
+        assert.ok(path.length<170);
+        for(let i=1;i<path.length;i++){
+          if(path[i][0]*path[i-1][0]>0)assert.ok(Math.abs(path[i][1]-path[i-1][1])<.012);
+        }
+      }
+    }
+  }
+});
 test('inapplicable setups leave the obstacle planner in control',()=>{
   assert.equal(offsetDock(8,5,0,0,4,0,.95),undefined);
   assert.equal(alleyDocks(8,5,0,0,0,0).next().done,true);

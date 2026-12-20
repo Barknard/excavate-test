@@ -204,10 +204,11 @@ export function* dockPaths(start,goal,rig,pivot,R,pre=false){
     const tx=side+tail*Math.sin(angle),tz=-back+tail*(Math.cos(angle)-1);
     const room=Math.hypot(tx,tz);
     if(room<14 && Math.abs(tz)<6 && Math.abs(angle)<.49 && Math.abs(bend)<.45){
+      yield offsetDock(L,R,bend,tx,tz,angle,.97,true);
       for(const lock of [.97,.85,.72])yield offsetDock(L,R,bend,tx,tz,angle,lock);
     }
     if(room<55 && (!goal.rear.cab || tx*Math.sign(angle)<4))
-      yield* alleyDocks(L,R,bend,tx,tz,angle);
+      yield* alleyDocks(L,R,bend,tx,tz,angle,true);
   }
   if(back>36 || back < (goal.rear.cab?-65:-34) || Math.abs(side)>(goal.rear.cab?54:33))return;
   // A directional Move is a pose for both axles. Fit a continuous

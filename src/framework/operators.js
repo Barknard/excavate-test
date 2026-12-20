@@ -108,3 +108,47 @@ export function steerFront(m,dt){
   m.steerVis+=(k-m.steerVis)*Math.min(1,dt*9);
   for(const hub of [m.wFL,m.wFR])hub.rotation.y=wheelAngle(m.steerVis,hub.position.x,hub.position.z,pivot);
 }
+
+// Apply the traffic limit to cruise distance, never recursively to the
+// previous tick's reduced launch speed. A hard stop always wins.
+export function trafficScale(fraction,step,cruise){
+  return cruise>0 && Math.abs(step)>1e-12 ? Math.min(1,fraction*cruise/Math.abs(step)) : fraction;
+}
+
+// Forecast time to compare complete approach + work + departure options.
+// Speed limits propagate backwards through upcoming bends to the next
+// stop. Then integrate a launch, cruise and brake profile forwards.
+// A reservation is always released by actual clearance, never by the ETA.
+export function routeSeconds(m,route,workLimit=Infinity){
+  if(!route.length)return 0;
+  const S=m.spec,op=m.operator||operatorFor(m);
+  if(!op)return route.reduce((s,q)=>s+Math.abs(q.d)/Math.max(.2,S.speed),0);
+  if(op.steering==='stationary')return Infinity;
+  const load=burden(m),trailer=op.steering==='fifth-wheel';
+  const brake=Math.max(.32,Math.min(m.forces?.brake??Infinity,op.brake*(1-.28*load)));
+  const accel=trailer?S.backing.launch/(1+.1*(m.trailer?.weight||0)):Math.min(1.9,op.brake)*(1-.22*load);
+  const max=new Float64Array(route.length),bound=new Float64Array(route.length+1);
+  let seconds=0;
+  for(let i=route.length-1;i>=0;i--){
+    const a=route[i],before=route[i-1],k=a.k||0;
+    const shift=before&&a.d*before.d<0;
+    const steer=trailer?Math.abs(k-(before?.k||0)):0;
+    let speed=arcSpeed(op,S,a.d,k,load);
+    if(trailer)speed/=1+.26*Math.abs(a.bend||0)+.095*(m.trailer?.weight||0);
+    if(op.halfGauge)speed/=1+op.halfGauge*Math.abs(k);
+    max[i]=Math.min(workLimit,speed);
+    if(shift||steer>.012||!i){
+      seconds+=Math.max(shift?(S.backing?.shift??(op.job==='shuttle'?.21:.38)):0,steer>.012?steer/S.backing.slew:0);
+    }else bound[i]=Math.min(max[i],Math.sqrt(bound[i+1]**2+2*brake*Math.abs(a.d)));
+  }
+  let v=0;
+  for(let i=0;i<route.length;i++){
+    const length=Math.abs(route[i].d),cap=max[i];
+    const end=Math.min(bound[i+1],cap,Math.sqrt(v*v+2*accel*length));
+    const peak=Math.min(cap,Math.sqrt((2*accel*brake*length+brake*v*v+accel*end*end)/(brake+accel)));
+    const cruise=length-(peak*peak-v*v)/(2*accel)-(peak*peak-end*end)/(2*brake);
+    seconds+=(peak-v)/accel+(peak-end)/brake+Math.max(0,cruise)/Math.max(.05,peak);
+    v=end;
+  }
+  return seconds;
+}

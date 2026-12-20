@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-import {operators,operatorFor,arcSpeed,burden,plannedSpeed,trackScale,travelGear,wheelAngle} from '../src/framework/operators.js';
+import {operators,operatorFor,arcSpeed,burden,plannedSpeed,trackScale,travelGear,wheelAngle,routeSeconds,trafficScale} from '../src/framework/operators.js';
 import {motionProfiles} from '../src/framework/vehicle-profiles.js';
 import {advanceChassis,approachPose} from '../src/framework/chassis.js';
 registerHooks({resolve(name,ctx,next){
@@ -85,4 +85,35 @@ test('short retreat weighs the final heading and outer track speed',()=>{
   const step=trackScale(m,S,.04,.025,1/60,0);
   assert.ok((.04+.025*m.halfGauge)*step<=.04+1e-8);
   assert.ok(step<1);
+});
+
+test('traffic is a speed ceiling, independent of frame rate and launch acceleration',()=>{
+  for(const hz of [30,60,120]){
+    let v=0;
+    for(let t=0;t<hz*2;t++){
+      const d=(v+1/hz)/hz;
+      v=d*trafficScale(.3,d,2.6/hz)*hz;
+    }
+    assert.ok(Math.abs(v-.78)<1e-9);
+    assert.equal(trafficScale(0,-.01,.05),0);
+    assert.equal(trafficScale(.3,-.01,.05),1);
+    assert.equal(trafficScale(.3,.05),.3);
+  }
+});
+test('dispatch accounts for bends, gear changes, rolling joins, work speed and payload',()=>{
+  const profile=motionProfiles.tandem;
+  const rig={operator:operators[profile.id],spec:profile,trailer:{weight:0}};
+  const path=(...ds)=>ds.map(d=>({d,k:0}));
+  const run=(...ds)=>routeSeconds(rig,path(...ds));
+  const t=run(24);
+  assert.ok(t>24/profile.speed && t<16);
+  assert.ok(Math.abs(run(8,8,8)-t)<1e-8);
+  assert.ok(run(12,-12)>t+profile.backing.shift);
+  assert.ok(run(-24)>t);
+  assert.ok(routeSeconds(rig,path(24),1.2)>t);
+  assert.ok(routeSeconds(rig,[{d:12,k:1/profile.turnR},{d:12,k:-1/profile.turnR}])>t);
+  rig.trailer.weight=3;
+  assert.ok(run(24)>t);
+  assert.equal(routeSeconds({kind:'crane',spec:{}},path(1)),Infinity);
+  assert.equal(routeSeconds(rig,[]),0);
 });
