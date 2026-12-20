@@ -98,7 +98,7 @@ export class FleetMind {
   }
   clearStep(m,x,z,r=this.profile(m).size.box.hx){
     for(const o of this.fleet){
-      if(o===m||o.carrier)continue;
+      if(o===m||o.carrier||o.suspendedBy)continue;
       const q=o.root.position;
       if(Math.hypot(q.x-x,q.z-z)>(o.trailer?22:Math.max(9,(o.radius||2)+r+1)))continue;
       const sn=Math.sin(o.heading),cs=Math.cos(o.heading);

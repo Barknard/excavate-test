@@ -1010,7 +1010,9 @@ export function settle(fleet, time, dt) {
   const n = fleet.length;
   for (let i = 0; i < n; i++) {
     const a = fleet[i];
-    if (!a.root || a.carrier) continue;
+    // A hooked load must never be pushed laterally or snapped onto the
+    // terrain. Lifts checks its swept clearance and can hold the hook.
+    if (!a.root || a.carrier || a.suspendedBy) continue;
     feet(a);
     const ap = a.root.position;
     for (let j = i + 1; j < n + 1; j++) {
@@ -1019,7 +1021,7 @@ export function settle(fleet, time, dt) {
       if (j === n && (a.fixed || !list.length)) continue;
       const others = j < n ? [fleet[j]] : list;
       for (const b of others) {
-        if (!b.root || b.carrier || (a.fixed && b.fixed)) continue;
+        if (!b.root || b.carrier || b.suspendedBy || (a.fixed && b.fixed)) continue;
         const bp = b.root.position;
         let nb;
         if (b.prop) {

@@ -272,3 +272,16 @@ test('loading excludes a mixer work region and preserves rejected stock',()=>{
   assert.deepEqual(s.h,before);
   assert.ok(withdraw(s,0,0,1,KIND.gravel,.5,v=>v)>0);
 });
+test('hook sweeps see trailer and cab as separate heights, including an articulated deck', async()=>{
+  const {liftObstacle,footprintHit}=await import('../src/framework/lifting.js');
+  const m={halfSize:{x:1,y:1.8,z:1.1}};
+  const host={root:{position:{x:0,y:3,z:0}},heading:0,transport:{},spec:{short:true},
+    towAngle:Math.PI/2,trailer:{tail:16.84,point:d=>({x:-d,y:4.17,z:-1.12})}};
+  const deck=liftObstacle(m,{x:-9,z:-1,yaw:0},host);
+  assert.ok(deck>4.1 && deck<4.3);
+  assert.ok(liftObstacle(m,{x:0,z:1.5,yaw:.4},host)>5.9);
+  assert.equal(liftObstacle(m,{x:0,z:-8,yaw:.4},host),-Infinity);
+  const a={x:0,z:0,w:1,l:4,yaw:0},b={x:2.5,z:0,w:1,l:4,yaw:0};
+  assert.equal(footprintHit(a,b),false);
+  assert.equal(footprintHit(a,{...b,yaw:Math.PI/2}),true);
+});

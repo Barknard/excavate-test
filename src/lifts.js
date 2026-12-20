@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {ATLAS_CHART,chart,onSite,dimensions,hookLoad,reachError,freeSlot,deckError,allocate,detach,board} from './framework/lifting.js';
+import {ATLAS_CHART,chart,onSite,dimensions,hookLoad,reachError,freeSlot,deckError,allocate,detach,board,liftObstacle} from './framework/lifting.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
@@ -113,11 +113,10 @@ function pathCheck(q,F,goal,deck){
     for(const [x,z] of [[0,0],[w,l],[w,-l],[-w,l],[-w,-l]])y=Math.max(y,s.heightAt(p.x+x,p.z+z)+.48);
     for(const o of F){
       if(o===m || o===c)continue;
-      const d=dimensions(o),u=o.root.position;
-      if(Math.hypot(u.x-p.x,u.z-p.z)>rad+Math.hypot(d.l,d.w))continue;
-      if(o===deck || o===F[q.source]){y=Math.max(y,u.y+1.65);continue;}
+      const top=liftObstacle(m,p,o,.06);
+      if(top===-Infinity)continue;
       if(!still(o) && !o.carrier)return 'Wait for the moving vehicle to clear the swing';
-      y=Math.max(y,u.y+d.h+.5);
+      y=Math.max(y,top+.5);
     }
     pts.push({x:p.x,z:p.z,r:rad+.28});
   }
@@ -182,7 +181,7 @@ export class Lifts {
     if(q.deck>=0)F[q.deck].rigLock=c;
     // Even during approach the selected machine belongs to the lift.
     if(!truck || q.attached){detach(F,m);allocate(F,c,m);}
-    m.rigLock=c;F.mind.lanes.set(c,q.lane);
+    m.rigLock=c;m.suspendedBy=q.attached?c:null;F.mind.lanes.set(c,q.lane);
     if(m.kind==='excavator')m.audio?.engineStop?.();
     c.voice?.start?.();
   }
@@ -240,7 +239,7 @@ export class Lifts {
       }
     }else if(q.source<0){detach(F,m);m.parked=false;}
     for(const id of [q.source,q.deck])if(F[id])F[id].rigLock=null;
-    m.rigLock=null;this.lines.get(c).visible=false;q.attached=false;
+    m.rigLock=m.suspendedBy=null;m._feetF=-1;this.lines.get(c).visible=false;q.attached=false;
     const heap=m.hheap||m.heap;if(heap)heap.vOk=0;
     q.phase='stow';q.t=0;q.paused=false;
     q.stowed={yaw:c.yaw,extension:c.extension,elevation:c.elevation,rope:c.rope,out:c.out,cable:c.cable?.x};
@@ -292,7 +291,7 @@ export class Lifts {
         const t=step(Math.max(.6,(q.up-q.origin.y)/1.55),'raise');
         p={...q.origin,y:lerp(q.up,q.origin.y,t)};
         if(t===1){
-          detach(F,m);allocate(F,c,m);q.attached=true;
+          detach(F,m);allocate(F,c,m);q.attached=true;m.suspendedBy=c;m._feetF=-1;
         }
       }else if(stage==='raise'){
         const t=step(Math.max(.85,(q.up-q.origin.y)/1.2),'hold');
@@ -311,10 +310,33 @@ export class Lifts {
         q.sv+=(-8*q.sway-4*q.sv)*dt;q.sway+=q.sv*dt;
         if(q.t>.65 && Math.abs(q.sway)<.018){q.phase='land';q.t=0;}
       }else if(stage==='land'){
-        const error=q.deck>=0?deckError(F[q.deck],m,q.targetSlot):landing(c,m,q.goal);
+        const deck=F[q.deck];
+        const error=deck?deckError(deck,m,q.targetSlot):landing(c,m,q.goal);
+        if(deck && !error){
+          const live=deckSpot(deck,m,q.targetSlot);
+          if(Math.hypot(live.x-q.goal.x,live.z-q.goal.z)>.08 || Math.abs(wrap(live.yaw-q.goal.yaw))>.035){
+            q.phase='hold';q.t=0;this.tell('Deck moved · choose the landing again');continue;
+          }
+          q.goal=live;
+        }
         if(error){q.phase='hold';this.tell(error);continue;}
         const t=step(Math.max(.75,(q.clear-q.goal.y)/1.14),'release');
         p={...q.goal,y:lerp(q.clear,q.goal.y,t)};q.sway*=1-t;
+      }
+      if(q.attached && (stage==='swing'||stage==='settle'||stage==='land')){
+        const a=polar(b,p).a;
+        const at={x:p.x+Math.cos(a)*q.sway,z:p.z-Math.sin(a)*q.sway,yaw:p.yaw};
+        const low=p.y-Math.abs(q.sway)*(dimensions(m).w+.45*dimensions(m).l);
+        let obstacle=null;
+        for(const other of F){
+          if(other===c||other===m || (stage==='land'&&other===F[q.deck]))continue;
+          if(liftObstacle(m,at,other,.015)>low-.015){obstacle=other;break;}
+        }
+        if(obstacle){
+          q.phase='hold';q.sway=q.sv=q.t=0;q.queued=null;
+          this.tell('Lift held · clear the swing path or choose another landing');
+          continue;
+        }
       }
       const speed=Math.min(1,Math.abs(q.current.y-p.y)/Math.max(.001,dt)/1.35);
       c.voice?.setMotion?.(stage==='swing'?.62:0,speed);

@@ -83,3 +83,47 @@ export function placeSmall(host){
   m.heading=host.heading;m.root.position.copy(p);m.root.quaternion.copy(host.root.quaternion);
   m.root.updateMatrixWorld(true);
 }
+
+// A load hanging from a hook belongs to the lift solver. Check its horizontal
+// projection against individual components, then test their actual heights.
+// The trailer can be at a different heading from the cab.
+export function footprintHit(a,b,pad=0){
+  const sa=Math.sin(a.yaw),ca=Math.cos(a.yaw),sb=Math.sin(b.yaw),cb=Math.cos(b.yaw);
+  const dx=a.x-b.x,dz=a.z-b.z;
+  const along=Math.abs(sa*sb+ca*cb),cross=Math.abs(sa*cb-ca*sb);
+  return Math.abs(dx*ca-dz*sa)<a.w+along*b.w+cross*b.l+pad &&
+    Math.abs(dx*sa+dz*ca)<a.l+cross*b.w+along*b.l+pad &&
+    Math.abs(dx*cb-dz*sb)<b.w+along*a.w+cross*a.l+pad &&
+    Math.abs(dx*sb+dz*cb)<b.l+cross*a.w+along*a.l+pad;
+}
+function box(p,yaw,w,l,d){
+  return {x:p.x+d*Math.sin(yaw),z:p.z+d*Math.cos(yaw),w,l,yaw};
+}
+export function liftObstacle(m,p,o,pad=.02){
+  const a=dimensions(m),load=box(p,p.yaw,a.w,a.l,a.offset);
+  const b=dimensions(o),r=o.root.position,h=o.heading||0;
+  if(Math.abs(r.x-p.x)>a.l+b.l+6+(o.trailer?.tail||0) ||
+     Math.abs(r.z-p.z)>a.l+b.l+6+(o.trailer?.tail||0))return -Infinity;
+  let top=-Infinity;
+  const test=(bounds,y)=>{if(footprintHit(load,bounds,pad))top=Math.max(top,y);};
+  if(o.trailer){
+    // Rear pillar and exhaust tips, then the drive axles below the deck.
+    const rear=o.spec.short?.58:.53,front=o.spec.short?2.35:3.28;
+    test(box(r,h,1.17,(front-rear)/2,(front+rear)/2),r.y+2.98);
+    test(box(r,h,1.15,1.38,-.78),r.y+.98);
+    const t=o.trailer,angle=o.towAngle??h;
+    // A small cap on the length of a span keeps a distant uphill axle from
+    // determining clearance over the entire deck.
+    for(let d=0;d<t.tail;d+=2){
+      const end=Math.min(d+2,t.tail),u=t.point(d),v=t.point(end);
+      test(box(u,angle,o.transport?1.5:1.26,(end-d)*.5,(d-end)*.5),
+        Math.max(u.y,v.y)+(o.transport?.05:1.12+Math.sin(o.tilt||0)*(t.tail-d)));
+    }
+  }else if(o.kind==='flatbed'){
+    test(box(r,h,1.14,.68,1.65),r.y+b.h);
+    test(box(r,h,1.05,1.53,-.59),r.y+1.12);
+  }else{
+    test(box(r,h,b.w,b.l,b.offset),r.y+b.h);
+  }
+  return top;
+}
