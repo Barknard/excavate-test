@@ -1,3 +1,4 @@
+import {alleyDocks,offsetDock} from './framework/docking.js';
 import {trailerYaw,HITCH} from './framework/hitch.js';
 export {trailerYaw,reverseLock,trackReverse,advanceReference} from './framework/hitch.js';
 const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x));
@@ -198,6 +199,16 @@ export function* dockPaths(start,goal,rig,pivot,R,pre=false){
   const {x:X,z:Z,reach,face}=goal.rear;
   const dx=X-x-pivot*Math.sin(h),dz=Z-z-pivot*Math.cos(h);
   const side=dx*Math.cos(a)-dz*Math.sin(a),back=-dx*Math.sin(a)-dz*Math.cos(a)-reach-pivot;
+  if(!pre && face!=null){
+    const angle=wrap(face-a),tail=reach+pivot;
+    const tx=side+tail*Math.sin(angle),tz=-back+tail*(Math.cos(angle)-1);
+    const room=Math.hypot(tx,tz);
+    if(room<14 && Math.abs(tz)<6 && Math.abs(angle)<.49 && Math.abs(bend)<.45){
+      for(const lock of [.97,.85,.72])yield offsetDock(L,R,bend,tx,tz,angle,lock);
+    }
+    if(room<55 && (!goal.rear.cab || tx*Math.sign(angle)<4))
+      yield* alleyDocks(L,R,bend,tx,tz,angle);
+  }
   if(back>36 || back < (goal.rear.cab?-65:-34) || Math.abs(side)>(goal.rear.cab?54:33))return;
   // A directional Move is a pose for both axles. Fit a continuous
   // forward arrival first. Back in deliberately keeps its reverse finish.

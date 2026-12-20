@@ -1,0 +1,110 @@
+// Passed to Playwright in an isolated test session. Commands enter the
+// same goTo, scheduled planner, traffic and physics code as live play.
+// For comparison only, replace the selected path with a vetted external
+// reference AFTER replaying it in the same collision checker.
+async (e,options)=>{
+  const {sand:s,fleet:F}=e,all=[...F],rows=[],suites=options.suites;
+  const {overlapAt}=await import('./src/contact.js');
+  const {planRoute}=await import('./src/nav.js');
+  const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x)),rad=x=>Math.abs(wrap(x));
+  const rigs=all.filter(m=>m.trailer),parked=all.filter(m=>m.kind==='dumptruck'&&!m.trailer);
+  s.h.fill(4);s.rock?.fill(0);s.w.fill(0);s.under.fill(2);s.mat.fill(2);s.pack.fill(190);s.m.fill(.12);
+  F.obstacles=null;F._props=null;if(s.ground)s.ground.obstacleAt=()=>0;
+  let frame=80000;
+  const reset=(m,x=0,z=0,h=0)=>{
+    m.stopNow();m.forces=null;m.quiet=false;m.state='ready';m.parked=false;m.t=m.idle=0;
+    m.blockT=m.steerAxle=m.steerVis=m.v=m.turn=m.kappa=m._spd=m.kt=m.kf=0;
+    m.esc=m.giveWay=m._asideFrom=m._waitingOn=m._asideFor=m.napAfter=null;
+    m.slow=m.grip=1;m._feetF=-1;m._wc=null;
+    m.root.position.set(x,4,z);m.heading=h;m.root.rotation.set(0,h,0,'YXZ');
+    if(m.trailer){m.tow=null;m.align();}
+    m.root.updateMatrixWorld(true);
+  };
+  const load=m=>{
+    if(m.spec.tipper&&m.load<=0)m.receive(m.capacity*.72,.24,2);
+    if(m.transport&&!m.transport.riders.length){
+      const v=all.find(t=>t.kind===(m.kind==='cabover'?'skidsteer':'loader'));
+      m.transport.riders.push(v);v.carrier=m;v.deckSlot=1;
+    }
+  };
+  function measure(m,id,goal,opts,reference){
+    const runs=[],t=m.trailer,original=m.takeRoute;
+    let used=false;
+    if(reference)m.takeRoute=function(step,rt,speed){
+      if(!used){
+        const path=reference.path.map(([d,k])=>({d,k}));
+        rt=planRoute(m,{rear:step.rear,tol:.32},{path,lim:s.bound-1.52});
+        if(!rt?.found)throw Error('Independent path blocked '+id);
+        used=true;
+      }
+      return original.call(this,step,rt,speed);
+    };
+    const accept=m.goTo(goal,opts);
+    let dir=0,changes=0,fwd=0,rev=0,peak=0,slip=0,hit=0,tries=0,straight=0,samples=0;
+    let lastWheel=0,lastSteer=0,swaps=0,biggest=0,first=-1,wait=0,rest=0,longest=0,ms=0;
+    const trace=[];
+    for(;samples<9000;samples++){
+      const prev=t?m.tow:null,old=m.heading,oldX=m.root.position.x,oldZ=m.root.position.z;
+      const start=performance.now();
+      F.mind.beginFrame(5);m.update(1/60,++frame/60);F.mind.scheduled=false;
+      ms+=performance.now()-start;
+      const step=m.steps[0],a=m.heading;
+      if(step?.route&&!runs.includes(step.route))runs.push(step.route);
+      if(Math.abs(m.v)>.000001){
+        const d=m.axleTravel,h=t?m.tow.heading:a;
+        if(first<0)first=samples;
+        if(dir&&dir!==Math.sign(d))changes++;
+        dir=Math.sign(d);
+        if(dir>0)fwd+=Math.abs(d);else rev+=Math.abs(d);
+        const bend=rad(a-h),steer=m.turn/d;
+        peak=Math.max(peak,bend);
+        straight=dir<0&&rad(h-opts.face)<.025&&bend<.036&&Math.abs(steer)<.012?straight+Math.abs(d):0;
+        const turn=Math.sign(m.turn);
+        if(Math.abs(steer)>.02&&lastSteer!==turn){if(lastSteer)swaps++;lastSteer=turn;}
+        biggest=Math.max(biggest,Math.abs(steer-lastWheel));lastWheel=steer;
+        if(t){
+          const mid=prev.heading+wrap(h-prev.heading)/2;
+          slip+=Math.abs((m.tow.x-prev.x)*Math.cos(mid)-(m.tow.z-prev.z)*Math.sin(mid));
+        }else{
+          const mid=old+wrap(a-old)/2,pivot=m.spec.pivot||0;
+          slip+=Math.abs((m.root.position.x-oldX)*Math.cos(mid)-(m.root.position.z-oldZ)*Math.sin(mid)+2*pivot*Math.sin(wrap(a-old)/2));
+        }
+        if(F.length>1)hit=Math.max(hit,overlapAt(m,m.root.position.x,m.root.position.z,a));
+        rest=0;
+        if(samples%20===0)trace.push([samples,m.root.position.x,m.root.position.z,a,h,d,steer]);
+      }else{wait++;longest=Math.max(longest,++rest);}
+      tries=Math.max(tries,step?.routeTries||0);
+      if(samples>3&&!m.steps.length&&!m.orders.length&&!m.target&&!m.drive)break;
+    }
+    if(reference)m.takeRoute=original;
+    const heading=m.heading,tail=t?m.towAngle:heading;
+    const err=opts.backIn?m.rearError({...goal,reach:t.tail-m.spec.pivot}):Math.hypot(m.root.position.x-goal.x,m.root.position.z-goal.z);
+    const yaw=opts.face==null?0:rad(tail-opts.face),bend=rad(heading-tail);
+    const ok=!!accept&&err<.36&&yaw<.08&&bend<.1&&slip<.007&&samples<9000&&hit<.01&&(!reference||used);
+    const paths=runs.map(rt=>rt.map(({k,d})=>[d,k]));
+    const result={id,ok,err,yaw,bend,hit,slip,peak,straight,fwd,rev,changes,swaps,biggest,tries,seconds:(samples+1)/60,first:first/60,wait:wait/60,longest:longest/60,ms,paths,trace};
+    rows.push(result);return result;
+  }
+  if(suites.includes('alley'))for(const m of rigs){
+    for(const side of [-1,1])for(const crowded of [false,true]){
+      F.splice(0,F.length,m,...(crowded?parked:[]));reset(m);load(m);
+      const x=side*(m.trailer.tail+8),z=8,face=-side*Math.PI/2;
+      if(crowded)parked.forEach((o,i)=>{reset(o,x-side*2,z+(i?3.9:-3.9),face);o.parked=true;});
+      const r=measure(m,m.spec.label+' '+side+' '+crowded,{x,z},{face,backIn:true});
+      r.ok&&=r.changes===1&&r.straight>1.7&&r.tries===1&&r.peak<1.4;
+    }
+  }
+  if(suites.includes('offset'))for(const ref of options.refs){
+    const m=rigs.find(v=>v.kind===ref.name||v.spec.motion.id==='end-dump-'+ref.name);
+    const [x,z,face]=ref.target;
+    const test=(name,path)=>{
+      F.splice(0,F.length,m);reset(m);
+      return measure(m,[ref.name,...ref.target,name].join(' '),{x,z},{face},path);
+    };
+    const a=test('optimizer',ref),b=test('operator',null);
+    b.ratio=(b.fwd+b.rev)/(a.fwd+a.rev);b.timeRatio=b.seconds/a.seconds;
+    b.ok&&=b.ratio<1.15&&b.timeRatio<1.15&&b.changes<=1&&b.tries===1;
+  }
+  F.splice(0,F.length,...all);
+  return rows;
+}

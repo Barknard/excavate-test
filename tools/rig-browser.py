@@ -19,6 +19,7 @@ base='http://127.0.0.1:'+str(server.server_port)+'/'
 with sync_playwright() as p:
  b=p.chromium.launch(channel='chromium',headless=True,args=['--enable-webgl','--ignore-gpu-blocklist','--enable-gpu','--use-angle=d3d11','--autoplay-policy=no-user-gesture-required','--enable-precise-memory-info'])
  errors=[]
+ failures=[]
  ctx=b.new_context(viewport={'width':1152,'height':720},device_scale_factor=1)
  page=ctx.new_page()
  page.on('pageerror',lambda e:errors.append(str(e)[:300]))
@@ -40,6 +41,19 @@ with sync_playwright() as p:
   for valley in [False,True]:
    load(valley)
    page.set_default_timeout(115000)
+   if 'operators' in sys.argv:
+    options=dict(suites=sys.argv[sys.argv.index('operators')+1].split(','))
+    if '--ref' in sys.argv:
+     options['refs']=json.loads(Path(sys.argv[sys.argv.index('--ref')+1]).read_text('utf8'))
+    cases=js("return ("+Path(__file__).with_name('operator-checks.js').read_text('utf8')+")(e,arg)",options)
+    if '--out' in sys.argv:
+     suffix='-preserve.json' if valley else '-sandbox.json'
+     Path(sys.argv[sys.argv.index('--out')+1]+suffix).write_text(json.dumps(cases,indent=2),'utf8')
+    print(valley,len(cases),'failed',sum(not q['ok'] for q in cases),[q['id'] for q in cases if not q['ok']][:30],flush=True)
+    assert cases and not errors,errors
+    failures.extend(q['id'] for q in cases if not q['ok'])
+    if '--both' not in sys.argv:assert not failures,failures
+    continue
    cases=js("""const rigs=F.filter(m=>m.trailer),all=F.slice(),rows=[];
     const {feet,overlapAt}=await import('./src/contact.js');
     const {planRoute}=await import('./src/nav.js');
@@ -135,6 +149,7 @@ with sync_playwright() as p:
     print(valley,name,len(r),'planned',sum(q['plan'] for q in r),'finished',sum(q['ok'] for q in r),'worst slip',max(q['lateral'] for q in r),'failed offsets',[(q['side'],q['dist']) for q in r if not q['ok']])
    assert not errors,errors
    assert all(row["ok"] for row in cases),[r for r in cases if not r["ok"]]
+  assert not failures,failures
  finally:
   print('errors',errors[:5],flush=True)
   b.close()
