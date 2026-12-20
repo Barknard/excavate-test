@@ -1,3 +1,4 @@
+import {positionFor,readyAt,refuse,clearTool} from './positioning.js';
 import {processCut,convert} from '../supplies.js';
 import {stream} from '../framework/streams.js';
 const simDice=stream('machines/rockbreaker');
@@ -430,12 +431,17 @@ export class RockBreaker extends Machine {
     if (o.area && !rock && !onRock) return [];   // a painted rock already cracked (it broke up with the one before)
     const work = rock ? () => this.breakSteps(rock) : onRock ? () => this.rockSteps(o.x, o.z) : () => this.tampSteps(o.x, o.z);
     const steps = [];
-    if (!this.aimAt(o.x, y(), o.z)) {
-      const T = rock ? { x: rock.x, z: rock.z } : o;
+    const T = rock || o;
+    if (!this.aimAt(T.x, y(), T.z) || !readyAt(this,T.x,T.z)) {
+      const drive=positionFor(this,T.x,T.z,RK_REACH);
+      if(!drive){refuse(this);return [];}
       steps.push(poseStep(0.5, () => this.rest()));
-      steps.push(...this.approachFront(T, RK_REACH));
+      steps.push(...drive);
     }
-    steps.push({ k: 'call', fn() { this.breaks = 0; this.steps.unshift(...work()); } });
+    steps.push({ k: 'call', fn() {
+      if(!readyAt(this,T.x,T.z)||!this.aimAt(T.x,y(),T.z)){refuse(this);return;}
+      this.breaks=0;this.steps.unshift(...work());
+    } });
     return steps;
   }
 
@@ -449,6 +455,16 @@ export class RockBreaker extends Machine {
       if (i !== (s.i ?? -1) && i < n) {
         s.i = i;
         const p = at.call(this);
+        // An available inverse-kinematics solution does not prove the
+        // hammer reached it. A collision can hold the actual arm back.
+        const tip=this.chisel.localToWorld(_lp.set(0,-.24,0));
+        const miss=Math.hypot(tip.x-p.x,tip.z-p.z),gap=tip.y-p.y;
+        if(miss>.13 || gap>.12 || !clearTool(this,p.x,p.z) || !this.aimAt(p.x,p.y,p.z)){
+          // Cancel further impacts, including any queued final crack
+          // or tamp. Keep this animation until runSteps consumes it.
+          refuse(this);this.bob=this.kick=0;s.t=s.dur;
+          this.steps.splice(1,Infinity,poseStep(.7,()=>this.rest()));return .2;
+        }
         if (this.audio && this.audio.hammerTap) this.audio.hammerTap(0.8 + simDice() * 0.3);
         this.particles.tapPuff({ x: p.x, y: p.y, z: p.z });
         this.shake = Math.max(this.shake, 0.18);

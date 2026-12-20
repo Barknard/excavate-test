@@ -1,3 +1,4 @@
+import {positionFor,readyAt,refuse,clearTool} from './positioning.js';
 import {stream} from '../framework/streams.js';
 const simDice=stream('machines/driller');
 import * as THREE from 'three';
@@ -215,19 +216,33 @@ export class WellDriller extends CompactCrawler {
     const tip=new THREE.Vector3();
     const [bx, bz] = this.drillTipWorld();
     const steps = [];
-    if (Math.hypot(bx - tx, bz - tz) > 0.45) {
+    if (Math.hypot(bx - tx, bz - tz) > .10 || !readyAt(this,tx,tz)) {
       if (this.pose.mast > DR.MAST_STOW + 0.05 || this.pose.out > 0.05) {
         steps.push(poseStep(0.55, () => this.rest()));
       }
-      steps.push(...this.approachFront({ x: tx, z: tz }, DR.REACH));
+      const drive=positionFor(this,tx,tz,DR.REACH);
+      if(!drive){refuse(this);return steps;}
+      steps.push(...drive);
     }
     steps.push(
+      {k:'call',fn(){
+        const [x,z]=this.drillTipWorld();
+        if(Math.hypot(x-tx,z-tz)>.14 || !readyAt(this,tx,tz)){
+          refuse(this);this.steps.length=0;
+        }
+      }},
       poseStep(0.65, () => ({ mast: 0, head: DR.HEAD_TOP, out: 1 }), () => {
         this.work = 0.5;
         return 0.55;
       }),
       {
         k: 'anim', dur: 2.2, fn(k, dt, s) {
+          if(!s.checked){
+            s.checked=true;
+            if(!readyAt(this,tx,tz)){
+              refuse(this);contact=null;s.t=s.dur;this.spinVel=0;return .2;
+            }
+          }
           this.spinVel = 24;
           this.pose.mast = 0;
           this.pose.out = 1;
@@ -241,6 +256,9 @@ export class WellDriller extends CompactCrawler {
           if(sand?.inside(x,z,.32)){
             const g=sand.heightAt(x,z);
             const penetration=g-tip.y;
+            if(penetration>.002 && (Math.hypot(x-tx,z-tz)>.16 || !clearTool(this,x,z))){
+              refuse(this);contact=null;s.t=s.dur;this.spinVel=0;return .2;
+            }
             if(penetration>.002 && (s.lastCut===undefined || s.lastCut-tip.y>.033 || k>=1)){
               const radius=Math.min(.265,.09+Math.max(0,(collarGrade??g)-tip.y)*.57);
               const got=sand.bore(x,z,radius,Math.max(.05,tip.y),8,this.mo);

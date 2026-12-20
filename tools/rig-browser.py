@@ -48,7 +48,8 @@ with sync_playwright() as p:
     options=dict(suites=sys.argv[sys.argv.index('operators')+1].split(','))
     if '--ref' in sys.argv:
      options['refs']=json.loads(Path(sys.argv[sys.argv.index('--ref')+1]).read_text('utf8'))
-    cases=js("return ("+Path(__file__).with_name('operator-checks.js').read_text('utf8')+")(e,arg)",options)
+    checker='point-checks.js' if 'position' in options['suites'] else 'operator-checks.js'
+    cases=js("return ("+Path(__file__).with_name(checker).read_text('utf8')+")(e,arg)",options)
     if '--out' in sys.argv:
      suffix='-preserve.json' if valley else '-sandbox.json'
      Path(sys.argv[sys.argv.index('--out')+1]+suffix).write_text(json.dumps(cases,indent=2),'utf8')

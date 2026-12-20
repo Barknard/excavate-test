@@ -6,7 +6,7 @@ const FILES = [
   './src/crossings.js',
   './src/environment.js',
   './src/framework/cargo.js',
-  './src/framework/docking.js', './src/framework/operators.js', './src/framework/shuttle.js',
+  './src/framework/docking.js', './src/framework/operators.js', './src/framework/positioning.js', './src/machines/positioning.js', './src/framework/shuttle.js',
   './src/framework/forces.js',
   './src/framework/lanes.js',
   './src/framework/lifting.js',
