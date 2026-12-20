@@ -271,3 +271,19 @@ test('a directional move satisfies both cab and trailing endpoint on every rig',
     assert.ok(Math.abs(wrap(q.h-face))<.054 && Math.abs(wrap(q.h-q.bend-face))<.085);
   }
 });
+
+test('all four tractors share the smoke budget across both cab outlets',()=>{
+  for(const Truck of [Cabover,Longnose,BlueDumpTruck,GreenDumpTruck]){
+    const m=Object.create(Truck.prototype),cab=new Group(),pulses=[];
+    m.exhaustTip=new Group();m.exhaustLeft=new Group();
+    cab.add(m.exhaustTip,m.exhaustLeft);
+    m.exhaustTip.position.x=1;m.exhaustLeft.position.x=-1;
+    cab.position.z=4;cab.rotation.y=Math.PI/2;
+    m.particles={exhaust(pos,count,size){pulses.push([pos.z,count,size]);}};
+    m.puff(8,.32);
+    m.puff(1,.12);m.puff(1,.12);
+    m.puff(3,.28);m.puff(3,.28);
+    assert.deepEqual(pulses,[[5,4,.32],[3,4,.32],[3,1,.12],[5,1,.12],
+      [5,1,.28],[3,2,.28],[5,2,.28],[3,1,.28]],Truck.SPEC.label);
+  }
+});

@@ -3,7 +3,7 @@ import { brand as fleetPlate, emblem } from '../detail.js';
 import {reverseLock,trailerYaw,trackReverse,advanceReference} from '../rig.js';
 import * as T from 'three';
 import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
-import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marker, stack, lamp,
+import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marker, cyl, tube, lamp,
   lampMarker, tailMarkers, axle, clamp, wrapAngle } from './kit.js';
 import { DECK, TAIL, PIN, BOGIE, HEIGHT, RUN, followHitch, Transport } from '../transport.js';
 
@@ -16,6 +16,32 @@ function profile(kind,label,short){
     halfSize:{x:1.16,y:2.65,z:short?2.35:2.81},boxOffset:{x:0,y:0,z:short?0:.46},
     discs:[[short?1.35:2.24,1.05],[.58,1.08],[PIN,1.12]],radius:short?2.5:3.32};
 }
+// Build both pipes into the tractor's existing mesh. Measure from the
+// rear cab posts so a change in cab depth never moves a stack onto the tank.
+function cabExhaust(b,root,cabBox,roof,short){
+  const rear=cabBox.z-cabBox.d/2,z=rear+.02;
+  const pipeX=cabBox.w/2+.126,top=roof+(short?.37:.54);
+  for(const side of [-1,1]){
+    const x=side*pipeX;
+    // Inboard downpipe above the step, into the lower cab rather than
+    // through the fuel tank behind it.
+    b.add(tube([[x-side*.22,.925,z],[x-side*.082,.936,z],[x,1.015,z],[x,1.14,z]],.059,7),DK);
+    b.add(cyl(.064,top-1.12,12),short?DK:ST,x,(1.12+top)/2,z);
+    b.add(cyl(.086,.76,12),ST,x,1.52,z,0,0,0,false);
+    for(const y of [1.16,1.88])b.add(cyl(.093,.04,12),DK,x,y,z,0,0,0,false);
+    for(const y of [1.32,roof-.24]){
+      const r=y<1.9?.095:.075;
+      b.add(box(.17,.063,.074),DK,x-side*.108,y,z);
+      b.add(cyl(r,.056,12),BK,x,y,z,0,0,0,false);
+      b.f(box(.031,.036,.039),CH,x+side*(r-.004),y,z);
+    }
+    for(let j=0;j<5;j++)b.f(box(.009,.029,.075),DK,x+side*.082,1.45+.074*j,z);
+    // Rolled steel lip and a dark bore, with the emitter on the outlet.
+    b.add(cyl(.071,.05,12),CH,x,top-.025,z,0,0,0,false);
+    b.add(cyl(.055,.008,12),BK,x,top,z,0,0,0,false);
+    marker(root,side>0?'exhaustAt':'exhaustLeft',x,top+.005,z);
+  }
+}
 export function tractor(root,s,paint){
   const b=new CB(), short=s.short, z=short?1.39:.91, nose=short?2.24:3.17;
   const chrome=short?WH:CH;
@@ -25,13 +51,13 @@ export function tractor(root,s,paint){
     for(const dz of [-.25,.3])b.add(rod(.235,.065,16),DK,side*.84,.61,dz);
     b.add(rbox(.44,.1,.95,.04),paint,side*.88,.98,short?1.35:2.18);
     for(let i=0;i<2;i++)b.add(box(.26,.06,.54),ST,side*1.02,.48+i*.2,.53);
-    const exhaust=stack(b,side*.86,.76,-.22,short?1.68:2.1,.082);
-    if(side>0)marker(root,'exhaustAt',...exhaust);
     b.add(box(.46,.32,.06),BK,side*.87,.45,-2);
   }
   const d=short?1.62:1.32;
   b.add(rbox(1.92,.54,d,.09),paint,0,1.15,z);
-  const roof=cab(b,{y:1.39,z,w:1.87,h:short?1.04:.9,d,frame:paint,roof:chrome,mirror:2,livery:false});
+  const cabBox={y:1.39,z,w:1.87,h:short?1.04:.9,d,frame:paint,roof:chrome,mirror:2,livery:false};
+  const roof=cab(b,cabBox);
+  cabExhaust(b,root,cabBox,roof,short);
   if(!short){
     b.add(rbox(1.29,.72,1.68,.13),paint,0,1.11,2.28);
     b.add(box(.08,.03,1.56),CH,0,1.47,2.3);
@@ -120,6 +146,19 @@ export function rollPair(axle,d,yaw,radius){
 // The same hitch, steering and anti-jackknife rules serve equipment
 // trailers and end dumps. Only the body dimensions and payload differ.
 export const Articulated=Base=>class extends Base {
+  rig(){
+    super.rig();
+    this.exhaustLeft=this.part('exhaustLeft');
+    this.nextLeft=false;
+  }
+  puff(n,size){
+    // Split the existing smoke budget and alternate individual pulses.
+    const half=Math.floor(n/2),extra=n%2;
+    const left=half+(this.nextLeft?extra:0);
+    if(extra)this.nextLeft=!this.nextLeft;
+    if(left)this.particles.exhaust(this.exhaustLeft.getWorldPosition(point),left,size);
+    if(n>left)super.puff(n-left,size);
+  }
   collides(x,z,h){
     const state=followHitch(this.tow,{x:x+PIN*Math.sin(h),z:z+PIN*Math.cos(h)},h,this.trailer.bogie);
     const limit=this.sand.bound-1.52;
