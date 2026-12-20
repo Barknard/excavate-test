@@ -555,7 +555,7 @@
     if(!('serviceWorker' in navigator))return;
     const sw=navigator.serviceWorker,previous=sw.controller;
     if(!previous)return;
-    const current=new URL('./sw.js?release=214',location.href).href;
+    const current=new URL('./sw.js?release=215',location.href).href;
     if(previous.scriptURL!==current && navigator.onLine){
       window.__loadStep?.(.03,'Updating the test build');
       await new Promise(done=>{

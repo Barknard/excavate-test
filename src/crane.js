@@ -1,3 +1,4 @@
+import {operatorFor} from './framework/operators.js';
 // The tower crane: one big toy crane standing in the middle of the sandbox. It never drives anywhere; it swings its
 // long jib round, runs the trolley in and out along it and lets the hook down on its cable to pick up a rock, a stick
 // or a toy and set it down somewhere else.
@@ -346,7 +347,7 @@ export class TowerCrane {
   constructor({ sand, audio, particles, fleet, dotTexture, home = { x: 0, z: 0 }, recipe }) {
     this.recipe = recipe;
     this.sand = sand; this.audio = audio; this.particles = particles; this.fleet = fleet || [];
-    this.kind = 'crane'; this.label = 'Tower Crane'; this.action = 'lift';
+    this.kind = 'crane'; this.operator=operatorFor(this); this.label = 'Tower Crane'; this.action = 'lift';
     this.fixed = true;
     this.radius = 1.75;                     // the footing (other machines keep off it)
     this.discs = [[0, 1.75]];
