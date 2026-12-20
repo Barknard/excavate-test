@@ -166,6 +166,10 @@ async (e,options)=>{
         if(full)truck.receive(roomFor(truck,GROUND,truck.capacity,2,.12)-4,.12,2);
         const home={x:truck.root.position.x,z:truck.root.position.z,face:truck.heading};
         const existing=truck.load;
+        // Record a reproducible per-machine bite sequence. The optional
+        // second series forces varied partial fills independent of UI timing.
+        if(suites.includes('bites'))m._dice=(0x1a23ed+rows.length*0x77ab1)|0;
+        const biteSeed=m._dice??null;
         let interruptedAt=null;
         let start=0;truck.helpT=0;truck.waitsFor=truck.atHelper=truck._loadingBay=null;
         if(!truck.canReceive())throw Error('Missing receiver '+truck.kind);
@@ -255,7 +259,7 @@ async (e,options)=>{
         }
         const endBed=truck.bedWorld(),drift=Math.hypot(endBed.x-tx,endBed.z-tz);
         rows.push({id:[m.kind,truck.spec.label,side,bend].join(' '),first,changes,rev,dist,hit,dump,portion,
-          drift,spread,spills,aimed,firstTip,lastTip,start,interruptedAt,left:start?m.load/start:0,time:frameEnd/60,trace,
+          drift,spread,spills,aimed,biteSeed,firstTip,lastTip,start,interruptedAt,left:start?m.load/start:0,time:frameEnd/60,trace,
           resumed,second,received,held,
           ok:resume?paused && held>start*.2 && resumed && !m.transferHold && received>.94 && second<79 &&
             Math.abs(aimed+held+spread-start)<.001:interrupt?paused && m.load>start*.2 && aimed>0 && (full||aimed===interruptedAt) && hit===0 &&

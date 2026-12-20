@@ -160,10 +160,10 @@ export class LoaderBase extends Machine {
     // Penetrate before curling. Move the sampling edge with the real lip
     // and lift it progressively under load, preserving painted grades.
     const fraction=inventory(this,GROUND).bulk/Math.max(1,this.capacity*(s.fill||1));
-    const rack=ease((fraction-.46)/.54);
+    const rack=ease((fraction-.10)/.65);
     if(s.base!==undefined && this.target?.base===undefined){
       this.armA=Math.max(this.armA,L.G[0]+.014*rack);
-      this.tilt=Math.min(this.tilt+dt*.56,Math.max(this.tilt,L.G[1]+.07*rack));
+      this.tilt=Math.min(this.tilt+dt*.56,Math.max(this.tilt,L.G[1]+.12*rack));
     }
     const [lz,ly]=this.lipLocal(this.armA,this.tilt);
     if (s.spot && !s.reached) {
@@ -210,9 +210,10 @@ export class LoaderBase extends Machine {
     const lip = this.local(0, lz), lx = lip.x, lzw = lip.z, h = this.heading, B = this.bo || (this.bo = {});
     const pushed = this.sand.bladePush(s.blade || (s.blade = {}), lx, lzw, Math.sin(h), Math.cos(h), L.width / 2 - 0.05, cutY, 0.75 * L.blob, B);
     const k = clamp(B.face / (0.75 * L.blob), 0, 1);
-    // Ease off as the bucket fills so the last bite does not go from
-    // full cutting speed to stationary in one frame.
-    this.slow = (1 - 0.4 * k)*(1-.62*ease((fraction-.47)/.5));
+    // Start easing off with resistance, even on a shallow bite. A firm
+    // face can halt penetration well before reaching nominal capacity.
+    const stop=Math.max(fraction,Math.min(1,k*.68));
+    this.slow=(1-.35*k)*(1-.66*ease((stop-.03)/.44));
     if (pushed > 0) {
       const G = this.particles.grains, rx = Math.cos(h), rz = -Math.sin(h);
       if (B.side > 0 && simDice() < 0.1 + Math.min(0.5, B.side * 0.08)) {
