@@ -21,11 +21,12 @@ async (e,options)=>{
     if(m.trailer){m.tow=null;m.align();}
     m.root.updateMatrixWorld(true);
   };
+  const passengers=[];
   const load=m=>{
     if(m.spec.tipper&&m.load<=0)m.receive(m.capacity*.72,.24,2);
     if(m.transport&&!m.transport.riders.length){
       const v=all.find(t=>t.kind===(m.kind==='cabover'?'skidsteer':'loader'));
-      m.transport.riders.push(v);v.carrier=m;v.deckSlot=1;
+      m.transport.riders.push(v);v.carrier=m;v.deckSlot=1;passengers.push(v);
     }
   };
   function measure(m,id,goal,opts,reference){
@@ -111,6 +112,12 @@ async (e,options)=>{
     const a=test('optimizer',ref),b=test('operator',null);
     b.ratio=(b.fwd+b.rev)/(a.fwd+a.rev);b.timeRatio=b.seconds/a.seconds;
     b.ok&&=b.ratio<1.15&&b.timeRatio<1.15&&b.changes<=1&&b.tries===1;
+  }
+  // The alley cases used real vehicles as deck payloads. Unload those
+  // fixtures before issuing independent driving orders to their riders.
+  for(const v of passengers){
+    const riders=v.carrier.transport.riders;
+    riders.splice(riders.indexOf(v),1);v.carrier=null;v.deckSlot=null;
   }
   if(suites.includes('fleet')){
     for(const m of all){
