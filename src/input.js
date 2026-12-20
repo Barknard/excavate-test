@@ -127,7 +127,7 @@ export class Input {
     this.roadDraw = null;       // row 81: { line, ghost } while a road is being drawn
     this.roadGhosts = [];       // road plans fading out (handed over, or too short)
     this.later = new Map();     // machine -> [{ reg, go, t0, snap }]: painted patches waiting their turn (the preserve)
-    this.fingerLevel = 0; this.scrapeLevel = 0; this.pourLevel = 0; this.waterLevel = 0;
+    this.fingerLevel = 0; this.pourLevel = 0; this.waterLevel = 0;
     this.brushName = 'L';
     this.sel = 'shovel';        // a tool name or a machine
     this.hover = null;          // where the mouse is over the sand, for the brush ring
@@ -511,7 +511,7 @@ export class Input {
       p.transfer=this.carry>0 || inBank(p.cur.x,p.cur.z);
       if(this.carry>0)this.dump(p.cur);
       else if(p.transfer)this.scoop(p.cur);
-      else {this.digRemove(p.cur,.65);this.chunk(.06);p.dug=true;}
+      else {this.digRemove(p.cur,.65);p.dug=true;}
     }
     if (p.mode === 'water') this.pourWater(p.cur, 0.05, true);
   }
@@ -957,8 +957,6 @@ export class Input {
       }
       this.carryAt=w.clone();
       if(mo.v<.18 && GROUND[mo.mat].delivery.cutCloud>.02)this.particles.dust({x:w.x,y:ground,z:w.z},1);
-      this.scrapeLevel = 1;
-      this.chunk(0.07);
     } else this.particles.tapPuff(w);
     this.hooks.wake();
     return got;
@@ -973,7 +971,6 @@ export class Input {
     if (got > 0) {
       const {cutCloud}=GROUND[mo.mat].delivery;
       if (mo.v < .2 && Math.random() < Math.min(.25,cutCloud*scale*3)) this.particles.dust({ x: w.x, y: ground, z: w.z }, 1);
-      this.scrapeLevel = 1;
     }
     this.hooks.wake();
     return got;
@@ -1679,13 +1676,11 @@ export class Input {
     busy = this.updateLoad(time) || busy;
     busy = this.updateHand(dt, time) || busy;
     this.audio.setFinger(this.fingerLevel);
-    if (this.audio.setScrape) this.audio.setScrape(this.scrapeLevel);
     if (this.audio.setPour) this.audio.setPour(this.pourLevel);
     if (this.audio.setHose) this.audio.setHose(this.waterLevel);
     this.fingerLevel = Math.max(0, this.fingerLevel - dt * 3);
-    this.scrapeLevel = Math.max(0, this.scrapeLevel - dt * 3);
     this.pourLevel = Math.max(0, this.pourLevel - dt * 2.5);
     this.waterLevel = Math.max(0, this.waterLevel - dt * 2);
-    return busy || this.ptrs.size > 0 || this.fingerLevel > 0 || this.scrapeLevel > 0 || this.pourLevel > 0 || this.waterLevel > 0;
+    return busy || this.ptrs.size > 0 || this.fingerLevel > 0 || this.pourLevel > 0 || this.waterLevel > 0;
   }
 }

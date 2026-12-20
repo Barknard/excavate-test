@@ -1,6 +1,6 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'207-cab-exhausts';
+const CACHE = PREFIX+'208-quiet-dig';
 const FILES = [
   './sounds/f-hoist.mp3', './sounds/f-chain.mp3',
   './src/crossings.js',

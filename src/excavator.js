@@ -867,7 +867,7 @@ export class Excavator {
     const T = this.target;
     if (this.state === 'digging') {
       if (this.phase === 5 && this.load > 0) this.pourOut(this.load, this.pointOnBucket(TEETH), this.pointOnBucket(CUTTER), this.dump && this.dump.truck);
-      if (this.audio) { this.audio.setScrape(0); this.audio.setPour(0); }
+      if (this.audio) { this.audio.setPour(0); }
       this.strain = 0;
     }
     this.waitTruck = false;
@@ -1575,23 +1575,13 @@ export class Excavator {
           if (lift <= 0.005) break;
           p.y += lift; this.applyPose(false);
         }
-        this.audio.setScrape(Math.min(1, got / (dt * 40)));
         const km=parts.indexOf(Math.max(...parts));
         const grain=GROUND[km];
         this.strain = Math.min(1, got / (dt*60) * (.42+.58*grain.density/1600));
-        if (got > .03 && !(this.contactClock > 0)) {
-          const state = this.sand.groundFeel(tip.x,tip.z).state;
-          this.audio.touch(grain.name,tip.x,tip.z,this.strain,state);
-          if (state !== 'flooded' && ['gravel','cobbles','crushed stone','road base','rubble'].includes(grain.name))
-            this.audio.field.play('cut', this.strain, this.audio.mainBus);
-          this.contactClock = .24;
-        }
-        this.contactClock = Math.max(0,(this.contactClock || 0)-dt);
         if (got > 0 && simDice() < 0.3) this.particles.spray(tip, 2, km);
         break;
       }
       case 3: // lift clear
-        this.audio.setScrape(0);
         this.strain = 0;
         p.r = lerp(f.r, pl.r - 0.2, k); p.y = lerp(f.y, Math.max(pl.g, this.dumpGround()) + B + 1.3, k); p.th = lerp(f.th, -2.6, k);
         // Actual lip losses are emitted by stepBucket.

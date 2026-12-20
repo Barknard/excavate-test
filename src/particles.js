@@ -205,7 +205,7 @@ export class Particles {
     // contact feedback, never a second ball of simulated cargo.
     if(this.time < this.nextCut) return;
     this.nextCut=this.time+.11;
-    this.worked(p, Math.min(4,n), this.kindOf(p,mat));
+    this.worked(p, Math.min(4,n), this.kindOf(p,mat), true);
   }
   trickle(p, n, mat) {
     const g = this.kindOf(p, mat);
@@ -262,7 +262,7 @@ export class Particles {
 
   // Row 69: what the ground being worked at p adds by itself (see the top). n: how hard it is worked (a spray's n);
   // g: the kind being worked, or -1 for the ground under p. Its wetness is the ground's there (or soaked under water).
-  worked(p, n, g = -1) {
+  worked(p, n, g = -1, silentCut = false) {
     const s = this.sand;
     if (!s.inside(p.x, p.z)) return;
     if (g < 0) g = s.materialAt(p.x, p.z);
@@ -270,7 +270,7 @@ export class Particles {
     const f = feelOf(g, water > 0.02 ? 1 : s.sample(s.m, p.x, p.z), undefined, this._feel), st = f.state;
     const q = Math.max(1, Math.round(n * 0.35));
     // its sound (audio.js rate-limits each kind): water when it is in water, else the ground's own, wet or dry
-    this.touch(water > 0.03 ? 'water' : TOUCH_NAME[g], p.x, p.z, n / 8, water > 0.03 ? 'flooded' : st);
+    if(!silentCut || water>.03)this.touch(water > 0.03 ? 'water' : TOUCH_NAME[g], p.x, p.z, n / 8, water > 0.03 ? 'flooded' : st);
     if (water > 0.03) {   // working in standing water: it splashes, whatever is under it
       this.splash({ x: p.x, y: s.heightAt(p.x, p.z) + water, z: p.z }, Math.min(8, 2 + q));
       if (this.waterfx) this.waterfx.ring(p.x, p.z, 0.08);

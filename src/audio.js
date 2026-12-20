@@ -1,5 +1,5 @@
 // Original Web Audio synthesis, machine recordings and event-driven accents.
-import { MotorMix, soundBed, motorFiles, motorProfile, surfaces } from './motorsound.js';
+import { MotorMix, soundBed, motorFiles, motorProfile } from './motorsound.js';
 import { FieldAudio, fieldFiles } from './fieldaudio.js';
 
 export class Audio {
@@ -100,8 +100,7 @@ export class Audio {
     this.lugS = 0; this.loadX = 0; this.strainX = 0; this.lugArmed = true; this.chuffT = -9; this.surgeT = -9;   // row 101
     this.chuffs = [];   // row 101: when the last chuffs sounded, fleet wide (at most CHUFF_PER_S a second)
 
-    // ---- continuous noise voices: scrape, pour, finger, hose, tracks ----
-    this.scrape = this.noiseVoice('bandpass', 1300, 0.9, 'lowpass', 3000);
+    // ---- continuous noise voices: pour, finger, hose, tracks ----
     this.pourV = this.noiseVoice('lowpass', 2200, 0.7, 'highpass', 300);
     this.pumps = new Set();   // row 88: the machine voices whose pump hum is sounding now (at most PUMP_MAX)
     this.outBus = null;   // the finger and the hose are the child's own, so they stay in the middle
@@ -334,7 +333,6 @@ export class Audio {
     }
   }
 
-  setScrape(v) { if (this.ready) this.set(this.scrape.g.gain, v * 0.086, 0.06); }
   setPour(v) { if (this.ready) this.set(this.pourV.g.gain, v * 0.2, 0.15); }
   setFinger(v) { if (this.ready) this.set(this.finger.g.gain, Math.min(1, v) * 0.09, 0.05); }
   setHose(v) {
@@ -672,33 +670,6 @@ export class Audio {
   // where a helper's sound goes: the master, or (inside via) the bus of the machine making it
   dst() { return this.outBus || this.master; }
   via(bus, fn) { const o = this.outBus; this.outBus = bus || null; try { fn(); } finally { this.outBus = o; } }
-
-  // The cut solver reports the dominant material actually removed. Limit
-  // contacts per patch so a bucket's three teeth sound like a single bite.
-  bite(x,z,kind,amount,wet){
-    if(!this.ready || this.muted || this.volume<=.01 || !surfaces[kind])return;
-    const t=this.ctx.currentTime;
-    if(t<(this.nextBite||0))return;
-    const where=this.spatial(x,z);
-    if(where && where.g<.23)return;
-    const [,,cut,bank,pitch,length,impacts]=surfaces[kind];
-    const v=Math.min(1,.38+Math.sqrt(amount)*.54)*(where?.g??1);
-    const dur=length*(.8+.38*Math.random());
-    this.nextBite=t+.055+dur*(.71+.35*Math.random());
-    const files=SOUND_FILES.touch[bank];
-    const rec=this.samples[files?files[Math.floor(Math.random()*files.length)]:'sounds/f-'+bank+'.mp3'];
-    const c=this.ctx,tone=c.createBiquadFilter();
-    tone.frequency.value=Math.max(360,cut*(1.65-.85*wet));
-    const pan=c.createStereoPanner?.();
-    if(pan){pan.pan.value=where?.pan||0;tone.connect(pan).connect(this.master);}
-    else tone.connect(this.master);
-    this.via(tone,()=>{
-      if(rec)this.playSlice(rec,t,v*(files ? .105 : .3),dur,pitch*(1-.13*wet));
-      this.sweep(t,dur,cut,Math.max(240,cut*.48),1.1,v*.037);
-      if(impacts)this.crunch(t,impacts,dur*.68,cut,v*.021);
-      else if(wet>.35)this.sweep(t,dur,590,160,3,v*.055,this.brown);
-    });
-  }
 
   travelContact(machine, distance, depth) {
     const state = machine.heft?.state;
