@@ -312,3 +312,29 @@ test('all tractors turn almost perpendicular with a continuous kingpin and can r
     assert.ok(Math.abs(wrap(m.heading-m.towAngle))<.5,'must pull out of the turn');
   }
 });
+
+test('four rigs and the dozer read one validated portable motion profile',async()=>{
+  const {motionProfiles:p,validateProfiles,carrier}=await import('../src/framework/vehicle-profiles.js');
+  const {Bulldozer}=await import('../src/machines/bulldozer.js');
+  const {emptyKg}=await import('../src/framework/forces.js');
+  assert.equal(validateProfiles(),5);
+  const profiles=[p.cabover,p.longnose,p.tandem,p.tridem];
+  for(const [i,s] of specs.entries()){
+    const m=profiles[i];
+    assert.equal(m,s.motion);
+    assert.equal(m.speed,s.speed);
+    assert.equal(m.turnR,s.turnR);
+    assert.equal(m.bogie,s.tub?.bogie??BOGIE);
+    assert.equal(m.tail,s.tub?.tail??TAIL);
+    assert.equal(m.pin,PIN);
+    assert.equal(m.tareKg,emptyKg({spec:s}));
+    assert.deepEqual(m.backing,s.backing);
+    assert.ok(Object.isFrozen(m.backing));
+    if(s.tipper)assert.equal(s.capacity,m.capacity);
+    else assert.equal(m.capacityKg,carrier.capacityKg);
+  }
+  assert.equal(Bulldozer.SPEC.motion,p.bulldozer);
+  assert.throws(()=>validateProfiles([p.cabover,p.cabover]),/id/);
+  for(const bad of [{pin:Infinity},{turnR:0},{axles:-1},{bogie:123},{backing:{}},{speed:NaN}])
+    assert.throws(()=>validateProfiles([{...p.tandem,...bad}]));
+});

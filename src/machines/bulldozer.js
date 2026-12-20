@@ -1,3 +1,4 @@
+import {motionProfiles} from '../framework/vehicle-profiles.js';
 import {stream} from '../framework/streams.js';
 const simDice=stream('machines/bulldozer');
 import * as THREE from 'three';
@@ -12,15 +13,16 @@ import { BK, CB, DK, LR, Ram, ST, TAU, TEMPLATES, Y, YD, box, cab, clamp, cyl, e
 // ======================================================================================================================
 //                                                    Bulldozer
 // ======================================================================================================================
-const DZ = { TX: 0.8, A: 1.0, R: 0.26, BLADE_Z: 1.75, BW: 2.3, PIV: [0, 0.35, -0.05] };
+const motion=motionProfiles.bulldozer;
+const DZ = { TX: motion.halfGauge, A: motion.footLength, R: motion.rollerRadius, BLADE_Z: motion.bladeZ, BW: motion.bladeWidth, PIV: [0, 0.35, -0.05] };
 // the blade at work (sim.js bladePush): it cuts at most CUT below each patch as it first enters a pass (deeper ground takes
 // another pass), the heap stands at most HMAX high against it before spilling over, and a pass is pushed again (up to
 // REPEAT more times) while more than LEFT of it still stands above the level it works to
-const DZ_CUT = 0.4, DZ_HMAX = 0.62, DZ_REPEAT = 2, DZ_LEFT = 0.25;
+const DZ_CUT = motion.cut, DZ_HMAX = motion.heap, DZ_REPEAT = 2, DZ_LEFT = 0.25;
 // (row 83) a push that was not painted bites this deep under the ground where it starts, so sand really leaves the strip
 const DZ_BITE = 0.105;
 const DOZER = {
-  kind: 'bulldozer', label: 'Bulldozer', action: 'push', steer: 'track', speed: 1.45, turnRate: 1.25,
+  kind: 'bulldozer', label: 'Bulldozer', action: 'push', steer: 'track', motion, speed: motion.speed, turnRate: motion.turnRate,
   radius: 2.05, halfSize: { x: 1.22, y: 2.2, z: 1.95 }, boxOffset: { x: 0, y: 0, z: 0 },
   discs: [[0.8, 1.28], [-0.6, 1.15]], foot: { l: 1.0, w: 0.8 },
   voice: { pitch: 0.78, gain: 0.55, kind: 'tracks' },

@@ -1,3 +1,4 @@
+import {motionProfiles} from '../framework/vehicle-profiles.js';
 import {seatWheel,tread} from '../support.js';
 import { brand as fleetPlate, emblem } from '../detail.js';
 import {HITCH} from '../framework/hitch.js';
@@ -9,10 +10,10 @@ import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marke
 import { DECK, TAIL, PIN, BOGIE, HEIGHT, RUN, followHitch, Transport } from '../transport.js';
 
 const sea=0x058487, ember=0xb93421;
-function profile(kind,label,short){
+function profile(kind,label){
+  const motion=motionProfiles[kind],{short,speed,turnR,backing}=motion;
   return {...TRUCK_COMMON,kind,label,short,action:'transport',alwaysLit:true,
-    speed:short?3.55:3.25,turnR:short?5.35:6.55,pivot:PIN,
-    backing:{ratio:short?.58:.52,slew:short?.51:.42,launch:short?1.15:.93,shift:short?.44:.59},
+    motion,speed,turnR,pivot:motion.pin,backing,
     voice:{kind:'diesel',pitch:short?.81:.69,gain:short?.47:.51},
     halfSize:{x:1.16,y:2.65,z:short?2.35:2.81},boxOffset:{x:0,y:0,z:short?0:.46},
     discs:[[short?1.35:2.24,1.05],[.58,1.08],[PIN,1.12]],radius:short?2.5:3.32};
@@ -81,9 +82,9 @@ export function tractor(root,s,paint){
   for(const side of [-1,1]) fleetPlate(b,side*.966,1.095,z,side>0?'x':'-x',d*.73,paint!==0xe7e8e4);
   emblem(b,0,roof+.009,z+d*.254,d*.273);
   b.build(root);truckWheels(root,true);
-  if(!short)for(const k of ['wFL','wFR'])root.getObjectByName(k).position.z=2.18;
+  for(const k of ['wFL','wFR'])root.getObjectByName(k).position.z=s.motion.frontZ;
 }
-function platform(root,paint){
+function platform(root,paint,motion){
   const deck=new T.Group();deck.name='fifthWheel';root.add(deck);
   deck.position.set(0,HEIGHT,PIN);
   const b=new CB(), mid=-TAIL+DECK/2;
@@ -105,8 +106,8 @@ function platform(root,paint){
   for(const x of [-1.16,1.16])b.add(box(.39,.1,.08),LR,x,-.14,-TAIL);
   b.build(deck);
   tailMarkers(deck,{x:1.15,y:-.14,z:-TAIL-.05,rx:.84,rw:.12});
-  for(let j=0;j<3;j++){
-    const a=axle(deck,'bogie'+j,[1.04,-1.04],.42,.57,-BOGIE+(j-1)*.95,ST,{dual:true,independent:true});
+  for(let j=0;j<motion.axles;j++){
+    const a=axle(deck,'bogie'+j,[1.04,-1.04],.42,.57,-motion.bogie+(j-(motion.axles-1)*.5)*motion.spacing,ST,{dual:true,independent:true});
     delete a.userData.contact;a.position.y-=HEIGHT;
   }
   const ramp=new T.Group();ramp.name='ramp';deck.add(ramp);
@@ -309,15 +310,15 @@ export const Articulated=Base=>class extends Base {
   }
 };
 export class Cabover extends Articulated(TruckBase){
-  static SPEC=profile('cabover','Tide · Cabover',true);
+  static SPEC=profile('cabover','Tide · Cabover');
   constructor(o){super(o,new.target.SPEC);this.trailer=this.transport=new Transport(this);this.align();}
   static buildTemplate(s){
     const root=new T.Group(),paint=s.short?sea:ember;
-    tractor(root,s,paint);platform(root,paint);return root;
+    tractor(root,s,paint);platform(root,paint,s.motion);return root;
   }
   rigMore(){
     this.deck=this.part('fifthWheel');this.tail=this.part('ramp');
-    this.axles=[0,1,2].map(i=>this.part('bogie'+i));
+    this.axles=Array.from({length:this.spec.motion.axles},(_,i)=>this.part('bogie'+i));
     this.towAngle=this.heading;this.tailLeaf=this.part('rampLeaf');
   }
   workMore(){return {positions:3,deck:DECK,ramp:RUN,kingpin:PIN,bogie:BOGIE};}
@@ -334,6 +335,6 @@ export class Cabover extends Articulated(TruckBase){
   }
 }
 export class Longnose extends Cabover{
-  static SPEC=profile('longnose','Canyon · Longnose',false);
+  static SPEC=profile('longnose','Canyon · Longnose');
 }
 export const SEMIS=[Cabover,Longnose].map(cls=>({cls,spec:cls.SPEC,heft:HEFT[cls.SPEC.kind],actions:['drive','transport']}));

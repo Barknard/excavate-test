@@ -1,9 +1,10 @@
+import {carrier} from './vehicle-profiles.js';
 // Low-speed kingpin geometry in metres and radians. No scene or device state.
 // Plan with margin before the steering taper and mechanical limit. A nearly
 // perpendicular tractor can still pull out, even from a restored position.
 const degree=Math.PI/180;
 export const HITCH=Object.freeze({plan:85*degree,roll:87*degree,stop:89*degree});
-export const BOGIE=14.64;
+export const BOGIE=carrier.bogie;
 function signed(a){
   while(a>Math.PI)a-=2*Math.PI;
   while(a< -Math.PI)a+=2*Math.PI;

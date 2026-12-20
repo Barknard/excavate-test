@@ -1,17 +1,19 @@
+import {motionProfiles} from './vehicle-profiles.js';
 import {inventory,loadCentre} from './cargo.js';
 import {GROUND} from '../materials.js';
 // Game chassis masses in kg, distinct from Heft's dimensionless suspension
 // tuning. Design ratings are for Excavate machines only.
 export const tare={
   skidsteer:3100,pickup:2300,loader:7900,backhoe:8550,excavator:13500,
-  trencher:4800,bulldozer:14500,grader:15400,dumptruck:8400,mixer:12500,
+  trencher:4800,bulldozer:motionProfiles.bulldozer.tareKg,grader:15400,dumptruck:8400,mixer:12500,
   watertruck:9200,roller:8300,padfoot:10400,driller:11900,rockbreaker:12400,
   reclaimer:18800,bramble:5600,logtruck:12600,feller:15100,snowplow:9300,
-  flatbed:6900,mobilecrane:58500,crane:97000,cabover:16600,longnose:18100
+  flatbed:6900,mobilecrane:58500,crane:97000,cabover:motionProfiles.cabover.tareKg,longnose:motionProfiles.longnose.tareKg
 };
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 export function emptyKg(m){
-  return m.spec?.tipper? (m.capacity>500?18600:16900):tare[m.kind]||8000;
+  if(m.spec?.motion)return m.spec.motion.tareKg;
+  return m.spec?.tipper?(m.capacity>500?motionProfiles.tridem:motionProfiles.tandem).tareKg:tare[m.kind]||8000;
 }
 export function cargoKg(m){
   return inventory(m,GROUND).kg+(m.tank||0)*(m.sand?.dx||1/6)**2*1000+

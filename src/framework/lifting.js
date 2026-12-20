@@ -1,7 +1,8 @@
+import {carrier} from './vehicle-profiles.js';
 import {grossKg,cargoKg} from './forces.js';
 import {loadCentre} from './cargo.js';
 import {GROUND} from '../materials.js';
-export const flatKg=5400,semiKg=36500;
+export const flatKg=5400,semiKg=carrier.capacityKg;
 export function dimensions(m){
   const b=m.spec?.halfSize||m.halfSize;
   return {w:b?.x||1,l:b?.z||1.8,h:b?.y||2.3,offset:m.boxOffset?.z||m.spec?.boxOffset?.z||0};

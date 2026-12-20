@@ -1,3 +1,4 @@
+import {motionProfiles} from '../framework/vehicle-profiles.js';
 import {tipFailure,warn} from '../framework/forces.js';
 import {stream} from '../framework/streams.js';
 const simDice=stream('machines/dumptruck');
@@ -445,15 +446,15 @@ export class DumpTruck extends TruckBase {
 // Keep the dumptruck job API. The contact planner uses the same articulated
 // chain as a transporter, with a much shorter tandem or tridem under the tub.
 function endDump(name,color,short){
-  const length=short?7.6:8.65,tail=length+.85,bogie=tail-(short?1.61:1.99);
-  const height=.84,width=2.44;
+  const motion=short?motionProfiles.tandem:motionProfiles.tridem;
+  const {length,tail,bogie,height,width}=motion.tub;
   const spec={...DUMP,tipper:true,short,bedColor:color,look:'dumptruck-'+name,tray:'dumptruck-'+name,
-    backing:{ratio:short?.61:.56,slew:short?.54:.46,launch:short?.98:.84,shift:short?.52:.62},
-    label:(short?'Blue':'Green')+' End Dump',speed:short?2.68:2.49,turnR:short?5.48:6.2,
+    motion,backing:motion.backing,
+    label:(short?'Blue':'Green')+' End Dump',speed:motion.speed,turnR:motion.turnR,
     radius:short?2.7:3.35,halfSize:{x:1.25,y:2.7,z:short?2.35:2.81},
     boxOffset:{x:0,y:0,z:short?0:.46},discs:[[short?1.3:2.21,1.1],[.42,1.1],[PIN,1.15]],
     bed:[0,HEIGHT+.15+height,PIN-tail+length*.5],PIV:[0,.15,-tail],TIP:.82,
-    tipReach:tail-PIN+.81,RAISE_T:short?5.1:5.8,LOWER_T:4.4,capacity:short?485:555,
+    tipReach:tail-PIN+.81,RAISE_T:short?5.1:5.8,LOWER_T:4.4,capacity:motion.capacity,
     voice:{kind:'big',pitch:short?.68:.61,gain:.54},
     heft:{...HEFT.dumptruck,mass:short?1.89:2.14,spread:1.43,load:short?2.43:2.78,heavy:true,
       shift:{p:.018,y:.07,at:-1,back:.45}},
@@ -482,7 +483,7 @@ function endDump(name,color,short){
     }
     rigMore(){
       this.deck=this.part('fifthWheel');
-      this.axles=Array.from({length:short?2:3},(_,i)=>this.part('bogie'+i));
+      this.axles=Array.from({length:motion.axles},(_,i)=>this.part('bogie'+i));
       this.towAngle=this.heading;
       super.rigMore();
     }
@@ -493,7 +494,7 @@ function tipperFrame(root,s){
   tractor(root,s,s.short?0xe7e8e4:0x243745);
   const deck=new THREE.Group();deck.name='fifthWheel';root.add(deck);
   deck.position.set(0,HEIGHT,PIN);
-  const {tail,bogie}=s.tub,b=new CB(),count=s.short?2:3;
+  const {tail,bogie}=s.tub,b=new CB(),count=s.motion.axles;
   for(const side of [-1,1]){
     b.add(box(.21,.26,tail+.26),DK,side*.73,-.061,-tail/2+.16);
     b.add(box(.22,.18,.26),ST,side*.76,.11,-tail);
@@ -505,7 +506,7 @@ function tipperFrame(root,s){
   b.build(deck);
   tailMarkers(deck,{x:1,y:-.12,z:-tail-.11,rx:.85,rw:.12});
   for(let i=0;i<count;i++){
-    const a=axle(deck,'bogie'+i,[.95,-.95],.42,.51,-bogie+(i-(count-1)*.5)*1.04,ST,{dual:true,independent:true});
+    const a=axle(deck,'bogie'+i,[.95,-.95],.42,.51,-bogie+(i-(count-1)*.5)*s.motion.spacing,ST,{dual:true,independent:true});
     delete a.userData.contact;a.position.y-=HEIGHT;
   }
   return deck;

@@ -1,3 +1,4 @@
+import {carrier} from './framework/vehicle-profiles.js';
 import {grossKg,emptyKg} from './framework/forces.js';
 import {freeSlot,semiKg} from './framework/lifting.js';
 import {BOGIE} from './framework/hitch.js';
@@ -5,9 +6,9 @@ export {BOGIE,followHitch} from './framework/hitch.js';
 import {Vector3} from 'three';
 import {clamp,wrapAngle} from './machines/kit.js';
 
-export const PIN=-1.12, HEIGHT=1.17, DECK=16.2, TAIL=16.84, RUN=5.3;
+export const PIN=carrier.pin, HEIGHT=carrier.height, DECK=carrier.length, TAIL=carrier.tail, RUN=carrier.ramp;
 const LENGTH=Math.hypot(RUN,HEIGHT);
-const STAGE=TAIL+RUN+3.25, PLACES=3;
+const STAGE=TAIL+RUN+3.25, PLACES=carrier.places;
 const temp=new Vector3();
 const ease=t=>t*t*(3-2*t);
 export class Transport {
@@ -106,7 +107,7 @@ export class Transport {
     m.state='asleep';m.quiet=false;m.v=m.kappa=m.turn=0;m.voice?.stop();
     m.placeOnGround(1);m.root.updateMatrixWorld(true);m.wake(true);
   }
-  slot(m,i){return TAIL-DECK+(i+.5)*DECK/3+(m.boxOffset?.z||0);}
+  slot(m,i){return TAIL-DECK+(i+.5)*DECK/PLACES+(m.boxOffset?.z||0);}
   exit(){
     // Fan out, leaving the middle lane until the final machine.
     for(const side of (this.riders.length===1?[0,1,-1]:[1,-1,0])){

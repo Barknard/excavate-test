@@ -7,7 +7,7 @@
     "dev": "vite",
     "kernel": "rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -C opt-level=3 -C panic=abort -C strip=symbols native/terrain.rs -o src/framework/terrain.wasm",
     "compile": "tsc",
-    "build": "tsc && vite build && node tools/offline.mjs",
+    "build": "node tools/motion-profiles.mjs && tsc && vite build && node tools/offline.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
