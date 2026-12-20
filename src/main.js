@@ -259,7 +259,7 @@ if (preserve) preserve.addDestruction({ scene, extras, particles, audio });   //
 const builder = new Builder({ sand, extras, fleet, audio, depth: DEPTH, camera, canvas });
 scene.add(builder.group);
 import {RoadJob} from './roadjob.js';
-const road=new RoadJob(sand,fleet);
+const road=new RoadJob(sand,fleet,scene);
 const supplies=new Supplies(sand,fleet);
 const lifts=fleet.lifts=new Lifts(fleet,scene);
 builder.road=({pts})=>{
@@ -924,7 +924,7 @@ world.use('ground', step => {
 })
   .use('worksites', step => preserve?.win.sites.step(step), 2)
   .use('travel',dt=>preserve?.moveFleet(dt))
-  .use('road',(dt,t)=>road.tick(dt,t))
+  .use('road',(dt,t)=>{fleet.mind.board.clock=t;return road.tick(dt,t);})
   .use('fleet', (step, clock) => {
     let active = false;
     for (const machine of fleet) {

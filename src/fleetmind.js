@@ -1,3 +1,4 @@
+import {DispatchBoard} from './framework/schedule.js';
 import {crosses,intersect,dockLane} from './framework/lanes.js';
 // One dispatcher on the fleet clock. Shared profiles, access lanes and
 // reservations live here. Machine drivers still own steering and tool work.
@@ -11,6 +12,7 @@ export class FleetMind {
     this.fleet=fleet;
     this.assignments=new Map();
     this.lanes=new Map();
+    this.board=new DispatchBoard();
     this.routes=new Map();
     this.completed=new WeakMap();
   }
@@ -37,6 +39,11 @@ export class FleetMind {
     if(!this.routes.has(search))this.routes.set(search,{m,step,field});
     return {done:false};
   }
+  report(owner,type,m,detail='',partner=null){
+    const event=this.board.signal(owner,m,type,detail);
+    if(partner && partner!==m)this.fleet.radio?.event?.(type,m,partner);
+    return event;
+  }
   profile(m){return profileOf(m);}
   idle(m){
     return !m.vehicleLift && !m.rigLock && isFree(m) && !m.fixed && !m.hand && !m.drive && !m.steps?.length &&
@@ -56,6 +63,9 @@ export class FleetMind {
   }
   // A reservation only excludes new arrivals. Always let a vehicle exit.
   admits(m,x,z,h){
+    for(const [other,q] of this.board.bookings){
+      if(other!==m && m.assignedTo!==q.owner && crosses(q.zone,m,x,z,h))return false;
+    }
     for(const [owner,points] of this.lanes){
       if(owner===m || m.assignedTo===owner || m.rigLock===owner)continue;
       if(crosses(points,m,x,z,h))return false;

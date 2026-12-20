@@ -106,7 +106,7 @@ export function* routeSearch(m, goal, opts = {}) {
   const tol = goal.parking ? goal.tol : Math.max(0.3, goal.tol || 0.3);
   // every other machine's footprint, the crane's footing and the big props as circles (contact.js), a little wider than
   // when driving so routes keep a sensible gap; the machine's own footprint as it is now (a low bucket included)
-  const obs = obstacleDiscs(m);
+  const obs = obstacleDiscs(m,[],opts.poses);
   // where the other machines' circles end in obs and the props' begin (obstacleDiscs lists the fleet first)
   let nMach=0,crossing=null;
   const movable=[];
@@ -144,6 +144,7 @@ export function* routeSearch(m, goal, opts = {}) {
   // They are summed in the same order as before, so the answer is exactly the same.
   // A search owns a frozen obstacle snapshot. Index it by contact disc
   // instead of scanning the whole yard for each sample of a long trailer.
+  if(opts.regions)for(const q of opts.regions)obs.push(q.x,q.z,q.r);
   let maxRadius=0;
   for(const d of discs)maxRadius=Math.max(maxRadius,d[1]);
   const bins=new Map(),bin=(i,j)=>i*65536+j;
@@ -212,10 +213,10 @@ export function* routeSearch(m, goal, opts = {}) {
   const gx = rear ? rear.x : goal.x, gz = rear ? rear.z : goal.z;
   const reach = rear ? rear.reach : 0;
   // backing into a spot means really backing in: the last reverse run is a couple of metres, unless it starts right there
-  const initialTail=rig?m.towAngle:m.heading;
+  const initialTail=rig?(opts.from?.tail??m.towAngle):initialHeading;
   const tailDistance=rear?Math.hypot(
-    p.x+pivot*Math.sin(m.heading)-(reach+pivot)*Math.sin(initialTail)-gx,
-    p.z+pivot*Math.cos(m.heading)-(reach+pivot)*Math.cos(initialTail)-gz):0;
+    p.x+pivot*Math.sin(initialHeading)-(reach+pivot)*Math.sin(initialTail)-gx,
+    p.z+pivot*Math.cos(initialHeading)-(reach+pivot)*Math.cos(initialTail)-gz):0;
   const minRun=Math.min(2,Math.max(0,tailDistance-(rig?.5:.6)));
   const atGoal = (x, z, h, dir, run = 99,bend=0) => {
     if (rear) {
@@ -320,7 +321,7 @@ export function* routeSearch(m, goal, opts = {}) {
   const GC = opts.groundCost !== undefined ? opts.groundCost : F ? F.groundCost(m) : null;
   const start = { x: p.x, z: p.z, h: initialHeading, g: 0, f: 0, dir: 0, k: 0, d: 0, run: 0, up: null, pen: pen(p.x, p.z, initialHeading) };
   if(rig){
-    start.bend=wrap(m.heading-m.towAngle);
+    start.bend=wrap(initialHeading-(opts.from?.tail??m.towAngle));
   }
   start.f = heur(start.x, start.z, start.h,start.bend) * 1.4;
   const open = new Heap();
@@ -385,6 +386,20 @@ export function* routeSearch(m, goal, opts = {}) {
   };
 
   // Interleaved searches must not erase one another's visited states.
+  // A work plan may include a prescribed series of steering commands.
+  // Replay it through the identical obstacle and ground tests as a drive.
+  if(opts.path){
+    let n=start;
+    const result=[];
+    for(const {d,k} of opts.path){
+      const next=tryArc(n,d,k,false);
+      if(!next)return null;
+      result.push({x:next.x,z:next.z,h:next.h,k,d,bend:next.bend,bend0:n.bend});
+      n=next;
+    }
+    result.found=true;
+    return result;
+  }
   const local=opts.sliceMs || rig ? new Set() : null;
   const poseKey=(k,node)=>rig ? k*17+8+Math.round(node.bend*5) : k;
   const visited=k=>local?local.has(k):SEEN[k]===ST;

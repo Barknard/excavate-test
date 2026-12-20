@@ -1067,11 +1067,11 @@ function shove(m, dx, dz) {
 }
 
 // every other circle and fixed obstacle as flat [x, z, r, ...], for route planning
-export function obstacleDiscs(m, out = []) {
+export function obstacleDiscs(m, out = [], poses) {
   out.length = 0;
   for (const o of m.fleet || []) {
     if (o === m || o.carrier || !o.root) continue;
-    const F = feet(o), op = o.root.position, s = Math.sin(o.heading || 0), c = Math.cos(o.heading || 0);
+    const F = feet(o), op = poses?.get(o) || o.root.position, h=op.h??o.heading??0, s = Math.sin(h), c = Math.cos(h);
     for (const d of F) out.push(op.x + s * d[0] + c * d[2], op.z + c * d[0] - s * d[2], d[1]);
   }
   for (const o of props(m.fleet || [])) for (let k = 0; k < o.w.length; k++) out.push(o.w[k]);
