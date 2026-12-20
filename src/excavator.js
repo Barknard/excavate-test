@@ -1267,7 +1267,7 @@ export class Excavator {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
       for (const sx of [-1, 1]) {
         const cx = pos.x + Math.cos(this.heading) * TRACK_X * sx, cz = pos.z - Math.sin(this.heading) * TRACK_X * sx;
-        this.sand.flattenRect(cx, cz, fx, fz, TRACK_A + 0.2, 0.28, 0.08);
+        this.sand.flattenRect(cx, cz, fx, fz, TRACK_A + 0.2, 0.28, 0.08, .024 * .12 / (2 * (TRACK_A + .2)));
       }
       if (simDice() < dt * 16) this.particles.dust(this.root.localToWorld(new THREE.Vector3((simDice() < 0.5 ? -1 : 1) * TRACK_X, 0.05, -dir * 1.5)), 2);
       if (simDice() < dt * 6) this.particles.trickle(this.root.localToWorld(new THREE.Vector3((simDice() < 0.5 ? -1 : 1) * TRACK_X, 0.45, -dir * 1.35)), 1);

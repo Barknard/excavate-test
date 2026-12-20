@@ -899,6 +899,14 @@ export class Machine {
     // look ahead first (contact.js): slow for whatever is in the way, and give way to a machine with a better claim
     const k = traffic(this, d, dh, this.dt);
     const gw = this.giveWay && takeGiveWay(this);
+    if (gw && s?.managed) {
+      // Dispatch owns the route. Report the blockage instead of injecting
+      // an unscheduled drive into the ordinary job queue.
+      this.v = this.turn = this._spd = 0;
+      this.blocker = gw.from;
+      this.blockT += this.dt;
+      return 0;
+    }
     if (gw && !(s && s.giveWay)) {
       // face to face with a machine that goes first: pull over beside its way and let it by, then carry on
       this.v = 0; this.turn = 0; this._spd = 0;
@@ -1278,7 +1286,11 @@ export class Machine {
       const ks = clamp(0.6 + 0.4 * (this.forces?.pressure||H.press), 0.5, 1.4);   // a heavy machine presses harder
       for (const [px, pz, hl, hw, st] of S.press) {
         const x = p.x + fx * pz + rx * px, z = p.z + fz * pz + rz * px;
-        if (this.sand.inside(x, z, 0.5)) this.sand.flattenRect(x, z, fx, fz, hl, hw, st * ks * (this.forces?clamp(2*(pz>0?this.forces.front:this.forces.rear)/this.forces.kg,.45,1.55):1));
+        // A contact patch passes over the same cell many times. Limit total
+        // redistribution per traversal. Pressure can still increase packing.
+        const settle = .024 * Math.min(1, .12 / (2 * hl));
+        const axle = this.forces ? clamp(2 * (pz > 0 ? this.forces.front : this.forces.rear) / this.forces.kg, .45, 1.55) : 1;
+        if (this.sand.inside(x, z, 0.5)) this.sand.flattenRect(x, z, fx, fz, hl, hw, st * ks * axle, settle);
       }
     }
     if (this.heftSpec.ruts && pr) this.cutRuts(dist, pr);

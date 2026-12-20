@@ -172,14 +172,25 @@ return class Grid {
     if(Wd.wild && this.core){
       // Summer snow survives in connected pockets. A lone flat sample
       // between steep, exposed faces used to paint a bright 4 m square.
-      if(season.now==='summer')for(let z=1;z<LZ-1;z++)for(let x=1;x<LX-1;x++){
-        const c=z*LX+x;
-        if(this.K[c]!==G.SNOW || H[z*W+x]<70)continue;
-        let count=0;
-        for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(this.K0[c+j*LX+i]===G.SNOW)count++;
-        if(count<4){
-          const stone=this.U[c]===G.RED?G.RED:G.ROCK;
-          this.K[c]=this.U[c]=stone;this.P[c]=228;
+      if(season.now==='summer'){
+        // Test both surface maps against the same unfiltered field. The
+        // fine terrain near boulders reads K0 and must agree with distant K.
+        const raw=this.K0.slice();
+        // A smooth cover field lets neighbouring samples define the edge of
+        // a drift. A sharp kind lookup made even a small patch a square.
+        this.drift=new Uint8Array(raw.length);
+        for(let z=0;z<LZ;z++)for(let x=0;x<LX;x++){
+          const c=z*LX+x;
+          if(H[z*W+x]<70)continue;
+          let count=0;
+          for(let j=Math.max(z-2,0);j<=Math.min(z+2,LZ-1);j++)
+            for(let i=Math.max(x-2,0);i<=Math.min(x+2,LX-1);i++)if(raw[j*LX+i]===G.SNOW)count++;
+          this.drift[c]=count;
+          if(raw[c]===G.SNOW && count<13){
+            const stone=this.U0[c]===G.RED?G.RED:G.ROCK;
+            this.K0[c]=this.U0[c]=stone;
+            if(this.K[c]===G.SNOW){this.K[c]=this.U[c]=stone;this.P[c]=228;}
+          }
         }
       }
       const stride=LX*4+1,field=this.relief=new Int16Array(stride*(LZ*4+1));
@@ -367,7 +378,7 @@ return class Grid {
         const hj = hash2(gi, gj, seed + 21);
         const ji = ((hj * 5) | 0) - 2, jj = (((hj * 25) | 0) % 5) - 2;
         const cq = Math.min(LX - 1, Math.max(0, (gi + ji) >> SHIFT)), cr = Math.min(LZ - 1, Math.max(0, (gj + jj) >> SHIFT));
-        let c = cr * LX + cq;
+        let c = cr * LX + cq, thawed=false;
         if(this.relief && h>8 && !this.modified[ci]){
           // Choose continuous geological contacts on untouched uplands.
           // Vote across neighbouring cell centres in world coordinates
@@ -375,7 +386,7 @@ return class Grid {
           const x=(gi+.5)/SUB-.5,z=(gj+.5)/SUB-.5;
           const i=Math.max(0,Math.min(LX-2,Math.floor(x))),j=Math.max(0,Math.min(LZ-2,Math.floor(z)));
           const a=j*LX+i,b=a+1,d=a+LX,e=d+1;
-          if(K[a]!==K[b]||K[a]!==K[d]||K[a]!==K[e]){
+          if(K[a]!==K[b]||K[a]!==K[d]||K[a]!==K[e]||this.drift && K[a]===G.SNOW){
             const u=Math.min(1,Math.max(0,x-i)),v=Math.min(1,Math.max(0,z-j));
             const w0=(1-u)*(1-v),w1=u*(1-v),w2=(1-u)*v,w3=u*v;
             const noise=.4*(vnoise(gi*.058,gj*.058,seed+85)-.5)+.075*(hj-.5);
@@ -386,9 +397,15 @@ return class Grid {
               const score=sum+noise*(k===G.SNOW?1:k===G.ROCK?-1:k===G.RED?.85:0);
               if(score>best){best=score;c=pick;}
             }
+            if(this.drift && K[c]===G.SNOW && h>75){
+              const coverage=this.drift[a]*w0+this.drift[b]*w1+this.drift[d]*w2+this.drift[e]*w3;
+              const drift=vnoise(gi*.024,gj*.024,seed+912)-.5;
+              thawed=coverage+6*drift+noise*5<15;
+            }
           }
         }
         let g = K[c], u = U[c];
+        if(thawed)g=u=u===G.RED?G.RED:G.ROCK;
         if (gk >= 0) { g = gk; u = gk; }
         // how thick the top layer is: grass a thin skin on its soil, loose ground on rock down to the rock
         let t = 0;
@@ -397,7 +414,7 @@ return class Grid {
           if (t < GROUND_LAYER) { g = u; t = 0; }
         }
         A.mat[k] = g; A.under[k] = u; A.top[k] = t;
-        A.pack[k] = P[c];
+        A.pack[k] = thawed && gk<0 ? 228 : P[c];
         if (A.rock) A.rock[k] = rk;
         // water up to its surface there (the river's own falls along it; it runs, so it is not held like the lake's)
         const ws = gws === gws ? gws : crAt(WS, W, q, rr, wx, wz, col), river = ws > WATER + 0.01;
