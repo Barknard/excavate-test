@@ -102,3 +102,57 @@ test('off-camera continuum parcels settle into the owning patch without volume l
   assert.equal(job.dropped,0);
   assert.ok(Math.abs(local.totalSand()-bed-1)<.00001);
 });
+
+const {toolCourse,along,angle,travelTime,DispatchBoard}=await import('../src/framework/schedule.js');
+const {dockLane,intersect}=await import('../src/framework/lanes.js');
+const {advance}=await import('../src/nav.js');
+const {fieldLayout}=await import('../src/fieldorders.js');
+
+test('grader, roller and rigid tailgate reach every station on a sweeping turn',()=>{
+  const pts=Array.from({length:61},(_,i)=>({x:28*(1-Math.cos(i/140)),z:28*Math.sin(i/140)}));
+  for(const offset of [.45,.95,-2.75]){
+    const pivot=-.82,course=toolCourse(pts,offset,pivot,4.5);
+    assert.ok(course);
+    let {x,z,h}=course.entry;
+    for(let i=0;i<pts.length;i++){
+      const q=along({x,z},h,offset);
+      assert.ok(Math.hypot(q.x-pts[i].x,q.z-pts[i].z)<.008);
+      if(course.path[i]){
+        const {d,k}=course.path[i];[x,z,h]=advance(x,z,h,d,k,pivot);
+      }
+    }
+    assert.ok(Math.abs(angle(h-course.exit.h))<.001);
+  }
+  assert.equal(toolCourse(pts,-10,-1,6,true),null);
+  assert.equal(toolCourse([pts[0],pts[0]],.45,-1,4),null);
+});
+
+test('reservation follows the trailer and cannot be stolen when its estimate expires',()=>{
+  const rig={spec:{pivot:-1,discs:[[0,1.5]]},trailer:{bogie:10,tail:13}},other={};
+  const a={},b={},board=new DispatchBoard();
+  const zone=dockLane(rig,[{d:8,k:.16}],{x:0,z:0,h:0,tail:Math.PI/2});
+  assert.ok(zone.every(q=>Number.isFinite(q.x+q.z)));
+  const blocked=[{x:-11,z:-1,r:.8}];
+  assert.equal(intersect(zone,blocked),true);
+  assert.ok(board.reserve(a,rig,zone,1,intersect));
+  board.clock=60;
+  board.clear(b,rig);
+  assert.equal(board.reserve(b,other,blocked,2,intersect),false);
+  assert.equal(board.reserve(a,other,blocked,2,intersect),false);
+  board.clear(a,rig);
+  assert.ok(board.reserve(b,other,blocked,1,intersect));
+  board.cancel(b);assert.equal(board.bookings.size,0);
+  assert.equal(travelTime([{d:4},{d:-2}],2,1),4.5);
+});
+
+test('the site manager keeps the requested spring and pit centre and rejects an impossible chain path',()=>{
+  const a={x:-12,z:-4},b={x:-12,z:4};
+  for(const type of ['pit','spring']){
+    const plan=fieldLayout(type,[a]);
+    assert.deepEqual(plan.centre,a);
+    assert.ok(plan.pts.length>2);
+  }
+  assert.deepEqual(fieldLayout('ditch',[a,b]).end,b);
+  assert.equal(fieldLayout('ditch',[a,{x:2,z:0},b]),null);
+  assert.equal(fieldLayout('ditch',[a,a]),null);
+});

@@ -159,7 +159,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.8);color:#fff8ec;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.2.3 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.3 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -263,7 +263,7 @@ const supplies=new Supplies(sand,fleet);
 const lifts=fleet.lifts=new Lifts(fleet,scene);
 builder.road=({pts})=>{
   if(builder.work.active || preserve?.win.busy){road.tell('Wait for the current work to finish');return false;}
-  return road.start(pts);
+  return road.start(pts,road.selected);
 };
 builder.roadProject=road;
 // the site crew strolling about, and the machines' walkie-talkie chatter (team.js and the radio's own watch call it)
@@ -661,10 +661,10 @@ function select(s, keepView = true) {
   if(s?.vehicleLift)atlas.note('Choose an open landing or a deck · Stop returns the vehicle');
   else if(s===crane)atlas.note('Hook · choose a parked machine, log or rock');
   else if(s===atlas)atlas.note(atlas.held?'Tap the landing spot':'Atlas 8 · Move to open ground, then choose Hook');
-  if(s?.assignedTo===road){road.tell('Stop the road project to take over this machine',road.stage);return;}
+  if(s?.assignedTo===road){road.tell('Stop the site project to take over this machine',road.stage);return;}
   if(s?.assignedTo)s=s.assignedTo;
   if(s==='road'&&!started){started=true;daylight.start();}
-  if(s==='road'&&!road.active)road.tell('Create Road · Drag at least 6 m across clear ground');
+  road.picker.show(s==='road');
   // (row 93) null puts down the picked machine or tool: nothing picked, the machine's running orders carry on
   if (s === null) {
     if (input.sel === null) return;
@@ -846,7 +846,7 @@ const toolbar = new Toolbar({
   onTuck(v) { store.data.trayTucked = v; store.save(); },
   // The tray shows the chosen ground on the bucket as well as its picker.
   onGround() { audio.unlock(); pickMaterial(input.bucketMat); },
-  onBuild(id) { audio.unlock(); if (!started) { started = true; daylight.start(); } if(road.active)road.tell('Finish or stop the current road',road.stage);else if (!preserve || preserve.canBuild()) builder.build(id, buildArea()); wakeRender(); },
+  onBuild(id) { audio.unlock(); if (!started) { started = true; daylight.start(); } if(road.active)road.tell('Finish or stop the current site project',road.stage);else if (!preserve || preserve.canBuild()) builder.build(id, buildArea()); wakeRender(); },
 });
 builder.onChange = (id) => { if (toolbar.markBuild) toolbar.markBuild(id); wakeRender(); };   // the card of the scene being built
 function setGround(g, save) {
@@ -1170,7 +1170,7 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=210',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=211',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 

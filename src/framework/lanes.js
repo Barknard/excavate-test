@@ -61,9 +61,10 @@ export function crosses(points,m,nx,nz,nh){
 }
 // Sweep the actual pin and towed axle path, also on forward pull-ups.
 // One berth claim from start to stop, shared with cranes and open ramps.
-export function dockLane(m,route){
+export function dockLane(m,route,from=null){
   const t=m.trailer,P=m.spec.pivot,points=[],marked=new Set();
-  let h=m.heading,a=m.towAngle,x=m.root.position.x+P*Math.sin(h),z=m.root.position.z+P*Math.cos(h);
+  const start=from??m.root.position;
+  let h=from?.h??m.heading,a=from?(from.tail??h):m.towAngle,x=start.x+P*Math.sin(h),z=start.z+P*Math.cos(h);
   function add(x,z,r){
     const k=key(Math.round(x*2),Math.round(z*2));
     if(marked.has(k))return;marked.add(k);points.push({x,z,r});

@@ -1,7 +1,7 @@
 import {Vector3} from 'three';
 import {schema} from './site-store.js';
 import {streamState,resetStreams} from './framework/streams.js';
-import {passes} from './roadjob.js';
+
 
 const take=(o,names)=>Object.fromEntries(names.split(' ').filter(k=>o?.[k]!=null && typeof o[k]!=='function').map(k=>[k,o[k]]));
 function apply(o,r){
@@ -101,8 +101,7 @@ export function capture(e){
     fleet:saveFleet(fleet,p),extras:extras.serialize(),
     grains:gr.alive?{...take(gr,grains),recv:gr.recv.map(m=>fleet.indexOf(m))}:null,
     hand:{...take(input,'carry carryMat carryK carryMoist bucketMat carryWater'),at:order(input.carryAt)},
-    road:road.active?{...take(road,'stage pts i cursor mode seen track beganAt approachLength courseWet retry speed home resumeAt missing budget stock pending waiting'),
-      crew:[...road.crew].map(([kind,m])=>[kind,fleet.indexOf(m)])}:null,
+    road:road.active?road.snapshot():null,
     construction:J?{...take(J,'id seed placing painted t tick'),area:plain(J.area,'x z r w h size rot angle width depth')}:null,
     systems:e.extensions.map(o=>o.snapshot())};
 }
@@ -144,15 +143,7 @@ export function restore(e,data){
   }
   apply(e.weather,data.weather);apply(e.daylight,data.daylight);
   restoreFleet(fleet,data.fleet,p);
-  if(data.road){
-    const r=data.road;
-    road.pts=r.pts;road.centre=r.pts[r.pts.length>>1];road.active=true;
-    road.crew=new Map(r.crew.map(([k,i])=>[k,fleet[i]]));road.stage=r.stage;
-    road.mind.claim(road,r.pts.filter((_,i)=>i%5===0).map(q=>({x:q.x,z:q.z,r:2.8})));
-    for(const m of road.crew.values()){m.orders.length=0;road.mind.assignments.set(m,road);m.assignedTo=road;}
-    road.next();Object.assign(road,take(r,'i cursor mode track seen beganAt approachLength courseWet retry speed home resumeAt missing budget stock pending waiting'));
-    if(r.track?.length)road.find=null;road.pass=passes[road.stage];road.status();
-  }
+  if(data.road)road.restore(data.road);
   if(data.construction){
     const c=data.construction,W=builder.work,J=W.lay(c.id,c.area,c.seed,false);
     if(J){W.J=J;Object.assign(J,take(c,'placing painted t tick'));W.showX(true);W.showPlace(!!c.placing);builder.busy=true;}

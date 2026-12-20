@@ -166,7 +166,7 @@ export class Trencher extends CompactCrawler {
         if(Math.hypot(p.x-approach.x,p.z-approach.z)>.25 || Math.abs(wrapAngle(this.heading-heading))>.1){
           this.steps.length=0;return;
         }
-        this.volume=0;this.tick=0;this.spin=1;
+        this.volume=mark.priorVolume??0;this.tick=0;this.spin=1;
       }},
       {k:'anim',dur:1.58,fn(t,dt){
         this.setBar(P.stow+(angle-P.stow)*ease(Math.min(1,t*1.18)));

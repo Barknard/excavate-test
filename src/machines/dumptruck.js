@@ -353,7 +353,7 @@ export class DumpTruck extends TruckBase {
   plan(o) {
     return [
       ...(o.pullOut ? [this.pullOut(2.4)] : []),
-      ...this.approachRear(o,this.spec.tipReach??2.75,{delivery:true}),
+      ...(o.managed?[]:this.approachRear(o,this.spec.tipReach??2.75,{delivery:true})),
       { k:'call', fn(){
         const message=tipFailure(this)||this.fleet?.mind?.tipZone?.(this);
         if(message){warn(this,message);this.stopNow();}
@@ -361,7 +361,7 @@ export class DumpTruck extends TruckBase {
       { k: 'anim', dur: this.spec.RAISE_T, fn(k, dt) { if (!this.plantMap) plant(this, true); this.tilt = tipEase(k, this.spec.TIP_RAMP) * this.spec.TIP; this.pour(dt); this.work = 0.8; return 0.85; } },
       { k: 'anim', dur: 8, fn(k, dt, s) { this.pour(dt); if (s.t > 1.2 && this.load <= 0) s.t = s.dur; this.work = 0.6; return 0.7; } },
       { k: 'anim', dur: this.spec.LOWER_T, fn(k, dt) { this.tilt = (1 - tipEase(k, this.spec.TIP_RAMP)) * this.spec.TIP; this.pour(dt, k > 0.4 ? 4 : 1.5); this.work = 0.6; if (k >= 1){plant(this,false);this.fleet?.mind?.releaseBay?.(this);} return 0.6; } },
-      this.straight(1.8),
+      ...(o.managed?[]:[this.straight(1.8)]),
     ];
   }
   // sand slides out of the tipped bed behind the truck: grains of it, thrown from the tailgate (the bed's hinge end,

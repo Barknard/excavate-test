@@ -1,6 +1,6 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'210-blade-and-snow';
+const CACHE = PREFIX+'211-site-manager';
 const FILES = [
   './sounds/f-hoist.mp3', './sounds/f-chain.mp3',
   './src/crossings.js',
@@ -17,7 +17,7 @@ const FILES = [
   './src/site.js',
   './src/subsoil.js',
   './src/supplies.js',
-  './media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/framework/hitch.js','./src/rig.js','./src/machines/atlas.js','./src/workzone.js','./src/dispatch.js','./src/framework/schedule.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+  './media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/framework/hitch.js','./src/rig.js','./src/machines/atlas.js','./src/workzone.js','./src/dispatch.js','./src/framework/schedule.js','./src/fieldorders.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/strata.js',

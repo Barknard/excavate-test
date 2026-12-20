@@ -3070,6 +3070,7 @@ export class Sand {
         if (gap <= 1e-6) continue;
         const add = Math.min(gap, a * Math.sqrt(Math.min(1, gap / 0.16)));
         sp.emitting = true;
+        sp.released = (sp.released || 0) + add * dx * dx;
         w[k] += add;
         added += add;
         const b = ((j / B) | 0) * nb + ((i / B) | 0);

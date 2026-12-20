@@ -2,7 +2,7 @@ import {angle,along,distance,heading,toolCourse,travelTime} from './framework/sc
 import {routeSearch,advance} from './nav.js';
 import {feet,askAside} from './contact.js';
 import {forceState} from './framework/forces.js';
-import {intersect} from './framework/lanes.js';
+import {intersect,dockLane} from './framework/lanes.js';
 
 export const pose=m=>({x:m.root.position.x,z:m.root.position.z,h:m.heading,tail:m.towAngle});
 export const matches=(m,p,tol=.13)=>distance(m.root.position,p)<tol && Math.abs(angle(p.h-m.heading))<.05 &&
@@ -13,17 +13,23 @@ function destination(m,to){
   return {rear:{...along(to,to.h,-reach),reach,cab:{x:to.x,z:to.z},face:to.h,through:true},tol:.15};
 }
 export function* itinerary(m,from,to,poses,path=null){
-  if(!path && distance(from,to)<.04 && Math.abs(angle(from.h-to.h))<.025)return [];
+  if(!path && distance(from,to)<.04 && Math.abs(angle(from.h-to.h))<.025 &&
+    (!m.trailer || Math.abs(angle((from.tail??from.h)-(to.tail??to.h)))<.025))return [];
   const s=m.sand,lim=(s.bound??s.size/2)-2;
-  if(!s.inside(to.x,to.z,1.5))return null;
-  const result=yield* routeSearch(m,destination(m,to),{lim,from,poses,path,sliceMs:.85,maxExp:m.trailer?2000:2900});
+  // The Preserve's 64 m editable tile is only a fraction of the driveable
+  // map. Several depot bays are outside it even at the initial camera pose.
+  if(Math.max(Math.abs(to.x),Math.abs(to.z))>lim)return null;
+  const start=m.trailer?{...from,tail:from.tail??from.h}:from;
+  const result=yield* routeSearch(m,destination(m,to),{lim,from:start,poses,path,sliceMs:.85,maxExp:m.trailer?2000:2900});
   if(!result?.found)return null;
   // A work tool may only operate from the final verified pose.
   const end=result.at(-1);
-  if(!end || distance(end,to)>.15 || Math.abs(angle(end.h-to.h))>.055)return null;
+  if(!end || distance(end,to)>.15 || Math.abs(angle(end.h-to.h))>.055 ||
+    m.trailer && Math.abs(angle(end.h-end.bend-(to.tail??to.h)))>.05)return null;
   return result;
 }
 export function sweep(m,from,route){
+  if(m.trailer)return dockLane(m,route,from);
   const discs=feet(m),points=[];
   let {x,z,h}=from;
   const mark=()=>{
@@ -81,7 +87,8 @@ export function startLeg(job,m,route,to,phase){
   const speed=m.spec.speed,step={t:0,x:to.x,z:to.z,parking:true,face:to.h,routeTries:1,phase,managed:true};
   const points=sweep(m,pose(m),route);
   if(!job.mind.board.reserve(job,m,points,travelTime(route,speed),intersect))return null;
-  if(route.length)m.takeRoute(step,route,speed);else step.arrived=true;
+  if(route.length)m.takeRoute(step,route,speed);
+  else {step.arrived=true;step.ri=0;step.rd=0;step.route=[];}
   m.state='driving';m.quiet=false;m.lights=1;m.voice?.start();m.drive=step;m.blockT=0;
   return step;
 }
@@ -92,9 +99,9 @@ export function rest(m){
   if(m.kind==='dumptruck')m.tilt=0;
   m.animate(.016,0);m.root.userData.drawn=0;
 }
-export function advanceLeg(job,m,leg,dt,time,work=false){
+export function advanceLeg(job,m,leg,dt,time,work=false,station=false){
   const dest={x:leg.x,z:leg.z,h:leg.face};
-  if(leg.arrived)return 'arrived';
+  if(leg.arrived)return matches(m,dest,.16)?'arrived':'repair';
   if(!leg.route || leg.done)return 'repair';
   const mv=leg.route[leg.ri];
   if(!mv)return matches(m,dest,.16)?'arrived':'repair';
@@ -107,7 +114,7 @@ export function advanceLeg(job,m,leg,dt,time,work=false){
   const speed=forces.slow*Math.min(m.spec.speed,work?1.68:3.4);
   // In a work pass the tool triggers one station per interval. The
   // controller still consumes true axle distance and enforces contact.
-  if(work){
+  if(station){
     const d=Math.min(mv.d-leg.rd,dt*speed);
     const moved=m.moveBy(d,d*mv.k,leg);
     if(moved)leg.rd+=Math.abs(m.axleTravel);

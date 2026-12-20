@@ -1610,8 +1610,10 @@ export class Input {
     if (!R) return;
     this.roadDraw = null;
     let took = false;
-    if(!cancel && !R.line.ok)globalThis.excavate?.builder?.roadProject?.tell('Too short · draw at least 6 m');
-    if (!cancel && R.line.ok) {
+    const project=globalThis.excavate?.builder?.roadProject;
+    const point=project?.selected==='spring'||project?.selected==='pit';
+    if(!cancel && !point && !R.line.ok)project?.tell('Too short · draw at least 6 m');
+    if (!cancel && (point||R.line.ok)) {
       const B = globalThis.excavate && globalThis.excavate.builder;
       const pts = R.line.pts.map((q) => ({ x: q.x, z: q.z }));
       try { took = !!(B && typeof B.road === 'function' && B.road({ pts, widths: { ...ROAD } })); } catch (err) { console.error(err); took = false; }

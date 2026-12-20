@@ -175,7 +175,7 @@ export class Backhoe extends Machine {
   workProfile() {
     // the hoe swings SWING_MAX either side of straight back from its swing post (BH.SW, behind the middle); boom and
     // stick together reach L1 + L2 from it. The front bucket loads like a small loader.
-    return { reachBack: -BH.SW[2] + BH.P0z + BH.L1 + BH.L2, swing: SWING_MAX * 2, capacity: this.capacity, visitDepth: BH_VISIT,
+    return { digStandOff:-BH.SW[2]+1.9, reachBack: -BH.SW[2] + BH.P0z + BH.L1 + BH.L2, swing: SWING_MAX * 2, capacity: this.capacity, visitDepth: BH_VISIT,
       fillT: BH_FILL_T, outriggers: true };
   }
   rig() {
@@ -333,7 +333,7 @@ export class Backhoe extends Machine {
   }
 
   plan(o) {
-    const R = -BH.SW[2] + 1.9;
+    const R = this.workProfile().digStandOff;
     const steps = [this.armStep(0.5, () => ({ swing: 0, ...this.tuck() }))];
     steps.push(...this.trenchStep(o, R));
     if (o.help) steps.push(this.holdStep(o));   // helping: wait for the truck before digging
@@ -344,9 +344,10 @@ export class Backhoe extends Machine {
       // dump side: lower ground, not inside a marked area, not onto waiting spots
       let best = null, bs = Infinity;
       for (const sd of [1, -1]) {
-        const sw = pol.swing + sd * 1.45;
+        const sw = o.managed ? sd * 1.45 : pol.swing + sd * 1.45;
         const w = this.worldAt(sw, 2.0, _w);
         let sc = this.sand.inside(w.x, w.z, 0.8) ? this.ground(w.x, w.z) : 99;
+        if(o.managed && sd!==o.spoilSide)sc+=3;
         if (this.keepClear && pointInPolygon(w.x, w.z, this.keepClear)) sc += 50;
         for (const q of this.orders) if (Math.hypot(q.x - w.x, q.z - w.z) < 1.2) sc += 20;
         if (sc < bs) { bs = sc; best = sw; }
@@ -357,9 +358,17 @@ export class Backhoe extends Machine {
       const Dp = { ground: { sw: best, rd: 2.0, gd: this.ground(W.x, W.z) - this.pivotY() }, truck: null };
       this.dumpReady(Dp, false);
       const list = [];
-      for (let k = 0; k < 3; k++) {
+      for (let k = o.cycle?.completed??0; k < 3; k++) {
         const r = clamp(pol.r + 0.45 - k * 0.45, 1.3, 2.6);
-        list.push(...this.scoop(pol.swing, r, Math.min(g, this.armGround(pol.swing, r)), Dp));
+        const cycle = this.scoop(pol.swing, r, Math.min(g, this.armGround(pol.swing, r)), Dp);
+        // The bite was already debited if a checkpoint captured the raised
+        // bucket. Start with the lift and finish this same transfer once.
+        const carrying = o.cycle?.carrying && k===o.cycle.completed;
+        list.push(...(carrying ? cycle.slice(3) : cycle));
+        if(o.cycle)list.push({k:'call',fn(){
+          o.cycle.completed=k+1;
+          o.cycle.carrying=false;
+        }});
       }
       list.push(this.armStep(0.9, () => ({ swing: 0, ...this.tuck() })));
       list.push({ k: 'anim', dur: 0.9, fn(k) { this.stab = 1 - ease(k); this.front = 1 - ease(k); return 0.5; } });
@@ -374,7 +383,7 @@ export class Backhoe extends Machine {
   setUnloadSpot(x, z, opt) { return setUnloadSpot(this, x, z, opt); }
   get unloadSpot() { return unloadSpotOf(this); }
   dumpReady(Dp, wait = true) {
-    const tr = this.helping || this.haulMate;
+    const tr = this.managedTruck || this.helping || this.haulMate;
     if (tr && tr.canReceive && tr.canReceive()) {
       const B0 = tr.bedWorld(), bc = this.polar(B0.x, B0.z);
       // (row 78: each bucketful let go over its own spot on the bed, the reach check kept on the bed's middle. A bed
@@ -420,6 +429,10 @@ export class Backhoe extends Machine {
         }
         if (got > 0) {
           // part of the bite rolls up over the teeth into the bucket as grains (caught there: takeGrain), the rest is in
+          if(this.target?.cycle){
+            this.target.cycle.cut+=got*this.sand.dx**2;
+            this.target.cycle.carrying=true;
+          }
           const m = mw / got, t = this.hbucket.localToWorld(this.t3.copy(BH_TEETH)), tx = t.x, tz = t.z;
           const ty = Math.max(t.y, this.sand.heightAt(tx, tz)) + 0.04;
           const C = this.hbucket.localToWorld(this.t3.copy(BH_LOAD));

@@ -213,7 +213,7 @@ export class Lifts {
     if(q.deck>=0 && q.deck!==q.source)F[q.deck].rigLock=null;
     if(host)host.rigLock=c;
     q.deck=F.indexOf(host);q.targetSlot=slot;q.goal=goal;q.from={...q.current};q.paused=false;
-    q.phase='clear';q.t=0;
+    q.phase='clear';q.t=0;q.startSway=q.sway||0;
     this.tell('Route clear · hoisting to '+(host?'deck '+(slot+1):'ground'));return true;
   }
   stop(c){
@@ -283,7 +283,7 @@ export class Lifts {
         if(u===1){q.t=0;q.phase=next;}
         return smooth(u);
       };
-      const stage=q.phase;
+      const stage=q.phase,previousSway=q.sway;
       if(stage==='reach'){
         const t=step(q.dur,'lower');k=t;
         p=swingPoint(b,q.start,q.origin,t,lerp(q.start.y,q.up,t));
@@ -300,6 +300,8 @@ export class Lifts {
       }else if(stage==='clear'){
         const t=step(Math.max(.3,Math.abs(q.clear-q.from.y)/1.55),'swing');
         p={...q.from,y:lerp(q.from.y,q.clear,t)};
+        // Take lateral tension out of a held sling over the hoist stroke.
+        q.sway=(q.startSway||0)*(1-t);
         q.swingTime=Math.max(1.25,Math.abs(wrap(polar(b,q.goal).a-polar(b,q.from).a))*3.3,
           Math.hypot(q.goal.x-q.from.x,q.goal.z-q.from.z)/4.2);
       }else if(stage==='swing'){
@@ -323,7 +325,7 @@ export class Lifts {
         const t=step(Math.max(.75,(q.clear-q.goal.y)/1.14),'release');
         p={...q.goal,y:lerp(q.clear,q.goal.y,t)};q.sway*=1-t;
       }
-      if(q.attached && (stage==='swing'||stage==='settle'||stage==='land')){
+      if(q.attached && (stage==='swing'||stage==='settle'||stage==='land'||stage==='clear'&&q.startSway)){
         const a=polar(b,p).a;
         const at={x:p.x+Math.cos(a)*q.sway,z:p.z-Math.sin(a)*q.sway,yaw:p.yaw};
         const low=p.y-Math.abs(q.sway)*(dimensions(m).w+.45*dimensions(m).l);
@@ -333,7 +335,9 @@ export class Lifts {
           if(liftObstacle(m,at,other,.015)>low-.015){obstacle=other;break;}
         }
         if(obstacle){
-          q.phase='hold';q.sway=q.sv=q.t=0;q.queued=null;
+          // Reject the entire candidate state. Resetting the angle here
+          // moved the suspended machine sideways on the next hold tick.
+          q.phase='hold';q.sway=previousSway;q.sv=q.t=0;q.queued=null;
           this.tell('Lift held · clear the swing path or choose another landing');
           continue;
         }

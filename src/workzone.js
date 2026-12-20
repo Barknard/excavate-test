@@ -25,7 +25,7 @@ export class WorkZone{
     this.clear();
   }
   clear(){this.group.visible=false;this.count=0;for(const b of this.layers){b.count=0;b.ticks=[];}}
-  layout(pts,post,width=3.58){
+  layout(pts,post,width=3.58,field=null){
     this.clear();
     const s=this.s,o=this.obj;
     const put=(b,p,dy,w=1,h=1,d=1,pitch=0)=>{
@@ -54,6 +54,17 @@ export class WorkZone{
       }
       if(since>=3.4)since=0;
       interval=0;this.count++;
+    }
+    if(field?.stock){
+      for(const q of [field.bay,field.stock]){
+        for(const side of [-1,1])for(const end of [-1,1]){
+          const point=along(q,q.h,2.45*end,1.68*side);
+          if(q===field.stock)cone(point);
+          dash(along(point,q.h,-end*.58),this.white,1.16,.12);
+          dash({...along(point,q.h,0,-side*.44),h:q.h+Math.PI/2},this.white,.88,.12);
+        }
+        this.count++;
+      }
     }
     // The foreman's bay and stop bar identify the correct end to enter.
     for(const f of [-2.7,2.7])for(const side of [-1,1]){

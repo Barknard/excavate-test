@@ -101,7 +101,10 @@ export function planRoute(m, goal, opts = {}) {
 // instead, and the gear changes and length of what came back
 export const navStats = { n: 0, found: 0, partial: 0, none: 0, flips: 0, flipsPartial: 0, len: 0, lenPartial: 0, gain: 0 };
 export function* routeSearch(m, goal, opts = {}) {
-  const S = m.spec, R = S.turnR, pivot = S.pivot || 0, lim = opts.lim;
+  const S = m.spec, pivot = S.pivot || 0, lim = opts.lim;
+  // Tracked machines can pivot, but a rolling route should still respect
+  // the maximum yaw rate at its planning speed.
+  const R = S.turnR || Math.max(1.25, (S.speed || 1) / (S.turnRate || 1));
   const p = opts.from || m.root.position, initialHeading=opts.from?.h??m.heading;
   const tol = goal.parking ? goal.tol : Math.max(0.3, goal.tol || 0.3);
   // every other machine's footprint, the crane's footing and the big props as circles (contact.js), a little wider than

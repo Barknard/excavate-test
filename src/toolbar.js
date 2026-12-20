@@ -89,7 +89,7 @@ const HOLD = 1.2;   // seconds to hold the reset button, so a stray toddler tap 
 const TOOLS = [['shovel', 'Remove dirt: drag or hold to carve earth away'], ['push', 'Hand: pick up a rock, a stick or a toy, and set it down'],
   ['bucket', 'Bucket: drag to pour new ground, tap for a tower'], ['water', 'Water: drag or hold to pour water']];
 // Create Road draws a route for the eight construction passes.
-TOOLS.push(['road','Create Road · Drag at least 6 m across clear ground']);
+TOOLS.push(['road','Site manager · Road, spring, pit or ditch']);
 const SIZES = ['S', 'M', 'L', 'XL'];
 // by kind of ground (an index into GROUND in sim.js)
 import { GROUND as soils } from './materials.js';
