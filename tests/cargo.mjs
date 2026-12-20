@@ -253,3 +253,17 @@ test('a blade preserves both sides of a material boundary in its windrow',()=>{
   near(laid[KIND.gravel],cut[KIND.gravel]);near(laid[KIND.soil],cut[KIND.soil]);
   near(s.h.reduce((a,v)=>a+v,0),8192);
 });
+
+test('rollback resists a push toward the lip while a hard jolt still spills a level bucket',()=>{
+  function spill(dz,ax,az){
+    const h=new LoadHeap({w:1,l:1,nx:8,nz:8,cap:20,fullH:.4,wallH:.03,lip:'z1',seed:13});
+    h.sync(19,.1,2);
+    h.gravity(0,-1,dz);
+    let loss=0;
+    for(let j=0;j<12;j++)loss+=h.slosh(ax,az);
+    return loss;
+  }
+  assert.ok(spill(0,0,-5)>.2);
+  assert.equal(spill(-.6,0,-5),0);
+  assert.ok(spill(-.6,6,0)>.2);
+});

@@ -5,6 +5,7 @@
 // grains lay in the bucket (loadheap.js) comes out different every time.
 // The dice is the machine's own (the game's Math.random order stays as it was).
 
+import {bedHeading} from './framework/shuttle.js';
 import { GROUND, GRADES, cuttingEffort, strengthAt } from './materials.js';
 let SEED = 0x2545f491;
 export function biteDice() {
@@ -79,7 +80,7 @@ export function newBedSpot(o, k = 1) {
   return s;
 }
 export function bedSpot(o, truck, out, across = true) {
-  const B = truck.bedWorld(), s = o.bedOff, h = truck.heading || 0;
+  const B = truck.bedWorld(), s = o.bedOff, h = bedHeading(truck);
   out.x = B.x; out.y = B.y; out.z = B.z;
   if (s) {
     const fx = Math.sin(h), fz = Math.cos(h), c = across ? s.c : 0;

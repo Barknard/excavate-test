@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as D from '../detail.js';
 import * as FD from '../fleetdetail.js';
 import { LoaderBase, loadBlob, loaderBucket } from './loaderbase.js';
+import {compactRocker,rockerPose} from '../framework/shuttle.js';
 import { edgePoints } from '../armclip.js';
 import { BK, CB, DK, LR, Ram, Y, YD, box, lamp, lampMarker, tailLamps, marker, mats, pin, profile, rbox, rod, stack, steerWheel, HEFT } from './kit.js';
 
@@ -16,7 +17,7 @@ const SK = {
   prints: { pitch: 0.14, at: [[0.62, 0.42], [-0.62, 0.42], [0.62, -0.42], [-0.62, -0.42]], w: 0.2, l: 0.06, a: 0.2 },
   dust: [[0.62, -0.7], [-0.62, -0.7]],
   hits: [[0, 0.8, -0.1], [0, 1.3, 0], [0, 0.5, 1.0]],
-  L: { pivot: [1.15, -0.4], armL: 1.55, lip: [0.48, -0.28], G: [-0.58, 0], C: [-0.42, 0.55], M: [0.0, 0.5], H: [0.5, 0.5], dumpTilt: -0.95,
+  L: { pivot: [1.15, -0.4], armL: 1.55, lip: [0.48, -0.28], G: [-0.58, 0], C: [-0.42, 0.55], M: [0.0, 0.5], H: [0.72, 0.5], dumpTilt: -0.95,
     width: 1.35, depth: 0.12, run: 1.2, digSpeed: 0.9, back: 1.4, truck: false, dumpReach: 1.5, blob: 0.67 },
 };
 export class SkidSteer extends LoaderBase {
@@ -50,7 +51,19 @@ export class SkidSteer extends LoaderBase {
     b.add(box(0.04, 0.2, 0.04), BK, -0.16, cy + 0.2, cz + 0.12, 0.3, 0, 0, false);
     FD.skidBody(b);
     // arm towers at the back
-    for (const sx of [-1, 1]) b.add(box(0.12, 0.6, 0.3), Y, sx * 0.55, 0.9, -0.55);
+    const link=new THREE.Group(),plate=new CB(),r=compactRocker;
+    link.name='rocker';
+    link.position.set(0,r.y,r.z);
+    for (const sx of [-1,1]){
+      b.add(profile([[-.70,.58],[-.38,.58],[-.26,1.8],[-.43,1.83],[-.64,1.13]],.105),Y,sx*.5,0,0);
+      b.add(pin(.088,.16),YD,sx*.525,r.y,r.z);
+      plate.add(profile([[-.13,-.66],[.035,-.66],[.085,0],[-.075,0]],.095),DK,sx*.606,0,0);
+      for(const [y,z] of [[0,0],[-.65,-.05]]){
+        plate.add(pin(.084,.12),Y,sx*.617,y,z);
+        plate.add(pin(.042,.14),BK,sx*.621,y,z);
+      }
+    }
+    plate.build(link);root.add(link);
     const ex = stack(b, -0.28, 1.0, -0.62, 0.25, 0.04);
     const l0 = lamp(b, 0.3, cy + ch - 0.06, cz + 0.4, 1, 0.8), l1 = lamp(b, -0.3, cy + ch - 0.06, cz + 0.4, 1, 0.8);
     D.emblem(b,-.07,cy+ch+.085,cz+.055,.54);
@@ -81,15 +94,23 @@ export class SkidSteer extends LoaderBase {
   }
 
   rigMore() {
+    this.rocker=this.part('rocker');
     this.wheels = ['wFL', 'wFR', 'wRL', 'wRR'].map((n) => this.part(n + 'Spin'));
     this.liftRam = new Ram(this.model, 0.05, 0.45, Y, [-0.56, 0.56]);
     this._a1 = new THREE.Vector3(0, 0.55, -0.2); this._b1 = new THREE.Vector3();
     this.side = [0, 0];
   }
+  pivotAt(a){return rockerPose(a,this._lift??={});}
+  positionArm(){
+    const q=this.pivotAt(this.armA);
+    this.rocker.rotation.x=-q.angle;
+    this.arms.position.set(0,q.y,q.z);
+    super.positionArm();
+  }
   applyRams() {
     const L = this.spec.L, th = -this.armA, c = Math.cos(th), s = Math.sin(th);
     const y0 = -0.06, z0 = 0.75;
-    this._b1.set(0, L.pivot[0] + y0 * c - z0 * s, L.pivot[1] + y0 * s + z0 * c);
+    this._b1.set(0,this.arms.position.y + y0*c - z0*s,this.arms.position.z + y0*s + z0*c);
     this.liftRam.set(this._a1, this._b1);
   }
   // the bucket never curls back into the machine's own tub (x 0.475, y 0.255 to 0.705, z 0.725 each way): low and

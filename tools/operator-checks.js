@@ -138,6 +138,87 @@ async (e,options)=>{
       }
     }
   }
+  if(suites.some(s=>['shuttle','cycle','collect'].includes(s))){
+    const collect=suites.includes('collect'),cycle=collect||suites.includes('cycle');
+    const {discharge}=await import('./src/framework/cargo.js');
+    const dumpers=all.filter(t=>t.kind==='dumptruck');
+    for(const m of all.filter(t=>t.kind==='loader'||!collect&&t.kind==='skidsteer')){
+      for(const truck of dumpers)for(const side of [1,-1])for(const bend of collect?[0,1]:(truck.trailer?[0,.75]:[0])){
+        F.splice(0,F.length,m,truck);
+        F.mind.routes.clear();s.h.fill(4);
+        for(const o of F){
+          discharge(o,o.load,v=>v);
+          reset(o);o.steps.length=0;o.tilt=0;o.idle=0;o.incoming=0;o.heap.vOk=0;o.heap.sync(0,.12,2);o.drive=null;
+        }
+        const tx=side*(collect?17.2:7.8),tz=collect?(bend?10:-19):-3.5;
+        reset(truck,0,0,collect?(bend?-side*1.3:0):bend*side);truck.steps.length=0;
+        const align=()=>{
+          if(truck.trailer){truck.tow=null;truck.align();truck.tow.heading=truck.towAngle=collect?truck.heading:0;truck.align();}
+          truck.root.updateMatrixWorld(true);
+        };
+        align();
+        const b=truck.bedWorld();
+        truck.root.position.x+=tx-b.x;truck.root.position.z+=tz-b.z;align();
+        const L=m.spec.L,a=m.root.position;
+        m.armA=L.C[0];m.tilt=L.C[1];m.animate(.5);
+        let start=0;truck.helpT=0;truck.waitsFor=truck.atHelper=truck._loadingBay=null;
+        if(!truck.canReceive())throw Error('Missing receiver '+truck.kind);
+        if(cycle){
+          const z=m.lipLocal(...L.G)[0]+.4;
+          a.z=-3.8;m.root.updateMatrixWorld(true);
+          s.addMound(0,z,1.8,34,.16,2);
+          m.command({x:0,z});
+          m.helping=truck;
+        }else{
+          start=m.takeGrain(m.capacity*.68,.12,2);
+          m.state='working';m.helping=truck;m.target={x:0,z:2.4};
+          m.planDump(m.target);
+        }
+        const grains=m.particles.grains,pour=grains.pourLoad;
+        let spread=0,aimed=0,firstTip=null,lastTip=null;
+        grains.pourLoad=function(o,want,x,y,z,vx,vy,vz,jitter,to){
+          const v=pour.call(this,o,want,x,y,z,vx,vy,vz,jitter,to);
+          if(to===truck&&v>0){
+            firstTip??=[x,y,z,o.armA,o.tilt];lastTip=[x,y,z,o.armA,o.tilt];
+            aimed+=v;
+          }else if(o===m)spread+=v;
+          return v;
+        };
+        let dist=0,hit=0,dir=0,changes=0,rev=0,first=0,dump=null,frameEnd=0;
+        const trace=[];
+        const frames=collect?6900:3600;
+        for(let j=0;j<frames;j++){
+          const x=a.x,z=a.z,h=m.heading;
+          F.mind.beginFrame(5);m.update(1/60,++frame/60);
+          if(cycle){
+            truck.update(1/60,frame/60);
+            start=Math.max(start,m.load);
+          }
+          F.mind.scheduled=false;
+          m.particles.grains.update(1/60);
+          const d=Math.hypot(a.x-x,a.z-z);
+          if(d>.00001){
+            const gear=(a.x-x)*Math.sin(h)+(a.z-z)*Math.cos(h)<0?-1:1;
+            if(!first)first=gear;
+            changes+=Number(dir&&gear!==dir);dir=gear;
+            if(gear<0)rev+=d;
+            dist+=d;
+          }
+          if(m.blockT>.01)hit++;
+          if(!dump&&m.tilt<-.24&&m.armA>0)dump=[a.x,a.z,h,m.armA,Math.asin(Math.abs(Math.cos(h-(truck.towAngle??truck.heading))))];
+          if(j%30===0)trace.push([j/60,a.x,a.z,m.heading,m.armA,m.load,truck.load,m.drive?.ri,truck.root.position.x,truck.root.position.z,truck.heading,truck.towAngle]);
+          frameEnd=j;
+          if(!m.steps.length&&!m.target)break;
+        }
+        for(let j=0;j<75;j++)m.particles.grains.update(1/60);
+        const portion=start?truck.load/start:0;grains.pourLoad=pour;
+        const endBed=truck.bedWorld(),drift=Math.hypot(endBed.x-tx,endBed.z-tz);
+        rows.push({id:[m.kind,truck.spec.label,side,bend].join(' '),first,changes,rev,dist,hit,dump,portion,
+          drift,spread,aimed,firstTip,lastTip,start,left:start?m.load/start:0,time:frameEnd/60,trace,ok:portion>.94&&(collect?drift>2:drift<.15)&&first===(cycle?1:-1)&&changes<=(cycle?3:2)&&hit===0&&dump?.[4]<.1&&frameEnd<frames-1});
+        m.helping=null;
+      }
+    }
+  }
   F.splice(0,F.length,...all);
   return rows;
 }

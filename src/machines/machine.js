@@ -781,6 +781,10 @@ export class Machine {
       }
     }
 
+    if(s.shuttle && s.route && S.steer!=='wheel'){
+      const move=this.followRoute(dt,s,speed);
+      if(move!==undefined)return move;
+    }
     if (S.steer !== 'wheel') {
       if (dist < tol) {
         if (s.face !== undefined) {
@@ -1166,10 +1170,18 @@ export class Machine {
     if(!this.trailer&&this.operator)requested=Math.min(requested,dt*plannedSpeed(this,s,runLeft));
     // A rig has its own reverse ratio, acceleration and axle stopping
     // distance. Feed the speed limit to it once, without a second gear cut.
+    if(s.shuttle){
+      // A loaded bucket must ease off the pile instead of jumping from
+      // zero to cruise speed in one tick.
+      const shift=s.ri>0 && !s.rd && dir*rt[s.ri-1].d<0;
+      const launch=this.operator.brake*(1-.22*burden(this));
+      requested=Math.min(requested,dt*((shift?0:s.driveRate||0)+dt*launch));
+    }
     if(this.trailer)requested=dt*speed;
     // Articulated rigs cap the distance after payload and grip reductions.
     const v = this.trailer ? requested : Math.min(rem,requested);
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
+    if(s.shuttle)s.driveRate=moved ? Math.abs(this.axleTravel)/Math.max(.001,dt*this.grip) : 0;
     if (moved === 0 && v > 1e-6) return 0;   // something in the way: the blocked logic above deals with it
     s.rd += Math.abs(this.axleTravel);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {

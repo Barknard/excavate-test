@@ -418,7 +418,7 @@ export class LoadHeap {
   // away from it (sand runs to the front on a hard stop, to the outside on a turn); what then stands over a wall at the
   // edge goes over it. Returns that sand (load units, 0 most frames); where it went over: heap.sx, heap.sz. The machine
   // throws it out as grains (grains.pourLoad) and calls heap.poured(v) with what actually left the load.
-  slosh(ax, az) {
+  slosh(ax, az, hold=this.hold) {
     this.leanX += (Math.max(-0.6, Math.min(0.6, ax / 9.8)) - this.leanX) * 0.3;
     this.leanZ += (Math.max(-0.6, Math.min(0.6, az / 9.8)) - this.leanZ) * 0.3;
     if (Math.abs(this.leanX) < 0.02) this.leanX = 0;
@@ -432,14 +432,19 @@ export class LoadHeap {
     // (a real load settles on the first few starts, stops and turns and then rides; before, every frame of a steady
     // lean took a share of what stood over the wall, so a truck lost 12% of a load on an ordinary haul)
     const PK = this.pk, kx = this.leanX > 0 ? 0 : 1, kz = this.leanZ > 0 ? 2 : 3;
-    const ex = Math.abs(this.leanX) - Math.max(this.hold, PK[kx]), ez = Math.abs(this.leanZ) - Math.max(this.hold, PK[kz]);
+    // A curled bucket banks the load against the back. A push towards
+    // its lip must overcome the opposing component of gravity first.
+    // Relaxation already handles a downhill surface. Count it only once.
+    const lateral = Math.max(0,Math.abs(this.leanX)+Math.min(0,this.gX*Math.sign(this.leanX)));
+    const longitudinal = Math.max(0,Math.abs(this.leanZ)+Math.min(0,this.gZ*Math.sign(this.leanZ)));
+    const ex = lateral - Math.max(hold, PK[kx]), ez = longitudinal - Math.max(hold, PK[kz]);
     // past SLOSH_HARD (a hard stop, a quick swerve) the heap can't lie still at any slope and keeps running over for
     // as long as the lean lasts (never below the heap's own hold: a digger's bucket, hold 0.6, still spills nothing)
-    const hard = Math.max(this.hold, SLOSH_HARD);
-    const fx = Math.min(0.35, (Math.max(0, ex) + Math.max(0, Math.abs(this.leanX) - hard)) * SLOSH_K);
-    const fz = Math.min(0.35, (Math.max(0, ez) + Math.max(0, Math.abs(this.leanZ) - hard)) * SLOSH_K);
-    if (ex > 0) PK[kx] = Math.abs(this.leanX);
-    if (ez > 0) PK[kz] = Math.abs(this.leanZ);
+    const hard = Math.max(hold, SLOSH_HARD);
+    const fx = Math.min(0.35, (Math.max(0, ex) + Math.max(0, lateral - hard)) * SLOSH_K);
+    const fz = Math.min(0.35, (Math.max(0, ez) + Math.max(0, longitudinal - hard)) * SLOSH_K);
+    if (ex > 0) PK[kx] = lateral;
+    if (ez > 0) PK[kz] = longitudinal;
     if (!fx && !fz) return 0;
     const iD = this.leanX > 0 ? 0 : nx - 1, jD = this.leanZ > 0 ? 0 : nz - 1;
     let out = 0, sx = 0, sz = 0;
@@ -621,14 +626,23 @@ export function stepBucket(m, H, dt) {
     if (H.vOk > 1) {
       const ax = (_bd.x - H.v0.x) / dt, ay = (_bd.y - H.v0.y) / dt, az = (_bd.z - H.v0.z) / dt, a = Math.min(40, Math.hypot(ax, ay, az));
       H.v0.copy(_bd);
-      let v = 0;
-      if (a > 0.5) { _bd.set(ax, ay, az).transformDirection(_bm).multiplyScalar(a); v = H.slosh(_bd.x, _bd.z); }
-      else H.slosh(0, 0);
+      // A landing or sudden stop can throw a load. A single interpolated
+      // frame of the suspension must not behave like prolonged braking.
+      // Resolve in the bucket frame before filtering. Keep the liquid
+      // floor and the stronger hold of enclosed tools.
+      _bd.set(ax,ay,az).transformDirection(_bm).multiplyScalar(a);
+      const blend=-Math.expm1(-dt/.065);
+      H.ax+=(_bd.x-H.ax)*blend;H.az+=(_bd.z-H.az)*blend;
+      const id=m.loadMat|0,g=GROUND[id];
+      const slope=g && g.name!=='asphalt emulsion' ?
+        Math.tan(strengthAt(id,g.loose,m.loadMoist||0)*Math.PI/180) : 0;
+      const hold=Math.max(H.hold,Math.min(.29,.28*slope));
+      const v=H.slosh(H.ax,H.az,hold);
       if (v > 0 && m.particles) {
         _bd.set(H.sx, H.sz < H.dz ? H.wZ0 : H.sz > H.l - H.dz ? H.wZ1 : H.wX, H.sz); M.localToWorld(_bd);
         H.poured(m.particles.grains.pourLoad(m, v, _bd.x, _bd.y, _bd.z, H.v0.x, H.v0.y, H.v0.z, 0.12, null));
       }
-    } else { H.v0.copy(_bd); H.vOk++; }
+    } else { H.ax=H.az=0; H.v0.copy(_bd); H.vOk++; }
     H.p0.copy(_bp);
   }
   H.sync(inventory(m,GROUND).bulk, m.loadMoist || 0, m.loadMat | 0);

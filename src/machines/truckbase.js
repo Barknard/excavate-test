@@ -1,3 +1,4 @@
+import {bedHeading,stagedBed,receiverBays} from '../framework/shuttle.js';
 import {steerFront} from '../framework/operators.js';
 import { roomFor, inventory } from '../framework/cargo.js';
 import * as THREE from 'three';
@@ -136,7 +137,7 @@ export class TruckBase extends Machine {
     const pos = this.root.position;
     // there (or as near as it could get after a few goes): the helper may start loading
     const tries = this.helpTries || 0;
-    if ((Math.hypot(spot.x - pos.x, spot.z - pos.z) < 1.5 || tries >= 3) && this.bedNear(dig)) { this.atHelper = dig; return; }
+    if (spot.staged || ((Math.hypot(spot.x - pos.x, spot.z - pos.z) < 1.5 || tries >= 3) && this.bedNear(dig))) { this.atHelper = dig; return; }
     // the spot beside the friend could not be reached: have the friend dig close to where the truck is instead
     if (tries >= 5 && this.job && this.job.mate === dig) { this.job.anchor = { x: pos.x, z: pos.z, near: true }; this.helpTries = 0; }
     this.atHelper = null;
@@ -157,7 +158,9 @@ export class TruckBase extends Machine {
     } else if (spot.pre && !(this.job && this.job.side && Math.hypot(spot.x - pos0.x, spot.z - pos0.z) < 7)) this.steps.push({ k: 'drive', x: spot.pre[0], z: spot.pre[1], tol: 0.6 });
     // beside a digger the truck backs in, bed first under the arm, so it drives out forward when full (row 49: on site the
     // truck swings past and reverses in; the route plans the swing, nav.js); a bucket machine's truck just drives up
-    if (spot.bed) this.steps.push(...this.approachRear(spot, spot.bed));
+    if(Number.isFinite(spot.face)){
+      this.steps.push(...this.goPlan(spot));
+    }else if (spot.bed) this.steps.push(...this.approachRear(spot, spot.bed));
     else this.steps.push({ k: 'drive', x: spot.x, z: spot.z, tol: 0.4 });
   }
   // backed in beside a digger and loaded: drive out forward a little before heading off (row 49, as on site), when the
@@ -181,7 +184,7 @@ export class TruckBase extends Machine {
       if (o === this || !o.root) continue;
       const isExc = typeof o.dig === 'function' && typeof o.digArea === 'function';
       const ok = (isExc && o.feedsTrucks && (o.state === 'digging' || (o.state === 'driving' && o.target)))
-        || (o.kind === 'loader' && (o.state === 'working' || o.state === 'driving') && o.target);
+        || (o.kind === 'loader' && (o.state === 'working' || o.state === 'driving') && o.target && !o.target.go && (!o.dockWith || o.dockWith===this) && (!o.helping || o.helping===this));
       if (!ok) continue;
       const d = Math.hypot(o.root.position.x - p.x, o.root.position.z - p.z);
       if (d < bd) { bd = d; best = o; }
@@ -195,6 +198,26 @@ export class TruckBase extends Machine {
     const Z = team && this.job.kind === 'bring' && this.dumpZone && this.dumpZone.length ? this.dumpZone[this.dumpNext % this.dumpZone.length] : null;
     if (dig.kind === 'loader' || dig.kind === 'skidsteer') {
       const T = (team && this.job.src) || dig.target || e;
+      const B=this.bedWorld();
+      if(stagedBed(T,B,bedHeading(this),dig.kind==='skidsteer',Z))return {x:p.x,z:p.z,staged:true};
+      if(this.kind==='dumptruck' && T!==e && !T.go && this.spec.bed){
+        const reach=Math.max(.3,-this.spec.bed[2]),R=this.spec.turnR;
+        const previous=this._loadingBay;
+        const same=previous && previous.dig===dig && Math.hypot(previous.x-T.x,previous.z-T.z)<1;
+        if(same && Math.hypot(previous.goal.bx-B.x,previous.goal.bz-B.z)<.5)
+          return {x:p.x,z:p.z,staged:true};
+        const heading=same?previous.h:dig.heading;
+        const choices=receiverBays(T,heading,{x:p.x,z:p.z,h:this.heading},reach,R,dig.kind==='skidsteer',Z);
+        for(const bay of choices){
+          if(same && previous.tries>=1 && Math.hypot(previous.goal.x-bay.x,previous.goal.z-bay.z)<.1)continue;
+          if(same && previous.tries>=3)break;
+          const [x,z]=this.clampXZ(bay.x,bay.z,2.5);
+          if(Math.hypot(x-bay.x,z-bay.z)>.01 || !this.sand.inside(bay.bx,bay.bz,reach+1))continue;
+          if(this.crowd(x,z,dig)>.05 || this.crowd(bay.bx,bay.bz,dig)>.05)continue;
+          this._loadingBay={x:T.x,z:T.z,h:heading,goal:bay,dig,tries:same?previous.tries+1:1};
+          return bay;
+        }
+      }
       // well clear of where it scoops and backs out (a bucket machine wedged against the truck cannot turn free)
       const far = team ? (dig.kind === 'skidsteer' ? 5.8 : 6.6) : (dig.kind === 'skidsteer' ? 4.4 : 5.5);
       let vx = p.x - T.x, vz = p.z - T.z;
