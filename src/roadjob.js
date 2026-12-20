@@ -1,3 +1,4 @@
+import {obstacleName,workObstruction,holdText} from './framework/obstruction.js';
 import {discharge} from './framework/cargo.js';
 import {ORDERS,projectPicker,fieldLayout,surveyField,beginField,stepField} from './fieldorders.js';
 import {WorkZone} from './workzone.js';
@@ -84,6 +85,11 @@ export class RoadJob{
       if(s.sample(s.w,p.x,p.z)>.12)return fail('Choose dry ground for the crew');
       if(!this.mind.clearStep(null,p.x,p.z,2.9))return fail('Move equipment clear of the route');
       p.y=s.heightAt(p.x,p.z);
+    }
+    const obstruction=workObstruction(fleet,pts,type==='road'?3:type==='ditch'?.62:1.25);
+    if(obstruction){
+      const name=obstacleName(obstruction);
+      return fail(name+' in the work area · '+(obstruction.tree?'use the feller buncher or move the project':'clear it or move the project'));
     }
     // Check exactly the same footprint that the grader will touch.
     for(let i=0;i<pts.length;i++){
@@ -393,7 +399,7 @@ export class RoadJob{
       if(r.done){
         this.repair=null;
         if(r.value)this.leg=startLeg(this,this.m,r.value,this.dest,this.mode);
-        if(!this.leg){this.retry=2;this.tell('Holding · clear the route for '+this.m.spec.label,this.stage);}
+        if(!this.leg){this.retry=2;this.tell(this.recheck?this.recheck+' · clear the route':'Clear the route for '+this.m.spec.label,this.stage);}
         else this.status();
       }
       return true;
@@ -405,11 +411,12 @@ export class RoadJob{
     return this.active;
   }
   retryLeg(dest){
+    this.recheck=this.leg?.hold||'';
     this.dest=dest;
     this.leg=null;
     this.mind.report(this,'wait',this.m,'Checking a new route',this.boss);
     this.repair=itinerary(this.m,pose(this.m),dest);
-    this.tell('Rechecking access · '+this.m.spec.label,this.stage);
+    this.tell((this.recheck?this.recheck+' · finding a detour':'Rechecking access · '+this.m.spec.label),this.stage);
     return false;
   }
   realign(index,trip){
@@ -454,6 +461,7 @@ export class RoadJob{
       if(!this.leg)return this.retryLeg(this.dest);
       const result=advanceLeg(this,m,this.leg,dt,time);
       if(result==='repair')return this.retryLeg(this.dest);
+      if(result==='held')this.tell(this.leg.hold+' · '+m.spec.label,this.stage);
       if(result!=='arrived')return result==='moving';
       const index=this.resumeAt;
       const work=startLeg(this,m,trip.work.slice(index),trip.exit,'work');
@@ -488,7 +496,7 @@ export class RoadJob{
       const result=advanceLeg(this,m,leg,dt,time,doing,true);
       if(result==='repair')return this.realign(Math.min(stationIndex+1,this.i),trip);
       if(result==='held'){
-        this.tell('Holding · clear the work lane',this.stage);return false;
+        this.tell((leg.hold||holdText(m))+' · '+m.spec.label,this.stage);return false;
       }
       return true;
     }
@@ -497,7 +505,7 @@ export class RoadJob{
     if(!this.leg)return this.retryLeg(target);
     const result=advanceLeg(this,m,this.leg,dt,time);
     if(result==='repair')return this.retryLeg(target);
-    if(result==='held'){this.tell('Waiting for traffic · '+m.spec.label,this.stage);return false;}
+    if(result==='held'){this.tell((this.leg.hold||holdText(m))+' · '+m.spec.label,this.stage);return false;}
     if(!this.field && mode==='return' && this.i===this.pts.length)this.stageNext(dt,time);
     if(result!=='arrived')return true;
     this.mind.board.clear(this,m);

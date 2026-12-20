@@ -1,3 +1,4 @@
+import {holdText} from './framework/obstruction.js';
 import {along,heading,distance,travelTime} from './framework/schedule.js';
 import {itinerary,pose,sweep} from './dispatch.js';
 import {pullLine} from './trenching.js';
@@ -150,7 +151,7 @@ export function stepField(job,dt,time){
   const m=job.m,trip=job.plans.get(m.kind),p=job.field.centre;
   m.update(dt,time);
   if(m.target||m.steps.length||m.orders.length){
-    if(m.blockT>1.25)job.tell('Clear space for '+m.spec.label,job.stage);
+    if(m.blockT>1.25)job.tell(holdText(m)+' · '+m.spec.label,job.stage);
     return 'busy';
   }
   if(m.kind==='driller'){

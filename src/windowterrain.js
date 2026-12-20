@@ -322,9 +322,10 @@ export class WindowTerrain {
         const a = xx ? FINE : A1, sl = this.grid[Z * SLOTS + X], v = b * V + a;
         const border=Math.min(i,j,n-1-i,n-1-j);
         let far=null,weight=0;
-        if(border<24 && this.far?.boundary && !central(sl.cx,sl.cz)){
+        if(border<32 && this.far?.boundary){
           far=this.far.boundary(sl,a,b,this.farPoint??={});
-          const t=1-border/24;
+          const t=1-border/(central(sl.cx,sl.cz)?10:32);
+          if(t<=0)far=null;
           weight=t*t*(3-2*t);
         }
         if (!waterOnly) {
@@ -346,6 +347,7 @@ export class WindowTerrain {
           g4[v4+3] = cavity;
           g4[v4+2] = s.mat[k] > 10 ? s.mat[k] : 0;
           g4[v4] = q === 9 ? 255 : 0; g4[v4 + 1] = q === 10 ? 255 : 0;
+          if(far?.grid)blendGround(sl,v,far,weight);
           if (b < sl.r0) sl.r0 = b; if (b > sl.r1) sl.r1 = b; sl.rows[b] = 1;
         }
         sl.wpos.array[v * 3 + 1] = wy; sl.wdep.array[v] = wdv;
@@ -620,3 +622,25 @@ function edgeVertex(side, t) {
 
 // wall-clock milliseconds (the real clock in the test harness, which fakes performance.now)
 const now = typeof process !== 'undefined' && process.hrtime ? () => Number(process.hrtime.bigint()) / 1e6 : () => performance.now();
+
+// Interpolate the same regional triangle as boundary() for soil, snow,
+// rock, compaction, normals and moisture. This affects graphics only.
+// Leave the player's exact custom material and excavation recipe intact.
+function blendAttribute(dst,src,index,t,count,sample,amount){
+  const f=sample.f*amount,g=sample.g*amount,h=sample.h*amount;
+  const a=sample.a*t,b=sample.b*t,c=sample.c*t;
+  for(let i=0;i<count;i++){
+    const k=index*t+i;
+    dst[k]=dst[k]*(1-amount)+src[a+i]*f+src[b+i]*g+src[c+i]*h;
+  }
+}
+function blendGround(sl,v,s,w){
+  const far=s.grid;
+  blendAttribute(sl.nrm.array,far.nrm.array,v,3,3,s,w);
+  blendAttribute(sl.col.array,far.col.array,v,3,2,s,w);
+  if(sl.gmat4.array[4*v+2]>10)return;
+  blendAttribute(sl.gmat.array,far.gmat.array,v,4,4,s,w);
+  blendAttribute(sl.gmat2.array,far.gmat2.array,v,4,4,s,w);
+  blendAttribute(sl.gmat3.array,far.gmat3.array,v,4,2,s,w);
+  blendAttribute(sl.gmat4.array,far.gmat4.array,v,4,2,s,w);
+}

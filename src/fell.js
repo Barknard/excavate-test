@@ -258,6 +258,7 @@ export class Destruction {
     const crane = fleet.find((m) => m.kind === 'crane');
     if (crane) crane.props = this.props;
     fleet.obstacles = (out) => this.obstacles(out);
+    fleet.surveyProps=(from,to,pad)=>this.surveyProps(from,to,pad);
     flora.onGround = (kind, i, how) => this.onGround(kind, i, how);
     for (const m of fleet) this.hookMachine(m);
   }
@@ -322,12 +323,53 @@ export class Destruction {
     return c;
   }
 
+  // A planner needs trees all the way to its destination. Live contact
+  // deliberately has a much smaller search radius. Keep their caches apart.
+  surveyProps(a,b,pad){
+    const result=[];
+    if(!Number.isFinite(a.x+a.z+b.x+b.z+pad))return result;
+    const x0=Math.max(0,Math.floor((Math.min(a.x,b.x)-pad-MAP_X0)/CHUNK));
+    const x1=Math.min(NCX-1,Math.floor((Math.max(a.x,b.x)+pad-MAP_X0)/CHUNK));
+    const z0=Math.max(0,Math.floor((Math.min(a.z,b.z)-pad-MAP_Z0)/CHUNK));
+    const z1=Math.min(NCZ-1,Math.floor((Math.max(a.z,b.z)+pad-MAP_Z0)/CHUNK));
+    const dx=b.x-a.x,dz=b.z-a.z,len=dx*dx+dz*dz||1;
+    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+      const chunk=z*NCX+x;
+      const cx=MAP_X0+(x+.5)*CHUNK-a.x,cz=MAP_Z0+(z+.5)*CHUNK-a.z;
+      const t=clamp((cx*dx+cz*dz)/len,0,1);
+      if((cx-t*dx)**2+(cz-t*dz)**2>(pad+CHUNK*.71)**2)continue;
+      for(const name of BIG){
+        const k=this.flora.kinds[name],it=k.items;
+        for(let i=k.start[chunk];i<k.start[chunk+1];i++){
+          if(!it.alive[i])continue;
+          const u=it.x[i]-a.x,v=it.z[i]-a.z,f=clamp((u*dx+v*dz)/len,0,1);
+          if((u-f*dx)**2+(v-f*dz)**2<=pad*pad)result.push(this.ob(name,i));
+        }
+      }
+    }
+    return result;
+  }
+
   // contact.js asks once a frame (fleet.obstacles): every standing tree and boulder near a machine
   obstacles(out) {
     const F = frameNo(), N = this.near;
     N.length = 0;
     for (const m of this.fleet) {
       if (!m.root || m.kind === 'crane' || m.fixed) continue;
+      // A semi's bogie and tail can be well beyond the cab contact
+      // radius. Carry the live query back along the actual trailer yaw.
+      if(m.trailer && m.tow){
+        const pin=m.tow,n=Math.ceil(m.trailer.tail/6);
+        const samples=m._towObstacles??=[];
+        for(let i=1;i<=n;i++){
+          const q=samples[i]??={root:{position:{}}},p=q.root.position,d=m.trailer.tail*i/n;
+          p.x=pin.px-d*Math.sin(pin.heading);p.z=pin.pz-d*Math.cos(pin.heading);
+          for(const o of this.cand(q).big){
+            if(o.stamp===F||!this.alive(o)||(o.x-p.x)**2+(o.z-p.z)**2>NEAR*NEAR)continue;
+            o.stamp=F;out.push(o);N.push(o);
+          }
+        }
+      }
       const p = m.root.position, c = this.cand(m);
       for (let k = 0; k < c.big.length; k++) {
         const o = c.big[k];

@@ -534,7 +534,9 @@ function grazing(m, p, nx, nz, who) {
 
 // the move rule (see the head comment); sets m.blocker to what is in the way
 export function blocked(m, nx, nz, nh) {
-  if(m.fleet?.mind && !m.fleet.mind.admits(m,nx,nz,nh))return true;
+  if(m.fleet?.mind && !m.fleet.mind.admits(m,nx,nz,nh)){
+    m.blocker=null;m.holdReason='Waiting for a reserved lane';return true;
+  }
   const p = m.root.position;
   const now = overlapAt(m, p.x, p.z, m.heading, GAP);
   const next = overlapAt(m, nx, nz, nh, GAP);
@@ -1067,13 +1069,19 @@ function shove(m, dx, dz) {
 }
 
 // every other circle and fixed obstacle as flat [x, z, r, ...], for route planning
-export function obstacleDiscs(m, out = [], poses) {
+export function obstacleDiscs(m, out = [], poses, origin, destination, clearance) {
   out.length = 0;
   for (const o of m.fleet || []) {
     if (o === m || o.carrier || !o.root) continue;
     const F = feet(o), op = poses?.get(o) || o.root.position, h=op.h??o.heading??0, s = Math.sin(h), c = Math.cos(h);
     for (const d of F) out.push(op.x + s * d[0] + c * d[2], op.z + c * d[0] - s * d[2], d[1]);
   }
-  for (const o of props(m.fleet || [])) for (let k = 0; k < o.w.length; k++) out.push(o.w[k]);
+  const local=props(m.fleet||[]);
+  for (const o of local) for (let k = 0; k < o.w.length; k++) out.push(o.w[k]);
+  if(origin&&destination&&m.fleet?.obstacles&&m.fleet.surveyProps){
+    const seen=new Set(local);
+    for(const o of m.fleet.surveyProps(origin,destination,clearance))
+      if(!seen.has(o))for(const value of o.w)out.push(value);
+  }
   return out;
 }

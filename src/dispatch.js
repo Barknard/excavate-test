@@ -1,3 +1,4 @@
+import {holdText} from './framework/obstruction.js';
 import {angle,along,distance,heading,toolCourse,travelTime} from './framework/schedule.js';
 import {routeSearch,advance} from './nav.js';
 import {feet,askAside} from './contact.js';
@@ -89,7 +90,7 @@ export function startLeg(job,m,route,to,phase){
   if(!job.mind.board.reserve(job,m,points,travelTime(route,speed),intersect))return null;
   if(route.length)m.takeRoute(step,route,speed);
   else {step.arrived=true;step.ri=0;step.rd=0;step.route=[];}
-  m.state='driving';m.quiet=false;m.lights=1;m.voice?.start();m.drive=step;m.blockT=0;
+  m.state='driving';m.quiet=false;m.lights=1;m.voice?.start();m.drive=step;m.blockT=0;m.blocker=m.waitFor=null;m.holdReason='';
   return step;
 }
 export function rest(m){
@@ -121,15 +122,19 @@ export function advanceLeg(job,m,leg,dt,time,work=false,station=false){
     if(leg.rd>=mv.d-1e-4){leg.ri++;leg.rd=0;}
   }else m.followRoute(dt,leg,speed);
   const moved=Math.hypot(pos.x-x,pos.z-z);
-  if(moved>1e-5)leg.stuck=0;
+  if(moved>1e-5){
+    if(leg.hold){leg.hold='';job.status?.();}
+    leg.stuck=0;
+  }
   else if(leg.t>=(leg.shiftUntil||0))leg.stuck=(leg.stuck||0)+dt;
-  if(leg.stuck>.6 && m.blocker && !(leg.nextAsk>leg.t)){
+  if(leg.stuck>.6 && m.blocker && !m.blocker.prop && !m.blocker.fixed && !(leg.nextAsk>leg.t)){
     askAside(m,m.blocker);leg.nextAsk=leg.t+2;
   }
   m.work=work?.86:.23;m.placeOnGround(.6);m.align?.(dt);
   if(m.kind==='grader')m.bladeT=work?0:1;
   if(m.kind==='dumptruck')m.tilt=Math.max(0,Math.min(.64,m.tilt+(work?dt:-dt)));
   m.animate(dt,time);m.voice?.setWork(m.work);
-  if(leg.stuck>5 || !leg.route)return 'repair';
+  if(leg.stuck>1)leg.hold=holdText(m);
+  if(leg.stuck>5 || !leg.route || !station && m.blocker?.prop && leg.stuck>1.7)return 'repair';
   return leg.stuck>1?'held':'moving';
 }

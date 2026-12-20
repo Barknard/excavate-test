@@ -102,15 +102,28 @@ return class MeshGrid {
     this.wdep.needsUpdate = true; this.wpos.needsUpdate = true;
   }
 
+  // Stored chunk versions only mean anything within the world that issued
+  // them. A fresh seasonal world may have identical counters and different
+  // snow, soil, water and height. Rebuild on the loading screen, once.
+  restoreGround(){
+    for(let c=0;c<NC;c++)this.buildChunk(c);
+    for(const a of [this.pos,this.col,this.nrm,this.gmat,this.gmat2,this.gmat3,this.gmat4,
+                    this.wdep,this.wpos,this.wflow]){
+      a.clearUpdateRanges();a.needsUpdate=true;
+    }
+    this.indexDirty=true;
+  }
+
   // Sample the triangles used on the opposite side of the fine window.
   // Skirts can hide a dry crack but cannot join transparent surfaces.
-  boundary(sl,i,j,out){
-    const c=sl.cz*NCX+sl.cx;
+  boundary(sl,i,j,out,cx=sl.cx,cz=sl.cz){
+    const c=cz*NCX+cx;
     const x=i*CN/FINE,z=j*CN/FINE,q=Math.min(CN-1,x|0),r=Math.min(CN-1,z|0);
     const u=x-q,v=z-r,flip=u+v>1;
     const a=r*P+q,b=a+1,d=a+P,e=flip?d+1:a;
     const f=flip?u+v-1:1-u-v,g=flip?1-v:u,h=flip?1-u:v;
     const p=c*CV,y=this.pos.array,base=c*CG,D=this.wdep.array,F=this.wflow.array;
+    out.grid=this;out.a=p+e;out.b=p+b;out.c=p+d;out.f=f;out.g=g;out.h=h;
     out.y=f*y[(p+e)*3+1]+g*y[(p+b)*3+1]+h*y[(p+d)*3+1];
     out.d=f*D[base+e]+g*D[base+b]+h*D[base+d];
     out.vx=f*F[2*(base+e)]+g*F[2*(base+b)]+h*F[2*(base+d)];
@@ -257,8 +270,8 @@ return class MeshGrid {
         if(Math.abs(x-view.x)>view.r+70||Math.abs(z-view.z)>view.r+70)continue;
         S.runoff.dirty.delete(c);
         this.buildChunk(c);
-        for(const [a,k] of [[this.wpos,3],[this.wdep,1],[this.wflow,2],[this.pos,3],[this.nrm,3],[this.col,3],[this.gmat2,4],[this.gmat3,4]]){
-          const size=(a===this.pos||a===this.nrm||a===this.col||a===this.gmat2||a===this.gmat3?CV:CG)*k;
+        for(const [a,k] of [[this.wpos,3],[this.wdep,1],[this.wflow,2],[this.pos,3],[this.nrm,3],[this.col,3],[this.gmat,4],[this.gmat2,4],[this.gmat3,4],[this.gmat4,4]]){
+          const size=(a===this.pos||a===this.nrm||a===this.col||a===this.gmat||a===this.gmat2||a===this.gmat3||a===this.gmat4?CV:CG)*k;
           a.addUpdateRange(c*size,size);
           a.needsUpdate=true;
         }
@@ -363,6 +376,12 @@ export class FarTerrain extends gridMeshes(domain) {
   constructor(store,material,water){
     super(store,material,water);
     this.core=new Central(store.core,material,water);
+  }
+  restoreGround(){
+    super.restoreGround();this.core.restoreGround();
+  }
+  boundary(sl,i,j,out){
+    return central(sl.cx,sl.cz)?this.core.boundary(sl,i,j,out,sl.cx-BX,sl.cz-BZ):super.boundary(sl,i,j,out);
   }
   setHidden(x,z,on){
     if(central(x,z))this.core.setHidden(x-BX,z-BZ,on);

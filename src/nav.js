@@ -109,7 +109,7 @@ export function* routeSearch(m, goal, opts = {}) {
   const tol = goal.parking ? goal.tol : Math.max(0.3, goal.tol || 0.3);
   // every other machine's footprint, the crane's footing and the big props as circles (contact.js), a little wider than
   // when driving so routes keep a sensible gap; the machine's own footprint as it is now (a low bucket included)
-  const obs = obstacleDiscs(m,[],opts.poses);
+  const obs = obstacleDiscs(m,[],opts.poses,p,goal.rear||goal,Math.max(10,2*R,m.trailer?.tail+4||0));
   // where the other machines' circles end in obs and the props' begin (obstacleDiscs lists the fleet first)
   let nMach=0,crossing=null;
   const movable=[];

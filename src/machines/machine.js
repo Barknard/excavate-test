@@ -908,6 +908,7 @@ export class Machine {
 
   // move d along the heading (negative = backward) while turning by dh
   moveBy(d, dh, s, backing = false) {
+    this.holdReason='';
     d *= this.grip; dh *= this.grip;
     // look ahead first (contact.js): slow for whatever is in the way, and give way to a machine with a better claim
     const k = traffic(this, d, dh, this.dt);
@@ -934,6 +935,8 @@ export class Machine {
     }
     // never into a swinging excavator's reach: stop at the edge until it holds its swing (foreman.js)
     if (k <= 0 || (this.fleet.foreman && this.fleet.foreman.swingGate(this, d, dh) <= 0)) {
+      this.blocker=k<=0?this._ahead?.who||this.waitFor:null;
+      if(k>0)this.holdReason='Waiting for excavator swing';
       this.v = 0; this.turn = 0; this._spd = 0;
       return 0;
     }

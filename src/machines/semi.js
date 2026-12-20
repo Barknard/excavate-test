@@ -166,7 +166,9 @@ export const Articulated=Base=>class extends Base {
     const state=hitchAtPose(this.tow,x,z,h,this.spec.motion);
     const limit=this.sand.bound-1.52;
     const tail=this.trailer.tail-this.trailer.bogie;
-    if(Math.abs(state.x-tail*Math.sin(state.heading))>limit||Math.abs(state.z-tail*Math.cos(state.heading))>limit)return true;
+    if(Math.abs(state.x-tail*Math.sin(state.heading))>limit||Math.abs(state.z-tail*Math.cos(state.heading))>limit){
+      this.blocker=null;this.holdReason='Trailer at map edge';return true;
+    }
     return super.collides(x,z,h);
   }
   readyTick(...args){if(this.trailer?.locked)this.idle=0;else if(this.spec.tipper)super.readyTick(...args);}

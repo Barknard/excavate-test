@@ -137,7 +137,14 @@ export function restore(e,data){
   s.fillRough(0,0,s.n,s.n);s.resetWaterState(true);
   apply(s,take(data.sand,'awake bCalm bDrop bKeep prevR act wake inR rlist ice iceB iceList iceVer'));
   s.dirty.fill(1);s.wdirty.fill(1);
-  if(p){p.store.runoff?.sync(s);p.flora.resit?.();}
+  if(p){
+    p.store.runoff?.sync(s);
+    p.far.restoreGround();
+    // Place the detailed grid at the saved position, even if there is
+    // no camera movement to trigger the normal streaming callback.
+    p.terrain.onShift('jump');
+    p.flora.resit?.();
+  }
   extras.load(data.extras);
   const {at,...carry}=data.hand;apply(input,carry);if(at)input.carryAt=new Vector3(at.x,at.y||0,at.z);
   if(data.grains){
