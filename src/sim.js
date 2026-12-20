@@ -1381,15 +1381,22 @@ export class Sand {
         if (al > reach) continue;
         const a = ex * fx + ez * fz, k = j * n + i;
         let t = -1, w = 0;
+        let edge = cutY;
+        if (st.passFloor && a >= -BACK && a <= L && al <= halfW) {
+          // World coordinates keep the same limit after the terrain window scrolls.
+          const key = Math.floor(x / dx) * 1048576 + Math.floor(z / dx);
+          if (!st.passFloor.has(key)) st.passFloor.set(key, H[k] - st.maxDepth);
+          edge = Math.max(st.passFloor.get(key), cutY + l * st.roll);
+        }
         if (al <= halfW) {
           if (a <= 0) {
             if (a < -BACK) continue;
             // swept by the edge this frame (it was in front of it last frame), or right under it: cut to cutY
             if (a > -BAND || (x - st.px) * st.fx + (z - st.pz) * st.fz > 0) {
               const hk = H[k];
-              if (hk > cutY + 1e-5) {
+              if (hk > edge + 1e-5) {
                 if (this.mat[k]===KIND.concrete && this.layers.cure(k)>.55) continue;
-                let take = (hk-cutY)*this.biteFraction(k,hk-cutY), hard = 0;
+                let take = (hk-edge)*this.biteFraction(k,hk-edge), hard = 0;
                 if(this.binBase?.[k])take=Math.min(take,Math.max(0,hk-this.binBase[k]));
                 // the preserve's rock: a blade only scrapes a little off it; poured rock is chunky and slow
                 if (rock !== null && hk-take < rock[k]) {
@@ -1508,7 +1515,7 @@ export class Sand {
   }
 
   // Flatten the footprint of a track (keeps the volume, evens the height): track pads pressing the sand.
-  flattenRect(cx, cz, ax, az, halfL, halfW, strength) {
+  flattenRect(cx, cz, ax, az, halfL, halfW, strength, transferLimit = Infinity) {
     const n = this.n;
     const [ci, cj] = this.toCell(cx, cz);
     const ext = Math.hypot(halfL, halfW) / this.dx + 1;
@@ -1540,7 +1547,7 @@ export class Sand {
     for(const k of cells){
       const d=(mean-this.h[k])*strength;
       if(d>=0){space+=d;continue;}
-      const amount=Math.min(-d,Math.max(0,this.h[k]-(rock?.[k]||0)));
+      const amount=Math.min(transferLimit,-d,Math.max(0,this.h[k]-Math.max(rock?.[k]||0,this.binBase?.[k]||0)));
       if(amount<=0)continue;
       this.biteKinds(k,amount,swept);
       available+=amount;

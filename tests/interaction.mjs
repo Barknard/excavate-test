@@ -148,3 +148,30 @@ test('a local cut never switches on a distant river inlet or outlet',()=>{
   s.frame=20;s.stepSprings(.01);s.frame++;s.stepSprings(.01);
   assert.ok(s.w[a]>.12 && s.w[a]<=.25 && s.w[b]<.35 && s.w[b]>=.25);
 });
+
+test('an advancing blade cannot shave through a hill or cut under the tracks',()=>{
+  for(const dx of [1/6,1/8]){
+    const s=new Sand(128,128*dx);
+    s.h.fill(5);s.mat.fill(KIND.sand);
+    const st={passFloor:new Map(),maxDepth:.4,band:1.6*dx,roll:.07};
+    const mass=()=>s.h.reduce((a,b)=>a+b,0);
+    const m=mass();
+    for(let i=0;i<=240;i++)s.bladePush(st,0,-2+i/60,0,1,1,2,.62);
+    assert.ok(Math.min(...s.h)>=4.59999);
+    assert.ok(s.heightAt(0,0)<4.7);
+    // The top of a full blade can spill back, but cannot cut here.
+    assert.ok(s.heightAt(0,-3)>=5);
+    assert.equal(s.heightAt(0,-4),5);
+    assert.ok(Math.abs(mass()-m)<.002);
+  }
+});
+
+test('track pressure redistributes a bounded depth without losing the material',()=>{
+  const s=new Sand(128,16);
+  s.mat.fill(KIND.sand);s.h.fill(4);
+  const k=s.cellAt(0,0);
+  s.h[k]=6;
+  for(let i=0;i<20;i++)s.flattenRect(0,0,0,1,1.15,.24,.12,.024/20);
+  assert.ok(s.h[k]>5.975 && s.h[k]<5.98);
+  assert.ok(Math.abs(s.h.reduce((a,b)=>a+b,0)-4*s.h.length-2)<.001);
+});

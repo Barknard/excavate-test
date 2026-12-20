@@ -13,12 +13,12 @@ import { BK, CB, DK, LR, Ram, ST, TAU, TEMPLATES, Y, YD, box, cab, clamp, cyl, e
 //                                                    Bulldozer
 // ======================================================================================================================
 const DZ = { TX: 0.8, A: 1.0, R: 0.26, BLADE_Z: 1.75, BW: 2.3, PIV: [0, 0.35, -0.05] };
-// the blade at work (sim.js bladePush): it cuts at most CUT below the ground where a pass starts (deeper ground takes
+// the blade at work (sim.js bladePush): it cuts at most CUT below each patch as it first enters a pass (deeper ground takes
 // another pass), the heap stands at most HMAX high against it before spilling over, and a pass is pushed again (up to
 // REPEAT more times) while more than LEFT of it still stands above the level it works to
 const DZ_CUT = 0.4, DZ_HMAX = 0.62, DZ_REPEAT = 2, DZ_LEFT = 0.25;
 // (row 83) a push that was not painted bites this deep under the ground where it starts, so sand really leaves the strip
-const DZ_BITE = 0.06;
+const DZ_BITE = 0.105;
 const DOZER = {
   kind: 'bulldozer', label: 'Bulldozer', action: 'push', steer: 'track', speed: 1.45, turnRate: 1.25,
   radius: 2.05, halfSize: { x: 1.22, y: 2.2, z: 1.95 }, boxOffset: { x: 0, y: 0, z: 0 },
@@ -220,12 +220,35 @@ export class Bulldozer extends Machine {
     this.layoutShoes();
   }
 
+  // Solve for the cutting edge on the actual lift arm, including chassis pitch and roll.
+  edgeAt(y) {
+    this.blade.parent.updateWorldMatrix(true, false);
+    const a = this.blade.parent.matrixWorld.elements;
+    const y0 = a[13] + a[5] * DZ.PIV[1] + a[9] * DZ.PIV[2];
+    const by = -DZ.PIV[1], bz = DZ.BLADE_Z - DZ.PIV[2];
+    let lo = -0.65, hi = 0.24;
+    for (let i = 0; i < 12; i++) {
+      const t = (lo + hi) / 2;
+      const h = y0 + (by * a[5] + bz * a[9]) * Math.cos(t) + (by * a[9] - bz * a[5]) * Math.sin(t);
+      if (h > y) lo = t; else hi = t;
+    }
+    this.blade.rotation.x = (lo + hi) / 2;
+    return this.blade.localToWorld(_w.set(0, by, bz));
+  }
+
+  placeOnGround(k) {
+    super.placeOnGround(k);
+    if (this.drive?.blade && this.drive.work) this.applyBlade();
+  }
+
   applyBlade() {
-    let a = -(this.bladeT ?? 1) * 0.3;
+    const cutting = this.drive?.work && this.drive.blade;
+    if (cutting) this.edgeAt(this.drive.cut);
+    let a = cutting ? this.blade.rotation.x : -(this.bladeT ?? 1) * 0.3;
     this.blade.rotation.x = a;
     // row 67: the blade never goes deeper in the ground than a cut (into a heap's face or up a bank it rises over it,
     // up to twice its raised height). Lowered to push, it cuts where the pass says (pushTool).
-    if (this.sand && (this.bladeT ?? 1) > 0.5) {
+    if (!cutting && this.sand && (this.bladeT ?? 1) > 0.5) {
       const pts = this._gPts || (this._gPts = boxPoints(this.blade, new Set(), 1));
       const arm = Math.hypot(DZ.BLADE_Z - DZ.PIV[2], DZ.PIV[1]) || 1.5;
       for (let k = 0; k < 4 && a > -0.65; k++) {
@@ -302,15 +325,36 @@ export class Bulldozer extends Machine {
     const h = this.heading, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
     const P = this.local(0, BLADE_Z);
     const px = P.x, pz = P.z;
-    if (s.cut === undefined) {
-      let sum = 0;
-      for (let i = 0; i < 5; i++) { const l = (-1 + i * 0.5) * (BW / 2 - 0.2); sum += this.ground(px + rx * l, pz + rz * l); }
-      const g0 = sum / 5, T = this.target;
-      s.cut = Math.max(0.02, T && T.base !== undefined ? Math.max(T.base, g0 - DZ_CUT) : g0 - DZ_BITE);
-      s.blade = { band: 1.3 };   // (row 82, sim.js bladePush: the cut strip reaches back to the tracks, so the path comes out level)
+    const dx = this.sand.dx;
+    if (!s.blade) {
+      // Read the unworked grade once. The moving wedge of spoil is not the ground profile.
+      s.blade = { band: 1.6 * dx, passFloor: new Map(), maxDepth: DZ_CUT };
+      s.origin = { x: px, z: pz };
+      s.profile = [];
+      const length = Math.hypot(s.x - px, s.z - pz) + BLADE_Z + 1;
+      for (let j = 0; j * dx < length; j++) {
+        let mean = 0, high = -Infinity;
+        for (let i = -2; i <= 2; i++) {
+          const l = i * (BW / 2 - 0.1) * 0.5;
+          const h0 = this.ground(px + rx * l + fx * j * dx, pz + rz * l + fz * j * dx);
+          mean += h0 / 5;
+          high = Math.max(high, h0);
+        }
+        s.profile.push({ mean, high });
+      }
+      s.grade = this.target?.base ?? s.profile[0].mean - DZ_BITE;
     }
+    const d = Math.hypot(px - s.origin.x, pz - s.origin.z);
+    const read = a => s.profile[Math.min(s.profile.length - 1, Math.round(a / dx))];
+    const bed = read(d), ahead = read(d + 0.35);
+    const desired = Math.max(0.02, bed.high - DZ_CUT, ahead.high - DZ_CUT - 0.13,
+      Math.min(s.grade, bed.mean - DZ_BITE));
+    const level = s.cut === undefined ? desired : clamp(desired, s.cut - dt * 0.8, s.cut + dt * 1.15);
+    const edge = this.edgeAt(level);
+    s.cut = edge.y;
+    s.blade.roll = this.blade.matrixWorld.elements[1];
     const B = this.bo || (this.bo = {});
-    const got = this.sand.bladePush(s.blade, px, pz, fx, fz, BW / 2 - 0.08, s.cut, DZ_HMAX, B);
+    const got = this.sand.bladePush(s.blade, edge.x, edge.z, fx, fz, BW / 2 - 0.08, s.cut, DZ_HMAX, B);
     this.berm = B.face;
     const G = this.particles.grains;
     if (got > 0 && G) {

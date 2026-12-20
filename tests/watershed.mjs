@@ -123,3 +123,19 @@ test('continuous river cross sections do not expose D8 direction strokes',()=>{
     assert.equal(s.streamArea,0);assert.ok(!s.stream.some(Boolean));
   }finally{g.H.set(original);g.reset();}
 });
+
+test('summer mountain cover stays consistent near boulders and eliminates isolated snow tiles',()=>{
+  const snow=4;
+  let kept=0;
+  for(let i=0;i<g.K.length;i++){
+    if(g.K[i]===snow){
+      kept++;
+      if(g.drift[i])assert.ok(g.drift[i]>=13);
+    }
+  }
+  assert.ok(kept>0);
+  // Seed 123 has an isolated white patch beside a mountain tributary.
+  const k=g.cellOf(-262,-646);
+  assert.notEqual(g.K[k],snow);
+  assert.notEqual(g.K0[k],snow);
+});
