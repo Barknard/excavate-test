@@ -1,1 +1,1 @@
-Build 20.3.4 - Loader and truck coordination
+Build 20.3.4 - Loader coordination and precise tool positioning
