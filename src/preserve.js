@@ -287,14 +287,15 @@ export class Preserve {
     const cam = this.cam, map = cam && cam.view === 'whole';
     const p = m.root.position;
     const dx=w.x-p.x,dz=w.z-p.z;
-    const behind=m.trailer && dx*Math.sin(m.towAngle)+dz*Math.cos(m.towAngle)<0;
-    if (!map && this.sand.inside(w.x, w.z, 0.05) && Math.hypot(dx,dz)<(behind?34:TRIP)) return false;
+    // Choose the driver by distance and vehicle, independent of the view.
+    if (Math.hypot(dx,dz)<(m.spec?.steer==='wheel'?90:m.steps?48:TRIP) && !opts.drill) return false;
+    if (opts.drill && !map && this.sand.inside(w.x,w.z,.05) && Math.hypot(dx,dz)<TRIP)return false;
     const then = (machine, ok) => {
       if (!ok) return;
       if (opts.drill) machine.command(w);
       else if (Number.isFinite(opts.face)) machine.goTo(w, opts);
     };
-    if (!this.travel.go(m, w.x, w.z, {kid:true, then})) return false;
+    if (!this.travel.go(m, w.x, w.z, {kid:true, face:opts.face, finishLocal:!opts.drill, then})) return false;
     m.orderAt = nowMs();
     if (this.convoy.lead && this.convoy.lead !== m) this.convoy.stop();
     if (this.homing) this.homing.delete(m);

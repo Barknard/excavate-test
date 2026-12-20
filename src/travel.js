@@ -330,7 +330,7 @@ export class Travel {
     this.stop(m);
     if (m.cancelOrders) m.cancelOrders();
     // row 92: a child's own long drive (no `then`: homing and the crew's trips pass one) plans ahead of the others
-    this.recs.set(m, { m, mode: 'trip', x, z, phase: 'wait', tries: 0, then: opts.then || null, stopped: false, t: 0, s: 0, kid: opts.kid ?? !opts.then, at: ++this.seq });
+    this.recs.set(m, { m, mode: 'trip', x, z, face:opts.face, finishLocal:opts.finishLocal, phase: 'wait', tries: 0, then: opts.then || null, stopped: false, t: 0, s: 0, kid: opts.kid ?? !opts.then, at: ++this.seq });
     m.idle = 0;
     return true;
   }
@@ -455,7 +455,16 @@ export class Travel {
     let st;
     const ex = m.steps && S.steer === 'wheel' && r.mode === 'trip' && !r.exitDone && this.exitPoint(r);
     r.exitDone = true;
-    if (ex) {
+    if(m.steps && S.steer==='wheel' && r.mode==='trip' && r.path && r.finishLocal){
+      // Bind one fixed lookahead leg to a hitch-aware route. Moving the
+      // target every frame makes an articulated driver reverse repeatedly
+      // when the target drifts inside its minimum turning circle.
+      const P=r.path, end=P.s[P.s.length-1];
+      const offset=Math.min(end,Math.max(26,62-r.tries*9));
+      const [x,z]=this.at(P,offset);
+      st={k:'drive',x,z,trip:true,exit:true,segment:true,tol:1.4,maxT:125,speed:S.speed};
+      m.steps=[st];m.kt=m.kf=m.kb=0;
+    }else if (ex) {
       // a truck squeezed in among parked machines (its row in the yard): its own turning planner (vehicles.js) gets it
       // out to where the way is open, then the carrot takes over
       st = { k: 'drive', x: ex[0], z: ex[1], trip: true, exit: true, tol: 1.0, maxT: 45, speed: (S.speed || 1.6) * 1.1 };
@@ -494,6 +503,13 @@ export class Travel {
   // the carrot: where along the path to aim, moved every frame
   steer(r, dt) {
     const m = r.m, p = m.root.position;
+    if(r.mode==='trip' && r.finishLocal && m.steps &&
+       (!r.step?.exit || r.step.segment && !r.step.t && r.path.s.at(-1)<138) &&
+       !m.steps[0]?.giveWay && this.near(r,m.spec?.steer==='wheel'?110:20)){
+      this.stop(m);
+      m.goTo({x:r.x,z:r.z},Number.isFinite(r.face)?{face:r.face}:{});
+      return;
+    }
     const P = r.mode === 'follow' ? r.trail : r.path;
     const n = P.s.length;
     if (n < 2) { this.hold(r); return; }
@@ -523,6 +539,15 @@ export class Travel {
     if (r.step && r.step.exit) {
       if (this.installed(r)) { m.aim = r.step; m.idle = 0; r.stall = 0; return; }
       // out (or as far as its planner got it): on along the path from here
+      if(r.step.segment){
+        if(hasJob(m)){this.drop(r,false);return;}
+        if(!isFree(m))return;
+        if(r.step.done && !r.step.arrived){
+          this.learn(r);
+          if(++r.tries>4){this.drop(r,false);return;}
+        }else r.tries=0;
+        r.step=null;this.plan(r);return;
+      }
       r.step = null; r.s = -1; r.best = 0;
       if (hasJob(m)) { this.drop(r, false); return; }
       if (!isFree(m)) return;
@@ -576,10 +601,14 @@ export class Travel {
       }
     }
     const S = m.spec || {}, R = S.turnR || 0;
-    let look = S.steer === 'wheel' ? Math.max(4, R * 1.45) : 3.2;
+    let look = S.steer === 'wheel' ? Math.max(4, R * 1.45) : r.finishLocal?5.2:3.2;
     // squeezing past parked machines: aim close, so the corner is not cut into them
-    if (P.tight) for (let i = this.idx(P, r.s), e = this.idx(P, r.s + look); i <= e; i++) if (P.tight[i]) { look = S.steer === 'wheel' ? 2.2 : 1.6; break; }
-    if(m.trailer)look=Math.max(look,Math.min(11,R*1.65));
+    if (P.tight) for (let i = this.idx(P, r.s), e = this.idx(P, r.s + look); i <= e; i++) if (P.tight[i]) { look = S.steer === 'wheel' ? 2.2 : r.finishLocal?2.25:1.6; break; }
+    if(m.trailer){
+      const tight=look<3;
+      look=tight?Math.max(4,R*.9):Math.min(12,R*1.7);
+      r.pace=tight?.62:1;
+    }
     const [cx, cz] = this.at(P, Math.min(end, r.s + look));
     const st = r.step;
     if (!st) return;

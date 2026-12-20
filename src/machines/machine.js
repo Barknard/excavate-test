@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { VehicleLights } from '../lights.js';
 import { legsFor, routeSearch } from '../nav.js';
 import { areaFeel } from '../travel.js';
-import { settle, settled, takenBy, overlapAt, blocked, traffic, bump, backOff, sideStep, clearOf, askAside, takeGiveWay, passGiveWay, standoff, moved as movedNow } from '../contact.js';
+import { settle, settled, takenBy, overlapAt, blocked, traffic, bump, backOff, sideStep, clearOf, clearDestination, askAside, takeGiveWay, passGiveWay, standoff, moved as movedNow } from '../contact.js';
 import { Ride, Heft, rut, wade } from '../ride.js';
 import { gridOf, solidsOf } from '../hull.js';
 import { Region, strokeOf, alongStroke } from '../region.js';
@@ -646,7 +646,14 @@ export class Machine {
     if (s.k === 'drive') {
       // a long drive across the site: the ground route's legs go in front of it, planned from here (nav.js legsFor;
       // a work pass, a lane backed up or a nudge keeps its own line)
-      if (!s.legsDone && !s.straight && !s.work && !s.lane && !s.pass && !s.rev && !s.touch && !s.giveWay && !s.hold) { const L = legsFor(this, s); if (L) { this.steps.unshift(...L); return 0.35; } }
+      if(!s.checkedLane){
+        this.drive=s;s.checkedLane=true;
+        s.vacating=clearDestination(this,s);
+      }
+      if(s.vacating?.makingWay?.() && (s.waitLane=(s.waitLane||0)+dt)<32){
+        s.t-=dt;this.v=0;return .25;
+      }
+      if (!s.legsDone && !s.straight && !s.work && !s.lane && !s.pass && !s.rev && !s.touch && !s.giveWay && !s.hold) { const L = legsFor(this, s); if (L) { if(s.legSearch)s.t-=dt;this.steps.unshift(...L); return 0.35; } }
       this.drive = s;
       if ((s.must || s.goalT) && !s.detour) {
         // getting no nearer the work (boxed in by machines standing round it): after a while stop trying, calmly
@@ -674,7 +681,11 @@ export class Machine {
         s.done=true;s.arrived=false;
         if(s.backIn)this.backMessage='No clear approach · Allow more room';
       }
-      if (s.done && !s.arrived && s.must && ((this.trailer && s.rear) || Math.hypot(this.root.position.x - s.x, this.root.position.z - s.z) > 1.4)) {
+      if(s.done && !s.arrived && (s.delivery || s.alignRig)){
+        this.fleet?.tell?.(s.delivery?'Cannot reach the drop safely. Load kept. Choose a clear approach.':'No room to line up the trailer. Allow more space behind the cab.',this);
+        this.endJob?.();
+      }
+      if (s.done && !s.arrived && s.must && (s.delivery || (this.trailer && s.rear) || Math.hypot(this.root.position.x - s.x, this.root.position.z - s.z) > 1.4)) {
         // could not get to where the work is (something parked in the way): drop this job rather than work in the wrong spot
         this.steps.length = 0; this.v = 0; this.drive = null; this.reversing = false; this.slow = 1; this.kt = 0; this.kb = 0; this.kf = 0;
         return load;
@@ -699,11 +710,12 @@ export class Machine {
     const dist = Math.hypot(dx, dz);
     const tol = s.tol ?? (S.steer === 'wheel' ? 0.3 : 0.12);
     const limit=(s.speed || S.speed) * (this.slow ?? 1) / (1 + 0.12 * payload(this, materialTypes, this.capacity));
-    const speed=this.forces && !s.leg && !s.pass ? Math.min(limit,Math.sqrt(.08+2*this.forces.brake*Math.max(0,dist-tol))) : limit;
+    const speed=this.forces && !s.leg && !s.pass && !s.route ? Math.min(limit,Math.sqrt(.08+2*this.forces.brake*Math.max(0,dist-tol))) : limit;
     if (s.maxT === undefined) s.maxT = dist / Math.max(0.3, speed * 0.6) * 2.5 + 8;   // room for slow climbs
     this.v = 0; this.turn = 0;
     if (s.t > s.maxT || Math.abs(s.turned || 0) > 5.8) { s.done = true; return 0; }   // out of time, or going round in circles
-    if (s.giveWay && s.t > 9) { s.done = true; return 0; }   // pulling over is a short shuffle, never a long drive
+    if(s.asidePath && !s.route && !s.routeDone){this.takeRoute(s,s.asidePath,speed);s.asidePath=null;}
+    if (s.giveWay && s.t > (s.turnout?s.maxT:9)) { s.done = true; return 0; }   // pulling over is a short shuffle, never a long drive
     if (s.hold) {
       // waiting in a convoy line (travel.js): standing still, but still pulling over for anyone who asks
       s.t = 0; this.blockT = 0; this._spd = 0;
@@ -736,6 +748,9 @@ export class Machine {
       if (occupied || s.blocks > (s.detour ? 3 : 7)) { s.done = true; this.kb = 0; return 0; }
       if (S.steer === 'wheel') {
         // wriggle free: the short move (ahead or back, straight or on full lock) that is open and gets nearest the goal
+        if(this.trailer && !s.noRoute && s.blocks<=4){
+          s.route=s.search=null;s.routeDone=false;this.kf=this.kt=0;return 0;
+        }
         this.esc = this.escape(s);
         if (!this.esc) { s.done = true; return 0; }
         this.kt = 0; this.kf = 1.1;
@@ -939,9 +954,9 @@ export class Machine {
     const q = o && sideStep(this, o);
     if (!q) return false;
     this.steps.unshift(
-      { k: 'drive', x: q[0], z: q[1], tol: 0.3, maxT: 10, giveWay: true },
+      { k: 'drive', x: q[0], z: q[1], tol: 0.3, maxT: 10, giveWay: true, asidePath:q[5], turnout:!!q[5] },
       { k: 'wait', dur: 9, until() { return clearOf(this, o, q[2], q[3]); } });
-    if (s && s.k === 'drive') { s.route = null; s.search = null; s.bestD = undefined; s.stall = 0; s.blocks = 0; }
+    if (s && s.k === 'drive') { s.routeDone=false;s.route = null; s.search = null; s.bestD = undefined; s.stall = 0; s.blocks = 0; }
     this.kt = 0; this.kf = 0;
     return true;
   }
@@ -956,7 +971,7 @@ export class Machine {
     if (this.fleet.travel && this.fleet.travel.driving && this.fleet.travel.driving(this)) return false;
     const q = sideStep(this, o, true);
     if (!q) return false;
-    this.steps = [{ k: 'drive', x: q[0], z: q[1], rev: !!q[4], tol: 0.5, maxT: 12, giveWay: true, aside: true }];
+    this.steps = [{ k: 'drive', x: q[0], z: q[1], rev: !!q[4], tol: 0.5, maxT: 12, giveWay: true, aside: true, asidePath:q[5], turnout:!!q[5] }];
     this._asideFrom = o;   // contact.js blocked: it may graze o a little while it gets out of o's way
     this.idle = 0; this.t = 0;
     if (dozing) {
@@ -1043,6 +1058,7 @@ export class Machine {
     }
     if (!s.route) {
       s.routeTries = (s.routeTries || 0) + 1;
+      if (this.trailer && s.routeTries>5){s.done=true;return 0;}
       if (s.routeTries > 5) { s.noRoute = true; return s.rear ? this.rearFallback(s) : undefined; }
       const goal = this.routeGoal(s);
       if (s.rear) {
@@ -1051,12 +1067,20 @@ export class Machine {
       } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < 0.3)) {
         s.routeDone = true; return undefined;
       }
-      s.search = routeSearch(this, goal, { lim: LIM, ignore: s.ignore, partial: true, sliceMs:.65 });
+      s.search = routeSearch(this, goal, { lim: LIM, ignore: s.ignore, partial: true, cooperate:(this.target?.go || s.delivery || s.segment) && !s.giveWay && !s.backIn && s.routeTries<=2, sliceMs:.65 });
       const r = this.fleet?.mind?.plan(this,s) ?? s.search.next();
       if (!r.done) { s.maxT = (s.maxT || 0) + 1; return 0; }
       s.search = null;
       const out = this.takeRoute(s, r.value, speed);
       if (out !== 0 || !s.route) return out;
+    }
+    if(s.route.blockers){
+      // A driver can roll toward a distant turn while the crew clears it.
+      // A booked docking manoeuvre waits before reserving the whole bay.
+      if(s.rear && s.route.blockers.some(o=>o.makingWay?.()) && (s.laneWait=(s.laneWait||0)+dt)<38){
+        s.t-=dt;s.stall=0;return 0;
+      }
+      s.route.blockers=null;
     }
     if(this.trailer && s.rear && this.fleet.mind?.book && !this.fleet.mind.book(this,s,dt)){
       s.t-=dt;s.stall=0;return 0;
@@ -1069,9 +1093,10 @@ export class Machine {
         const r = s.rear;
         const e = this.rearError(r);
         if (this.trailer ? this.docked(r) : e<.5) { s.arrived = true; return 0; }
-        if ((s.routeTries || 0) >= 3) { if(this.trailer)s.done=true;else s.arrived=true;return 0; }
+        if ((s.routeTries || 0) >= 3) { if(this.trailer||s.delivery)s.done=true;else s.arrived=true;return 0; }
         return 0;   // not quite there (part of the way, or pushed off line): plan again from here
       }
+      if(this.trailer && !rt.found && s.routeTries>=3){s.done=true;return 0;}
       if (rt.found || (s.routeTries || 0) >= 3) s.routeDone = true;
       return s.routeDone ? undefined : 0;
     }
@@ -1111,12 +1136,24 @@ export class Machine {
     return moved;
   }
   takeRoute(s, route, speed) {
+    if (!route && this.trailer && (!s.trip || s.segment)){
+      s.done=true;
+      if(!s.rear)this.fleet?.tell?.('Route blocked. Give the trailer more turning room.',this);
+      return 0;
+    }
     if (!route) { s.noRoute = true; return s.rear ? this.rearFallback(s) : undefined; }
+    if(route.blockers){
+      this._swept=route.swept;
+      try{
+        for(const o of route.blockers)askAside(this,o);
+      }finally{this._swept=null;route.swept=null;}
+      s.laneWait=0;
+    }
     s.route = route; s.ri = 0; s.rd = 0; s.turned = 0;
     let len = 0;
     for (const mv of route) len += Math.abs(mv.d);
     // pulling over the long way round (boxed in): rather stay put and wait
-    if (s.giveWay && len > 8) { s.route = null; s.done = true; return 0; }
+    if (s.giveWay && !s.turnout && len > 8) { s.route = null; s.done = true; return 0; }
     s.maxT = Math.max(s.maxT || 0, s.t + len / Math.max(0.3, speed * 0.45) + 8);
     if(this.trailer){
       s.steered=-1;s.driveRate=0;s.initialPose={x:this.root.position.x,z:this.root.position.z,h:this.heading};
@@ -1129,7 +1166,7 @@ export class Machine {
   }
   // no route found: the old way, drive past and back up
   rearFallback(s) {
-    if(this.trailer){s.done=true;return 0;}
+    if(this.trailer||s.delivery){s.done=true;return 0;}
     const r = s.rear;
     this.steps.shift();
     const { rear, route, ri, rd, routeTries, noRoute, search, t, maxT, turned, k, x, z, rev, tol, must, ...extra } = s;
@@ -1446,7 +1483,8 @@ export class Machine {
   }
   // stand so the rear faces T, `reach` behind the centre (trucks, the backhoe): drive past, then back up to it
   docked(r){
-    return this.rearError(r)<.35 && Math.abs(wrapAngle(this.heading-this.towAngle))<.21 &&
+    return this.rearError(r)<.35 && (!r.cab || (Math.hypot(this.root.position.x-r.cab.x,this.root.position.z-r.cab.z)<.42 &&
+      Math.abs(wrapAngle(this.heading-r.face))<.065)) && Math.abs(wrapAngle(this.heading-this.towAngle))<.21 &&
       (r.face==null||Math.abs(wrapAngle(this.towAngle-r.face))<.09);
   }
   rearError(r){
@@ -1462,7 +1500,7 @@ export class Machine {
     // planned when the step starts: which way round to come in, where to stop, and the backing in
     const [fx, fz] = this.fwd();
     const [cx, cz] = this.clampXZ(T.x + fx * reach, T.z + fz * reach);
-    return [{ k: 'drive', x: cx, z: cz, rear: { x: T.x, z: T.z, reach }, rev: true, tol: 0.3, must: true, ...extra }];
+    return [{ k: 'drive', x: cx, z: cz, rear: { x: T.x, z: T.z, reach, through:!!extra.delivery }, rev: true, tol: 0.3, must: true, ...extra }];
   }
   approachRearOld(T, reach, extra = {}) {
     const p = this.root.position;

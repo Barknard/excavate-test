@@ -243,3 +243,31 @@ test('pointing straight back never sends the cab forward first',()=>{
     }
   }
 });
+test('end dumps drive through a side drop and pull forward to a point beneath the tub',()=>{
+  for(const spec of specs.slice(2)){
+    const m=rig(spec),reach=spec.tipReach;
+    const drop=(x,z)=>planRoute(m,{rear:{x,z,reach,through:true},tol:.32},{lim:62});
+    const side=drop(18,3);
+    assert.ok(side?.found && side.every(mv=>mv.d>0));
+    assert.ok(side.reduce((d,mv)=>d+mv.d,0)<34);
+    const ahead=drop(0,-5);
+    assert.ok(ahead?.found && ahead.length===1);
+    assert.ok(Math.abs(ahead[0].d-(reach-5))<.02);
+  }
+});
+
+test('a directional move satisfies both cab and trailing endpoint on every rig',()=>{
+  for(const spec of specs){
+    const m=rig(spec),reach=m.trailer.tail-PIN;
+    const face=.62,cab={x:14,z:28};
+    const rear={face,cab,reach,through:true,x:cab.x-reach*Math.sin(face),z:cab.z-reach*Math.cos(face)};
+    const rt=planRoute(m,{rear,tol:.32},{lim:70});
+    assert.ok(rt?.found);
+    const q=rt.at(-1);
+    const x=q.x+PIN*Math.sin(q.h)-(reach+PIN)*Math.sin(q.h-q.bend);
+    const z=q.z+PIN*Math.cos(q.h)-(reach+PIN)*Math.cos(q.h-q.bend);
+    assert.ok(Math.hypot(q.x-cab.x,q.z-cab.z)<.36);
+    assert.ok(Math.hypot(x-rear.x,z-rear.z)<.32);
+    assert.ok(Math.abs(wrap(q.h-face))<.054 && Math.abs(wrap(q.h-q.bend-face))<.085);
+  }
+});

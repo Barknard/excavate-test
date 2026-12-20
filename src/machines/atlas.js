@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {ATLAS_CHART,onSite,propReach} from '../framework/lifting.js';
 import { wordmark } from '../detail.js';
 import {Machine} from './machine.js';
 import {TRUCK_COMMON} from './truckbase.js';
@@ -70,7 +71,29 @@ export class Atlas extends Machine{
     cab(c,{x:1.04,y:-.93,z:1.11,w:1.13,h:1.38,d:1.61,frame:paint,roof:WH,mirror:1});
     c.add(pin(.47,1.71),CH,0,0,0);
     for(let j=0;j<2;j++)c.add(pin(.36,1.96),BK,0,-.32,-.83-.67*j);
+    // Wound winch cable, drum flanges, guards, service ladder and slew bolts.
+    for(const z of [-.83,-1.50]){
+      for(let i=-6;i<=6;i++)c.add(pin(.366,.067),i%2?ST:DK,i*.078,-.32,z);
+      for(const sx of [-1,1])c.add(pin(.41,.062),paint,sx*.57,-.32,z);
+    }
+    for(const sx of [-1,1]){
+      for(let j=0;j<5;j++)c.add(box(.04,.56,.04),DK,1.49*sx,-.6,-1.69+j*.43);
+      c.add(box(.06,.06,1.87),WH,1.49*sx,-.29,-.85);
+      for(let j=0;j<4;j++)c.add(pin(.066,.14),CH,sx*1.555,-.76+j*.395,-2.47);
+    }
+    for(let j=0;j<6;j++)c.add(box(.05,.04,.48),ST,-1.55,-1.09+.22*j,1.41);
+    for(const z of [1.16,1.66])c.add(box(.04,1.54,.04),DK,-1.55,-.45,z);
+    for(let i=0;i<20;i++){
+      const h=i*Math.PI/10;c.add(cyl(.055,.08,6),CH,1.31*Math.sin(h),-1.36,1.31*Math.cos(h));
+    }
     c.build(house);
+    for(const sx of [-1,1]){
+      const a=new CB(),ram=group(house,'ram'+sx,sx*.48,-.98,.51);
+      a.add(cyl(.105,.62,12),DK,0,.31,0);
+      a.add(cyl(.09,.40,12),CH,0,.8,0);
+      a.add(cyl(.124,.054,12),paint,0,.606,0);
+      a.build(ram);
+    }
     const boom=group(house,'luff',0,0,0);
     for(let i=0;i<5;i++){
       const arm=group(boom,'tube'+i,0,0,0),a=new CB(),w=1.01-.144*i;
@@ -82,7 +105,19 @@ export class Atlas extends Machine{
         a.add(box(.055,.41,3.43),DK,side*.51,0,4.43);
         for(let j=0;j<6;j++)a.add(box(.06,.38,.19),paint,.514*side,0,3.32+j*.45,.43);
       }
-      if(i===4)a.add(pin(.3,.82),DK,0,0,closed);
+      for(const sx of [-1,1]){
+        a.add(box(.025,.07,closed-.68),ST,sx*(w/2+.005),w*.32,(closed-.68)/2);
+        a.add(pin(.065,.067),CH,sx*(w+.09)/2,0,closed-.37);
+      }
+      if(i===4){
+        a.add(pin(.3,.82),DK,0,0,closed);
+        for(let j=-2;j<=2;j++)a.add(pin(.33,.075),j%2?ST:BK,j*.14,0,closed);
+        for(const sx of [-1,1]){
+          a.add(rbox(.09,.73,.83,.04),paint,sx*.412,0,closed-.07);
+          a.add(pin(.133,.14),ST,sx*.43,0,closed);
+          a.add(pin(.067,.155),BK,sx*.43,0,closed);
+        }
+      }
       a.build(arm);
     }
     const rope=group(house,'wire',0,0,0),w=new CB();
@@ -96,6 +131,7 @@ export class Atlas extends Machine{
   }
   rig(){
     this.house=this.part('super');this.boom=this.part('luff');this.wire=this.part('wire');this.block=this.part('block');
+    this.rams=[this.part('ram-1'),this.part('ram1')];
     this.segments=Array.from({length:5},(_,i)=>this.part('tube'+i));
     this.jacks=feet.map((_,i)=>[this.part('jack'+i),this.part('beam'+i)]);
     this.axles=axleZ.flatMap((z,i)=>[-1,1].map(side=>{const w=this.part('ax'+side+'_'+i);return {z,side,w,spin:w.children[0]};}));
@@ -104,7 +140,7 @@ export class Atlas extends Machine{
   }
   get props(){return this.fleet.props||this.extras;}
   get anchored(){return !!(this.held || this.out>.001 || this.lifting);}
-  workProfile(){return {reach:[3.5,25],supports:8.7,boom:30.55};}
+  workProfile(){return {reach:[ATLAS_CHART.min,ATLAS_CHART.max],supports:8.7,boom:ATLAS_CHART.boom};}
   levelK(){return this.out;}
   readyTick(){if(this.anchored)this.idle=0;}
   makeWay(o){return !this.anchored && super.makeWay(o);}
@@ -121,15 +157,15 @@ export class Atlas extends Machine{
     if(!item){this.note?.('Hook · Tap a loose rock, stick or log');return [];}
     const at=prop?target:item, base=this.local(0,pivot);
     const x=at.x-base.x,z=at.z-base.z,r=Math.hypot(x,z);
-    const reach=item.spec.heavy?16:25;
-    if(prop && (!this.sand.inside(at.x,at.z,.65) || !this.fleet.mind.clearStep(this,at.x,at.z,item.spec.r||.55) ||
+    const reach=propReach(this,item.spec);
+    if(prop && (!onSite(this.sand,at.x,at.z,.65) || !this.fleet.mind.clearStep(this,at.x,at.z,item.spec.r||.55) ||
       Math.hypot(at.x-this.root.position.x,at.z-this.root.position.z)<3.2)){
       this.note?.('Choose an open landing spot');return [];
     }
     if(r<3.5||r>reach){this.note?.('Move the carrier · hook radius 3.5–'+reach+' m');return [];}
     const s=this.sand,p=this.root.position;
     const pads=feet.map(([side,z])=>({...this.local(side*4.3,z),r:.66}));
-    if(pads.some(q=>!s.inside(q.x,q.z,.6)||Math.abs(s.heightAt(q.x,q.z)-p.y)>.49||
+    if(pads.some(q=>!onSite(s,q.x,q.z,.6)||Math.abs(s.heightAt(q.x,q.z)-p.y)>.49||
       s.sample(s.w,q.x,q.z)>.06||s.groundFeel(q.x,q.z).firm<.25||!this.fleet.mind.clearStep(this,q.x,q.z,.58))||
       !this.fleet.mind.claim(this,pads)){
       this.note?.('Find firm, level ground · allow 9 m for outriggers');return [];
@@ -177,6 +213,10 @@ export class Atlas extends Machine{
     this.house.rotation.y=this.yaw;this.boom.rotation.x=-this.elevation;
     for(let i=1;i<5;i++)this.segments[i].position.z=i*this.extension/4;
     const length=closed+this.extension;
+    for(const ram of this.rams){
+      const y=.98+3.55*Math.sin(this.elevation),z=3.55*Math.cos(this.elevation)-.51;
+      ram.rotation.x=Math.atan2(z,y);ram.scale.y=Math.hypot(y,z);
+    }
     this.wire.position.set(0,length*Math.sin(this.elevation),length*Math.cos(this.elevation));
     const speed=Math.min(1,Math.abs(this.rope-(this.lastWire??this.rope))/Math.max(.001,dt)/1.4);
     this.lastWire=this.rope;

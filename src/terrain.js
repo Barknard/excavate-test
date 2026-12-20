@@ -377,6 +377,7 @@ float sandHash(vec2 p) {
             w0 = 1.0;
           }
           float dig0 = vDig.x * ${DIG_MAX};
+          float cutWidth = max(fwidth(dig0),.0001);
           float dig = dig0 + (mac - 0.5) * 0.14 * step(0.02, dig0);
           float overRock = vDig.y * ${DIG_MAX};
           float matMo = ${XK ? 'vDampM' : 'vColor.r'};
@@ -499,7 +500,15 @@ float sandHash(vec2 p) {
                         * (1.0 - 0.20 * smoothstep(0.06, 0.3, wall) * smoothstep(0.1, 0.45, dig0));
           diffuseColor.rgb *= max(cliffMul, vec3(0.48));
           diffuseColor.rgb *= 1.03 - 0.10 * vPack * vPack;
-          ${earthSurface}`)
+          ${earthSurface}
+          // Carved soil absorbs skylight below grade. Keep the lip
+          // bright and separate the sun-facing bank from the shaded wall.
+          float cutDepth=smoothstep(.018,.54,dig0);
+          float cutSide=smoothstep(.015,.21,wall)*smoothstep(.018,.15,dig0);
+          float bankLight=dot(wNorm.xz,vec2(-.78,.626));
+          float rim=(1.-smoothstep(.018,.12,dig0))*smoothstep(.001,.014,cutWidth);
+          diffuseColor.rgb*=clamp(1.+rim*.18-cutDepth*.43+cutSide*bankLight*.43,.32,1.26);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.89,.94,1.04),cutDepth);`)
           .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
           specularStrength = min(.46,wetSheen*(.038+.47*smoothstep(.28,.95,sWet))*(.17+.83*soilA.r));
           specularStrength=mix(specularStrength,pourSheen(vSurfaceRecipe.y,vGrading.w,sWet,soilA.r),freshDetail);`)
@@ -518,6 +527,12 @@ float sandHash(vec2 p) {
             float ln5 = 1.0 - smoothstep(fw5 * 0.6, fw5 * 1.9, dd5);
             float slope = fwH / max(fXZ.x + fXZ.y, 1e-5);
             float c = ln5 * 0.3 * smoothstep(.001,.009,fwH) * smoothstep(.10,.38,vPack) * (1.0 - smoothstep(0.3, 0.5, slope)) * (1.0 - smoothstep(0.2, 0.65, vRough)) * smoothstep(0.02, 0.08, vH) * uContour * max(0.0, 1.0 - 0.85 * (w6 + w7) - 0.7 * w4);
+            // Quarter-metre marks follow depth below the original grade.
+            // Fade when zoomed out before adjacent lines can alias.
+            float lineDist=abs(fract(4.*dig0+.5)-.5);
+            float marks=(1.-smoothstep(.65*cutWidth*4.,1.65*cutWidth*4.,lineDist))*
+              smoothstep(.0015,.009,cutWidth)*(1.-smoothstep(.025,.07,cutWidth))*smoothstep(.08,.16,dig0);
+            c=max(c,.69*marks*uContour);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.62, 0.5, 0.38), c);
             ${XK ? `
             if (w4 > 0.001) {

@@ -191,7 +191,7 @@ export class Input {
       if (!e.ctrlKey && this.wheelLevel(d, e.clientX, e.clientY)) return;
       hooks.zoomBy(Math.exp(Math.max(-200, Math.min(200, d)) * 0.0015));
     }, opt);
-    canvas.addEventListener('pointerleave', () => { this.hover = null; this.workHint = null; this.craneHint = null; this.gauge.hide(); });
+    canvas.addEventListener('pointerleave', () => { this.hoverMachine=null; this.hover = null; this.workHint = null; this.craneHint = null; this.gauge.hide(); });
   }
 
   // ---------- picking ----------
@@ -409,6 +409,7 @@ export class Input {
   hoverAt(e) {
     if (e.pointerType !== 'mouse') return;
     const over = !this.asleep && this.machineAt(e.clientX, e.clientY);
+    this.hoverMachine=over;
     const w = over || this.asleep ? null : this.worldAt(e.clientX, e.clientY);
     const m = this.machine, judge = !over && w && this.onMap(w) && this.judgeFor(m);
     this.hover = w && (this.sand.inside(w.x, w.z) || judge) ? w : null;

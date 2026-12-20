@@ -129,7 +129,7 @@ export class Trencher extends CompactCrawler {
     this.work=1.06-.36*this.slow;
     while(this.tick>=P.interval-1e-8){
       const v=chainBite(s,tip,this.chute,P.interval,P);
-      if(v>.0001)this.chainContact=.17;this.volume+=v;
+      if(v>.0001){this.chainContact=.17;this.lastCut={x:tip.x,z:tip.z};}this.volume+=v;
       this.tick-=P.interval;
     }
   }

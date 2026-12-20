@@ -131,6 +131,14 @@ export const Articulated=Base=>class extends Base {
   makeWay(o){return !this.trailer?.locked&&super.makeWay(o);}
   goTo(...a){this.backMessage="";return !this.trailer?.locked&&super.goTo(...a);}
   goPlan(p){
+    if(!p.backIn && Number.isFinite(p.face)){
+      const reach=this.trailer.tail-PIN;
+      const tail={x:p.x-Math.sin(p.face)*reach,z:p.z-Math.cos(p.face)*reach};
+      const steps=this.approachRear(tail,reach,{alignRig:true});
+      Object.assign(steps[0].rear,{face:p.face,cab:{x:p.x,z:p.z},through:true});
+      steps[0].x=p.x;steps[0].z=p.z;
+      return steps;
+    }
     if(!p.backIn)return super.goPlan(p);
     const approach=this.approachRear(p,this.trailer.tail-PIN,{backIn:true});
     if(Number.isFinite(p.face))approach[0].rear.face=p.face;

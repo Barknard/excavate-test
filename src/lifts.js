@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {dimensions,hookLoad,reachError,freeSlot,deckError,allocate,detach,board} from './framework/lifting.js';
+import {ATLAS_CHART,chart,onSite,dimensions,hookLoad,reachError,freeSlot,deckError,allocate,detach,board} from './framework/lifting.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
@@ -47,7 +47,7 @@ export function inspect(c,pts){
   let lo=Infinity,hi=-Infinity,weak=1;
   const s=c.sand,tower=c.kind==='crane';
   for(const p of pts){
-    if(!s.inside(p.x,p.z,.65) || s.sample(s.w,p.x,p.z)>.09)return 0;
+    if(!onSite(s,p.x,p.z,.65) || s.sample(s.w,p.x,p.z)>.09)return 0;
     const y=s.heightAt(p.x,p.z);
     lo=Math.min(lo,y);hi=Math.max(hi,y);
     weak=Math.min(weak,s.groundFeel(p.x,p.z).firm);
@@ -72,7 +72,7 @@ export function cranePose(c,p,height,dt,k=1){
   const rise=Math.max(9.8,y-b.y+1.9);
   const L=Math.hypot(r,rise);
   c.out=clamp(k*3,0,1);c.yaw=wrap(a-c.heading);
-  c.extension=clamp(L-9.55,0,21);
+  c.extension=clamp(L-9.55,0,ATLAS_CHART.boom-9.55);
   c.elevation=lerp(.028,Math.atan2(rise,r),k);
   c.rope=lerp(1.34,Math.max(1.18,3.36+b.y+rise-y),k);
   c.animate(dt);c.root.updateMatrixWorld(true);
@@ -84,7 +84,7 @@ function landing(c,m,p,except){
   for(const i of [-1,1])for(const j of [-1,1]){
     const x=p.x+i*w*.81*Math.cos(p.yaw)+j*l*.75*Math.sin(p.yaw);
     const z=p.z-i*w*.81*Math.sin(p.yaw)+j*l*.75*Math.cos(p.yaw);
-    if(!s.inside(x,z,.3) || s.sample(s.w,x,z)>.23 || s.groundFeel(x,z).firm<.14)return 'Find dry, firm ground for all four corners';
+    if(!onSite(s,x,z,.3) || s.sample(s.w,x,z)>.23 || s.groundFeel(x,z).firm<.14)return 'Find dry, firm ground for all four corners';
     const h=s.heightAt(x,z);lo=Math.min(lo,h);hi=Math.max(hi,h);
   }
   if(hi-lo>.56)return 'Choose a more level landing';
@@ -98,12 +98,12 @@ function pathCheck(q,F,goal,deck){
   if(!support)return 'Firm up the crane pads or drain the standing water';
   const pts=[...pads,{...q.origin,r:w+.3}],kg=hookLoad(m,.12);
   let y=Math.max(A.y,B.y+.42);
-  const n=Math.max(4,Math.ceil((Math.abs(wrap(polar(b,B).a-polar(b,A).a))*25+Math.abs(polar(b,B).r-polar(b,A).r))/.85));
+  const n=Math.max(4,Math.ceil((Math.abs(wrap(polar(b,B).a-polar(b,A).a))*chart(c).max+Math.abs(polar(b,B).r-polar(b,A).r))/.85));
   for(let i=0;i<=n;i++){
     const p=swingPoint(b,A,B,i/n,0),r=polar(b,p).r;
     const error=reachError(c,r,kg,support);
     if(error)return error;
-    if(!s.inside(p.x,p.z,w))return 'Keep the lift in the active work area';
+    if(!onSite(s,p.x,p.z,w))return 'Keep the lift in the active work area';
     const rad=Math.hypot(w,l)*.84;
     if(c.kind==='mobilecrane'){
       const dx=p.x-c.root.position.x,dz=p.z-c.root.position.z;
@@ -160,7 +160,7 @@ export class Lifts {
     const {a,r}=polar(b,origin),kg=hookLoad(m,.12);
     const error=reachError(c,r,kg,support);
     if(error)return this.tell(error);
-    if(!c.sand.inside(origin.x,origin.z,.5))return this.tell('Move the view to include the crane and vehicle');
+    if(!onSite(c.sand,origin.x,origin.z,.5))return this.tell('Keep the crane and vehicle inside the site');
     const up=Math.max(origin.y+.79,b.y+(c.kind==='crane'?1.89:2.8));
     if(up+h>b.y+(c.kind==='crane'?5.32:12.6))return this.tell('Not enough overhead clearance');
     const lane=[...pads,{...origin,r:dimensions(m).w+.42}];

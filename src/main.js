@@ -1,5 +1,6 @@
 import {Supplies,sitePanel} from './supplies.js';
 import {Environment} from './environment.js';
+import {WorkGuides} from './guides.js';
 import {Lifts} from './lifts.js';
 import {openStore} from './site-store.js';
 import {capture,restore} from './site.js';
@@ -159,11 +160,12 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.8);color:#fff8ec;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.0 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.1 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
 const terrain = preserve ? preserve.terrain : new Terrain(sand);
+sand.originalGrade=terrain.ref||terrain.grade;
 const scatter = new SurfaceScatter(sand);
 const scenery = preserve ? { group: { visible: false }, update: () => false, coneAt: () => null, hitPoints: () => [] } : new Scenery(SIZE);
 const hose = new Hose(preserve ? { sand, audio, particles, x: -19.5, z: 19.5, y: sand.heightAt(-19.5, 19.5) - 0.1, dir: new THREE.Vector3(1, 0, -1).normalize() } : { sand, audio, particles });
@@ -307,6 +309,7 @@ scene.fog = new THREE.Fog(0xcfe3ea, 90, 150); // a soft haze far away, so the ed
 terrain.contour.value = store.data.contours === false ? 0 : 1;
 
 // a ring under the mouse that shows how wide the brush is (mouse only; fingers cover it anyway)
+const guides=new WorkGuides(scene);
 const RING_N = 64;
 const ringGeo = new THREE.BufferGeometry();
 ringGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RING_N * 3), 3).setUsage(THREE.DynamicDrawUsage));
@@ -1018,6 +1021,7 @@ function frameBody(now) {
   radio.update(dt);   // never keeps the picture drawing by itself
   busy = sand.busy() || busy;
   busy = updateRing() || busy;
+  busy = guides.update(input,fleet,terrain,panel.isOpen || input.asleep) || busy;
   busy = marker.update(input.machine || excavator, fleet) || busy;
   busy = updateSelBox(dt) || busy;
   transportUI(input.asleep||panel.isOpen);
@@ -1167,7 +1171,7 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=205',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=206',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 
@@ -1178,4 +1182,4 @@ import {invite} from './lesson.js';
 invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layoutCamera,setGround,select});
 
 // for testing from the console
-window.excavate = { environment, supplies, lifts, checkpoints, saveNow, road, session, panel, accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { guides, environment, supplies, lifts, checkpoints, saveNow, road, session, panel, accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

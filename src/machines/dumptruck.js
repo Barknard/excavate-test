@@ -353,7 +353,7 @@ export class DumpTruck extends TruckBase {
   plan(o) {
     return [
       ...(o.pullOut ? [this.pullOut(2.4)] : []),
-      ...this.approachRear(o,this.spec.tipReach??2.75),
+      ...this.approachRear(o,this.spec.tipReach??2.75,{delivery:true}),
       { k:'call', fn(){
         const message=tipFailure(this)||this.fleet?.mind?.tipZone?.(this);
         if(message){warn(this,message);this.stopNow();}

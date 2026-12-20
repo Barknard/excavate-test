@@ -545,6 +545,9 @@ export function blocked(m, nx, nz, nh) {
   if (who && who.prop && !spare) { who.pressM = m; who.pressF = FRAME; }
   // a light touch, gap included, is no stop: the bump-apart (settle) slides it along what it touched, as a corner
   // brushing a boulder or a truck's side slides off it
+  // A long rig cannot be nudged sideways like a short body. Stop
+  // before the skins intersect, even during a simultaneous side pass.
+  if(who && !who.prop && (m.trailer||who.trailer) && next>GAP){m.blocker=who;return true;}
   if (next <= GRAZE && !spare && grazing(m, p, nx, nz, who)) return false;
   const dx = nx - p.x, dz = nz - p.z;
   if (dx * dx + dz * dz < 1e-6 && next <= TURN_TOL) return false;   // turning on the spot beside something
@@ -678,6 +681,17 @@ export function traffic(m, d, dh, dt) {
   if (a) {
     k = clamp((a.dist - 0.2) / 1.6, 0.3, 1);
     const o = a.who;
+    if(eligible(o) && !moving(o) && m.drive && !m.drive.giveWay && !m.drive.work &&
+       m.drive.ignore!==o && !m.drive.touch && !m.drive.lane && !m.drive.pass &&
+       (m.target?.go || m.drive.trip || m.drive.delivery) && m._asideFrom!==o &&
+       Math.hypot(m.drive.x-m.root.position.x,m.drive.z-m.root.position.z)>a.dist &&
+       FRAME>=(m._nextAsk||0)){
+      m._nextAsk=FRAME+32;
+      if(askAside(m,o)===2)m._waitingOn=o;
+    }
+    if((m._waitingOn===o || o._asideFor===m) && o.makingWay?.() && a.dist<=1.5){
+      m._traf=0;return 0;
+    }
     if (!o.prop && !o.fixed && moving(o) && o.waitFor !== m && !(lastTime < (m.yieldCool || 0)) && !(m.drive && m.drive.giveWay)) {
       const oa = o._ahead, headOn = !!(oa && oa.who === m && FRAME - (o._trafF || -9) < 4);
       if (headOn ? rank(m) < rank(o) : a.dist < 1.6) {
@@ -712,7 +726,15 @@ function wayOf(o, toward) {
 const halfW = (m) => { let r = 0; for (const d of body(m)) r = Math.max(r, d[1] + Math.abs(d[2])); return r; };
 // m's body at (x, z, h) against o's body slid along its way (s0 to s1 along (ux, uz), facing that way): clear?
 // (m counts as the circle round its whole body: it may arrive there turned any way)
+function outsideLane(strip,x,z,r){
+  for(let i=0;i<strip.length;i+=3){
+    const rr=strip[i+2]+r;
+    if(Math.abs(x-strip[i])<rr && (x-strip[i])**2+(z-strip[i+1])**2<rr*rr)return false;
+  }
+  return true;
+}
 function clearOfPath(m, x, z, o, ux, uz, s0, s1) {
+  if(o._swept)return outsideLane(o._swept,x,z,m._bodyR);
   const Fo = body(o), op = o.root.position, oh = Math.atan2(ux, uz), r = m._bodyR;
   for (let s = s0; s <= s1; s += 0.8) {
     const no = place(Fo, op.x + ux * s, op.z + uz * s, oh, WB);
@@ -727,6 +749,101 @@ function clearOfPath(m, x, z, o, ux, uz, s0, s1) {
 // m's own goal), as near as is open; null when nothing is open. straight: m was standing about (makeWay), so first try
 // a spot straight ahead of it or straight behind it (no turning, so nothing swings into o, which is right beside it);
 // the answer's fifth entry is then true when that spot is behind it (back up to it)
+// Move a wheeled blocker along an executable arc, followed by a tangent.
+// Measure the clearance of the last wheel and tail in the requested lane.
+function turnout(m,o,ux,uz,along,pref){
+  const p=m.root.position,op=o.root.position,R=m.spec.turnR,T=m.trailer;
+  const F=feet(m),obs=obstacleDiscs(m),pad=Math.max(halfW(o),o.trailer?1.5:0)+.42;
+  const bound=(m.sand?.bound??m.sand?.size/2)-1,ground=m.sand?.ground,g={};
+  const tail=T?.tail||0,side=Math.cos(m.heading)*uz+Math.sin(m.heading)*ux;
+  const max=tail+Math.max(10,2*R),end=Math.max(along,0)+Math.max(10,tail);
+  let best=null,cost=Infinity;
+  for(const dir of [1,-1])for(const turn of [0,pref,-pref]){
+    const k=turn*Math.sign(side||1)/R;
+    const pivot=dir>0||T?m.spec.pivot||0:0;
+    const bend0=T?m.heading-m.towAngle:0,path=[];
+    let x=p.x,z=p.z,h=m.heading,a=m.towAngle,dist=0;
+    const corner=k?Math.min(.82*R,T&&dir<0?.46*R:Infinity):0;
+    while(dist<max && dist<cost){
+      const curve=dist<corner-.0001?k:0;
+      const ds=dir*(curve?Math.min(.44,corner-dist):.44);
+      const mid=h+ds*curve*.5,dx=ds*Math.sin(mid),dz=ds*Math.cos(mid);
+      const nx=x+dx+pivot*(Math.sin(h)-Math.sin(h+ds*curve));
+      const nz=z+dz+pivot*(Math.cos(h)-Math.cos(h+ds*curve));
+      if(T)a+=trailerYaw(a,dx,dz,T.bogie);
+      x=nx;z=nz;h+=ds*curve;dist+=Math.abs(ds);
+      const bend=T?Math.atan2(Math.sin(h-a),Math.cos(h-a)):0;
+      if(Math.abs(bend)>.96)break;
+      const sh=Math.sin(h),ch=Math.cos(h);
+      let clear=true,blocked=false;
+      for(let j=0;j<F.length;j++){
+        let [f,r,l]=F[j];
+        if(T && j>=m.nBody-9 && j<m.nBody){
+          const d=1.36+(j-m.nBody+9)*(tail-2.44)/8;
+          f=pivot-d*Math.cos(bend);l=d*Math.sin(bend);
+        }
+        const px=x+f*sh+l*ch,pz=z+f*ch-l*sh;
+        if(Math.max(Math.abs(px),Math.abs(pz))>bound || wetAt(m,px,pz)){blocked=true;break;}
+        if(ground?.at && (!j || j===F.length-1 || j===m.nBody-3)){
+          ground.at(px,pz,g);
+          if(g.obstacle===2 || g.water>.06 || g.slope>.62){blocked=true;break;}
+        }
+        for(let i=0;i<obs.length;i+=3){
+          const gap=r+obs[i+2]+.08;
+          if(Math.abs(px-obs[i])<gap && (px-obs[i])**2+(pz-obs[i+1])**2<gap*gap){blocked=true;break;}
+        }
+        if(blocked)break;
+        const s=(px-op.x)*ux+(pz-op.z)*uz;
+        if(o._swept){
+          if(clear && !outsideLane(o._swept,px,pz,r))clear=false;
+        }else if(s>=-r-pad && s<=end+pad+r && Math.abs((px-op.x)*uz-(pz-op.z)*ux)<pad+r)clear=false;
+      }
+      if(blocked)break;
+      let mv=path.at(-1);
+      if(mv?.k!==curve){
+        mv={d:0,k:curve,bend0:mv?.bend??bend0};path.push(mv);
+      }
+      Object.assign(mv,{d:mv.d+ds,x,z,h,bend});
+      if(!clear || dist<1.3)continue;
+      const score=dist*(dir<0?1.45:1)+(k?.55:0);
+      if(score<cost){
+        cost=score;path.found=true;
+        best=[x,z,ux,uz,false,path];
+      }
+      break;
+    }
+  }
+  return best;
+}
+
+export function canPullOver(o){
+  return eligible(o) && !o.drive && typeof o.makeWay==='function' &&
+    !o.target && !o.steps?.length && !o.orders?.length && !o.job && !o.helping && !o.atHelper && !o.pendingArea &&
+    (o.state==='asleep' || o.state==='sleeping' || (o.state==='ready' && (!o.parkWanted || o.napAfter)));
+}
+function eligible(o){
+  return !!o && !o.fixed && !o.prop && !o.carrier && !o.assignedTo && !o.rigLock &&
+    !o.vehicleLift && !o.anchored && !o.trailer?.locked && !o.hand?.drives?.(o) &&
+    !o.crew && !o.held && !o.task && !o.incoming && !o.lifting && !o.tilted;
+}
+
+// A parked vehicle occupying the requested spot can leave while the driver
+// plans. A loading partner or a vehicle in use always keeps its position.
+export function clearDestination(m,s){
+  if(!m.target?.go || (m.trailer && !s.rear && Math.hypot(s.x-m.root.position.x,s.z-m.root.position.z)>24) || s.work || s.giveWay || s.trip || s.leg || s.detour || s.touch)return;
+  const x=s.rear?.cab?.x??s.rear?.x??s.x,z=s.rear?.cab?.z??s.rear?.z??s.z;
+  for(const o of m.fleet||[]){
+    if(o===m || o===s.ignore || !eligible(o) || !o.root || o.drive)continue;
+    const p=o.root.position,sh=Math.sin(o.heading),ch=Math.cos(o.heading);
+    for(const [f,r,l] of feet(o)){
+      if((x-p.x-f*sh-l*ch)**2+(z-p.z-f*ch+l*sh)**2<(r+.87)**2){
+        if(askAside(m,o)===2)return o;
+        break;
+      }
+    }
+  }
+}
+
 export function sideStep(m, o, straight = false) {
   const p = m.root.position, op = o.root.position;
   const [ux, uz] = wayOf(o, p), nx = uz, nz = -ux;
@@ -737,6 +854,10 @@ export function sideStep(m, o, straight = false) {
     pref = Math.abs(gl) > 0.5 ? Math.sign(gl) : (m.fleet ? m.fleet.indexOf(m) : 0) % 2 ? 1 : -1;
   }
   body(m);
+  if(m.spec?.steer==='wheel' && m.spec.turnR){
+    const lane=turnout(m,o,ux,uz,along,pref);
+    if(lane || m.trailer)return lane;
+  }
   const C = m._bodyR + halfW(o) + 0.65, L = m.sand ? (m.sand.bound ?? m.sand.size / 2) - 1.9 : 1e9;
   const save = m._feet, sf = m._feetF;
   if(m.trailer)feet(m);
@@ -752,7 +873,15 @@ export function sideStep(m, o, straight = false) {
       bc = c; best = [x, z, ux, uz, d < 0];
     }
   }
-  for (const side of [pref, -pref]) for (const back of [0.6, 2, 3.6]) {
+  if(o._swept && !best){
+    for(const d of [2.6,3.8,5.2,6.8])for(let j=0;j<12;j++){
+      const a=m.heading+Math.PI*j/6,x=p.x+Math.sin(a)*d,z=p.z+Math.cos(a)*d;
+      if(d>=bc || Math.abs(x)>L || Math.abs(z)>L || wetAt(m,x,z))continue;
+      if(!outsideLane(o._swept,x,z,m._bodyR) || overlapAt(m,x,z,a,GAP*2,false)>0)continue;
+      bc=d;best=[x,z,ux,uz];
+    }
+  }
+  if(!o._swept)for (const side of [pref, -pref]) for (const back of [0.6, 2, 3.6]) {
     const sl = side * Math.max(C, Math.abs(lat) + 0.3), sa = Math.max(along, 0) + back;
     const x = op.x + ux * sa + nx * sl, z = op.z + uz * sa + nz * sl;
     if (x < -L || x > L || z < -L || z > L) continue;
@@ -779,10 +908,10 @@ export function clearOf(m, o, ux, uz) {
 // o is on its way: 2 while o is still busy getting out of the way for m (waking, or driving aside), so the caller can
 // wait for it without counting that as another try; true for a few seconds after it got there.
 export function askAside(m, o) {
-  if (!o || o.fixed || o.prop || typeof o.makeWay !== 'function') return false;
+  if (!eligible(o) || typeof o.makeWay !== 'function') return false;
   if (o._asideFor === m) {
     const busy = typeof o.makingWay === 'function' && o.makingWay();
-    if (busy && lastTime - o._asideT < 16) return 2;
+    if (busy && lastTime - o._asideT < 55) return 2;
     if (lastTime - o._asideT < 5) return true;
   }
   if (!o.makeWay(m)) return false;

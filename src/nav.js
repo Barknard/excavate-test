@@ -2,8 +2,8 @@
 // picks the way a driver would: pull forward, back up on the right lock, three-point turn, reverse into a spot.
 // The moves copy Machine.moveBy (articulated carriers pivot at the drive axles in both gears),
 // so a planned route replays on the sand the way it was planned.
-import { backingPaths, dockPaths, trailerYaw } from './rig.js';
-import { feet, obstacleDiscs, overlapAt } from './contact.js';
+import { backingPaths, dockPaths, trailerYaw, throughPaths, driveCost } from './rig.js';
+import { feet, obstacleDiscs, overlapAt, canPullOver } from './contact.js';
 import { moverOf } from './ground.js';
 import { onFresh, freshCells } from './machines/pump.js';   // (row 48) concrete still setting
 
@@ -107,8 +107,14 @@ export function* routeSearch(m, goal, opts = {}) {
   // when driving so routes keep a sensible gap; the machine's own footprint as it is now (a low bucket included)
   const obs = obstacleDiscs(m);
   // where the other machines' circles end in obs and the props' begin (obstacleDiscs lists the fleet first)
-  let nMach = 0;
-  for (const o of m.fleet || []) if (o !== m && o.root) nMach += feet(o).length * 3;
+  let nMach=0,crossing=null;
+  const movable=[];
+  for (const o of m.fleet || []) if (o !== m && !o.carrier && o.root){
+    const next=nMach+feet(o).length*3;
+    if(opts.cooperate && canPullOver(o))for(let j=nMach;j<next;j+=3)movable[j]=o;
+    nMach=next;
+  }
+  const canYield=movable.length>0;
   const discs = feet(m).map((d) => d.slice());
   const rig=m.trailer;
   // Integrate the trailer angle from pin travel at each node, then
@@ -134,11 +140,23 @@ export function* routeSearch(m, goal, opts = {}) {
   // pen is asked about every step tried, and most obstacles are nowhere near: a first pass picks the ones within
   // reach of any of the machine's circles (by the machine's middle), and only those are checked circle by circle.
   // They are summed in the same order as before, so the answer is exactly the same.
-  let reachD = 0, reachR = 0;
-  for (const [za, ra, xa] of discs) { reachD = Math.max(reachD, Math.hypot(za, xa)); reachR = Math.max(reachR, ra); }
-  const near = new Int32Array(obs.length / 3);
-  // cliffs and boulders count as something in the way, at the middle and at both ends of the body: never further
-  // in than it is (a machine already on bad ground may still back out of it)
+  // A search owns a frozen obstacle snapshot. Index it by contact disc
+  // instead of scanning the whole yard for each sample of a long trailer.
+  let maxRadius=0;
+  for(const d of discs)maxRadius=Math.max(maxRadius,d[1]);
+  const bins=new Map(),bin=(i,j)=>i*65536+j;
+  const giants=[];
+  for(let j=0;j<obs.length;j+=3){
+    const r=maxRadius+obs[j+2]+.19;
+    if(r>20){giants.push(j);continue;}
+    for(let u=Math.floor((obs[j]-r)/4);u<=Math.floor((obs[j]+r)/4);u++)
+      for(let v=Math.floor((obs[j+1]-r)/4);v<=Math.floor((obs[j+1]+r)/4);v++){
+        const key=bin(u,v);
+        if(!bins.has(key))bins.set(key,[]);
+        bins.get(key).push(j);
+      }
+  }
+  for(const b of bins.values())b.push(...giants);
   const hard = hardGround(m), mvh = hard && m.sand && m.sand.ground ? moverOf(m) : null;
   const hl = mvh ? mvh.halfL * 0.9 : Math.max(0.8, (m.radius || 1.6) * 0.8), hw = mvh ? mvh.halfW * 0.9 : 0;
   const penHard = (x, z, h) => {
@@ -168,21 +186,20 @@ export function* routeSearch(m, goal, opts = {}) {
   const pen0 = (x, z, h) => (hard ? penObs(x, z, h) + penHard(x, z, h) * 3 : penObs(x, z, h));
   const pen = houses.length ? (x, z, h) => pen0(x, z, h) + penHouse(x, z, h) : pen0;
   const penObs = (x, z, h) => {
-    let s = 0, nn = 0;
-    for (let j = 0; j < obs.length; j += 3) {
-      const l = reachD + reachR + obs[j + 2] + 0.19;
-      if (Math.abs(x - obs[j]) <= l && Math.abs(z - obs[j + 1]) <= l) near[nn++] = j;
-    }
-    if (!nn) return s;
+    let s=0;
     const sh = Math.sin(h), ch = Math.cos(h);
     for (const [za, ra, xa] of discs) {
       const ax = x + sh * za + ch * xa, az = z + ch * za - sh * xa;
-      for (let q = 0; q < nn; q++) {
+      const near=bins.get(bin(Math.floor(ax/4),Math.floor(az/4)))||giants;
+      for (let q = 0; q < near.length; q++) {
         const j = near[q];
         const l = ra + obs[j + 2] + 0.18, dx = ax - obs[j], dz = az - obs[j + 1];
         if (Math.abs(dx) > l || Math.abs(dz) > l) continue;
         const d = Math.hypot(dx, dz);
-        if (d < l) s += l - d;
+        if (d < l){
+          if(crossing && movable[j])crossing.add(movable[j]);
+          else s+=l-d;
+        }
       }
     }
     return s;
@@ -200,7 +217,8 @@ export function* routeSearch(m, goal, opts = {}) {
   const minRun=Math.min(2,Math.max(0,tailDistance-(rig?.5:.6)));
   const atGoal = (x, z, h, dir, run = 99,bend=0) => {
     if (rear) {
-      if (dir > 0 || run < minRun - 1e-6) return false;
+      if (!rear.through && (dir > 0 || run < minRun - 1e-6)) return false;
+      if(rear.cab && (Math.hypot(x-rear.cab.x,z-rear.cab.z)>.36 || Math.abs(wrap(h-rear.face))>.054))return false;
       if(rig){
         if(Math.abs(bend)>.20 || (rear.face!=null && Math.abs(wrap(h-bend-rear.face))>.085))return false;
         const px=x+pivot*Math.sin(h),pz=z+pivot*Math.cos(h);
@@ -261,7 +279,14 @@ export function* routeSearch(m, goal, opts = {}) {
       for (let a = 0; a < 8; a++) if (pen(x, z, h0 + a * TAU / 8) <= 1e-3) return true;
       return false;
     };
-    if (!free(gx, gz) && byMach(gx, gz)) goalTaken = true;
+    if (!free(gx, gz) && byMach(gx, gz)){
+      goalTaken=true;
+      if(rig && canYield){
+        crossing=new Set();
+        if(free(gx,gz))goalTaken=false;
+        crossing=null;
+      }
+    }
   }
 
   // the table of tried spots covers the sandbox; on the preserve's big map (lim over 34) it covers 34 units round the start
@@ -273,6 +298,11 @@ export function* routeSearch(m, goal, opts = {}) {
   if (++stamp > 0xfffffff0) { seen.fill(0); stamp = 1; }
   const SEEN = seen, ST = stamp;
   const key = (x, z, h, dir) => {
+    // Long trips used to collapse all poses beyond 34 m onto the same edge cell.
+    if(local){
+      const a=Math.round(h/TAU*NH);
+      return (((Math.floor(x/CELL)+32768)*65536+Math.floor(z/CELL)+32768)*NH+(a%NH+NH)%NH)*2+(dir>0?1:0);
+    }
     const i = Math.min(N - 1, Math.max(0, Math.floor((x - cx + L + 1) / CELL)));
     const j = Math.min(N - 1, Math.max(0, Math.floor((z - cz + L + 1) / CELL)));
     const a = ((Math.round(h / TAU * NH) % NH) + NH) % NH;
@@ -357,10 +387,70 @@ export function* routeSearch(m, goal, opts = {}) {
   const visited=k=>local?local.has(k):SEEN[k]===ST;
   let until=opts.sliceMs ? clock()+opts.sliceMs : Infinity;
   const maxExp = opts.maxExp || (goalTaken ? TAKEN_EXP : MAX_EXP);
-  if(rig && face===undefined && !goalTaken){
+  const through=rear?.through || (!rear && face==null);
+  const replay=(node,path)=>{
+    for(const [d,k] of path){
+      if(Math.abs(d)<1e-6)continue;
+      node=tryArc(node,d,k,false);
+      if(!node)return null;
+    }
+    return node!==start && atGoal(node.x,node.z,node.h,node.dir,node.run,node.bend)?node:null;
+  };
+  // An endpoint at the tailgate is not an instruction to reverse across
+  // the site. Score forward tangents and nearby backing moves together.
+  // Agree on the passing side before a pair of opposing orders meets.
+  // Both drivers bear right locally. Check the entire S turn and the
+  // trailing axle against the fixed yard. Replan the final approach
+  // once the oncoming cab has cleared instead of aiming at its old pose.
+  if(!rear && face==null && m.target?.go && opts.cooperate && bestH>24){
+    const ux=Math.sin(start.h),uz=Math.cos(start.h);
+    const along=(gx-start.x)*ux+(gz-start.z)*uz,offset=(gx-start.x)*uz-(gz-start.z)*ux;
+    if(along>24 && Math.abs(offset)<4){
+      for(const o of m.fleet||[]){
+        if(o===m || !o.target?.go || !o.root || Math.cos(o.heading-start.h)>-.91)continue;
+        const dx=o.root.position.x-start.x,dz=o.root.position.z-start.z;
+        const separation=dx*ux+dz*uz,lateral=dx*uz-dz*ux;
+        if(separation<22 || separation>Math.min(87,along+8) || Math.abs(lateral)>3.35)continue;
+        if((o.target.x-o.root.position.x)*ux+(o.target.z-o.root.position.z)*uz>7-separation)continue;
+        const side=4.3+.5*lateral,r=Math.max(R*1.16,(rig?.bogie||0)*1.18);
+        const arc=r*Math.acos(1-side/(2*r)),shift=2*r*Math.sin(arc/r);
+        const straight=Math.min(along-5,separation*.76)-shift;
+        if(straight<1)continue;
+        const a=tryArc(start,arc,1/r,false);
+        const b=a && tryArc(a,arc,-1/r,false);
+        const c=b && tryArc(b,straight,0,false);
+        if(!c)continue;
+        best=c;bestH=heur(c.x,c.z,c.h,c.bend);
+        break;
+      }
+    }
+  }
+  const passing=best!==start;
+  if(!passing && through && !goalTaken){
+    const mark=rear||goal;
+    const dx=mark.x-start.x,dz=mark.z-start.z;
+    const back=-(dx*Math.sin(start.h)+dz*Math.cos(start.h))-(rear?.reach||0);
+    const paths=throughPaths(start,goal,rig,pivot,R);
+    if(back<-.04)paths.push([[-back,0]]);
+    if(back>.04 && back<=(rig?23:9))paths.push([[-back,0]]);
+    if(rig && back>0 && back<23 && rear?.face==null){
+      let tries=0;
+      for(const path of backingPaths(start,goal,rig,pivot,R)){
+        if(path)paths.push(path);
+        if(++tries>=5)break;
+      }
+    }
+    paths.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
+    for(const path of paths){
+      if(opts.sliceMs&&clock()>=until){yield null;until=clock()+opts.sliceMs;}
+      if(!rear && driveCost(path,R)>Math.max(9,1.65*Math.hypot(dx,dz)) && !(back>0 && path.every(([d])=>d<0) && back<=23))continue;
+      if((found=replay(start,path)))break;
+    }
+  }
+  if(!passing && !found && rig && face===undefined && !goalTaken && (!through || rear?.cab)){
     // A lined-up trailer needs no swing room or gear change. Try a
     // collision-checked straight reverse first, even on a drag-to-aim.
-    if(rear && tailDistance>.1 && Math.abs(start.bend)<.003){
+    if(rear && (!through||tailDistance<9) && tailDistance>.1 && Math.abs(start.bend)<.003){
       const direct=tryArc(start,-tailDistance,0);
       if(direct && heur(direct.x,direct.z,direct.h,direct.bend)<.09)found=direct;
     }
@@ -381,7 +471,73 @@ export function* routeSearch(m, goal, opts = {}) {
     if(found)break;
     }
   }
-  while (!found && open.size && exp < maxExp) {
+  // Recheck a candidate against parkable machines separately. They remain
+  // solid in live contact. Ask them to clear the swept lane, never teleport.
+  if(!passing && !found && rig && through && !goalTaken && canYield && !rear?.cab){
+    let proposed=null,price=Infinity;
+    for(const path of throughPaths(start,goal,rig,pivot,R)){
+      if(opts.sliceMs&&clock()>=until){yield null;until=clock()+opts.sliceMs;}
+      if(driveCost(path,R)>price)break;
+      crossing=new Set();
+      const candidate=replay(start,path),cost=driveCost(path,R)+crossing.size*13;
+      if(candidate && crossing.size<=4 && cost<price && driveCost(path,R)<Math.max(4.7*R,1.65*bestH)){
+        proposed=candidate;price=cost;
+      }
+      crossing=null;
+    }
+    if(proposed)found=proposed;
+    else crossing=new Set();
+  }
+  // Look beyond the first obstruction before scoring short steering steps.
+  // A semi can have to drive *away* from the job to bring its bogie past
+  // the next row of machines. Keep distinct hitch angles and allow the
+  // approach to tighten as it straightens. Replay every sample for clearance.
+  if(!passing && !found && through && rig && !goalTaken && !rear?.cab && bestH>6){
+    const queue=new Heap(),costs=new Map();
+    const lead=Math.max(2.8,Math.min(5.1,rig.bogie*.34)),length=rig.bogie;
+    const push=(n,depth)=>{
+      const id=[Math.round(n.x/2),Math.round(n.z/2),Math.round(wrap(n.h)*4),Math.round(n.bend*4),n.dir].join(',');
+      if(costs.has(id) && costs.get(id)<=n.g)return;
+      costs.set(id,n.g);
+      const x=gx-n.x,z=gz-n.z,ang=Math.abs(wrap(Math.atan2(x,z)-n.h));
+      n.depth=depth;
+      n.f=n.g+1.55*heur(n.x,n.z,n.h,n.bend)+Math.min(ang,2.5)*length*.85+Math.abs(n.bend)*1.75;
+      queue.push(n);
+    };
+    push({...start},0);
+    const K=1/Math.max(R,1.23*length);
+    const curvatures=[0,K,-K,.54*K,-.54*K,1/R,-1/R];
+    for(let i=0;queue.size && i<560;i++){
+      if(opts.sliceMs&&clock()>=until){yield null;until=clock()+opts.sliceMs;}
+      const n=queue.pop();
+      if(n.depth){
+        if(atGoal(n.x,n.z,n.h,n.dir,n.run,n.bend)){found=n;break;}
+        const hh=heur(n.x,n.z,n.h,n.bend);
+        if(hh<bestH){best=n;bestH=hh;}
+        if(hh<95 && Math.abs(wrap(Math.atan2(gx-n.x,gz-n.z)-n.h))<2.32){
+          for(const path of throughPaths(n,goal,rig,pivot,R,false)){
+            if(driveCost(path,R)>hh+2.8*R)continue;
+            if((found=replay(n,path)))break;
+          }
+          if(found)break;
+        }
+      }
+      if(n.depth>=24)continue;
+      for(const dir of [1,-1]){
+        if(dir<0 && (n.dir===-1 && n.run>=8 || n.flipped))continue;
+        for(const k of curvatures){
+          const child=tryArc(n,dir*lead,k,false);
+          if(!child)continue;
+          child.flipped=n.flipped || (n.dir && n.dir!==dir);
+          child.g+=(dir<0?lead*1.15:0)+(n.dir && n.dir!==dir?5:0)+Math.abs(k-n.k)*R*2.3;
+          if(GC)child.g+=lead*GC(child.x,child.z);
+          push(child,n.depth+1);
+        }
+      }
+    }
+  }
+  crossing=null;
+  while (!passing && !found && open.size && exp < maxExp) {
     const n = open.pop();
     const nk = n.dir ? poseKey(key(n.x, n.z, n.h, n.dir),n) : -1;
     if (nk >= 0) { if (visited(nk)) continue; if(local)local.add(nk);else SEEN[nk] = ST; }
@@ -401,6 +557,13 @@ export function* routeSearch(m, goal, opts = {}) {
         if(direct){found=direct;break;}
       }
     }
+    if(through && !goalTaken && n!==start && (exp%29===0 || (exp<60 && exp%7===0)) && hh<100){
+      for(const path of throughPaths(n,goal,rig,pivot,R,false)){
+        if(driveCost(path,R)>hh+1.9*R)continue;
+        if((found=replay(n,path)))break;
+      }
+      if(found)break;
+    }
     if (hh < 4.5) { const s = shot(n); if (s) { found = s; break; } }
     for (const dir of [1, -1]) for (const k of ks) {
       const d = dir * STEP;
@@ -413,12 +576,13 @@ export function* routeSearch(m, goal, opts = {}) {
       if (visited(poseKey(key(x, z, h, dir),trailer))) continue;
       // A rig needs room to catch the trailer before leaving reverse.
       const run = n.dir === dir ? n.run + STEP : STEP;
-      if (dir < 0 && run > (rig?34:10)) continue;
+      if (dir < 0 && run > (through?(rig?9:6):(rig?34:10))) continue;
       let g = n.g + STEP * (dir < 0 ? (!rig && run > 4.5 ? revW * 2.6 : revW) : 1) + Math.abs(k) * R * 0.08;
       if (GC) g += STEP * GC(x, z);
-      if (n.dir && n.dir !== dir) g += flipC;
+      if(through && dir<0)g+=STEP*(run>4?2.8:.62);
+      if (n.dir && n.dir !== dir) g += flipC+(through?1.7:0);
       // a steady hand on the wheel: swinging the steering from side to side costs, so routes come out smooth
-      else if (n.dir) g += Math.abs(n.k - k) * R * 0.45;
+      else if (n.dir) g += Math.abs(n.k - k) * R * (through?1.18:.45);
       if(rig) g+=.55*trailer.bend**2+(dir<0?.08:0)+(n.dir && n.dir!==dir?3:0);
       const hc = heur(x, z, h,trailer?.bend);
       const c = { x, z, h, g, f: g + hc * (hc > 10 ? 2.2 : 1.6), dir, k, d, up: n, pen: q, run };
@@ -443,6 +607,26 @@ export function* routeSearch(m, goal, opts = {}) {
     else out.push({ ...mv });
   }
   out.found = !!found; out.exp = exp;
+  if(canYield && rig && through){
+    // Check the chosen path only. Retain a sparse strip for each request
+    // so even blockers beside a turn move beyond the trailing bogie.
+    crossing=new Set();
+    let n=start;
+    const swept=[];
+    for(const mv of out){
+      const pieces=Math.ceil(Math.abs(mv.d)/.65);
+      for(let j=0;j<pieces;j++){
+        const [x,z,h]=advance(n.x,n.z,n.h,mv.d/pieces,mv.k,pivot,4,true);
+        n=project(n,x,z,h);
+        if(!n)break;
+        penObs(x,z,h);
+        const sh=Math.sin(h),ch=Math.cos(h);
+        for(const [f,r,l] of discs)swept.push(x+sh*f+ch*l,z+ch*f-sh*l,r+.23);
+      }
+      if(!n)break;
+    }
+    if(crossing.size){out.blockers=[...crossing];out.swept=swept;}
+  }
   let fl = 0, len = 0;
   for (let i = 0; i < out.length; i++) { len += Math.abs(out[i].d); if (i && Math.sign(out[i].d) !== Math.sign(out[i - 1].d)) fl++; }
   navStats.n++; navStats.flips += fl; navStats.len += len;
@@ -533,7 +717,7 @@ function* searchGround(m, gx, gz, opt) {
   const all = obstacleDiscs(m), still = [];
   let k = 0;
   for (const o of m.fleet || []) {
-    if (o === m || !o.root) continue;
+    if (o === m || o.carrier || !o.root) continue;
     const n = feet(o).length;
     const moving = o.state === 'driving' || o.state === 'waking' || (o.steps && o.steps[0] && o.steps[0].k === 'drive');
     if (!moving) for (let q = 0; q < n; q++) still.push(all[(k + q) * 3], all[(k + q) * 3 + 1], all[(k + q) * 3 + 2]);
@@ -718,6 +902,7 @@ function stepsFrom(r,base){
 const PLAN_BUDGET = 4, BUDGET_WIN = 60, spent = [];
 const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 export function legsFor(m, s) {
+  if (s && (m.trailer || (m.spec?.steer==='wheel' && (m.target?.go || s.delivery))) && !s.work && !s.trip && !s.leg && !s.noRoute){s.legsDone=true;return null;}
   if (!s || s.k !== 'drive' || s.noRoute || s.leg || s.trip || s.legsDone || !m.root || !m.sand) return null;   // a trip: travel.js plans it
   const mind=m.fleet?.mind;
   if(mind?.scheduled || s.legSearch){

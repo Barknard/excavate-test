@@ -274,6 +274,10 @@ export class SurfaceScatter {
         mineral(col,matIdx,this._gmo[slot],Math.floor(rCol*999983));
         mesh.geometry.attributes.nature.setXYZW(outIdx,rCol,grade.round,1,scanByKind[matIdx]);
       }
+      // Fragment meshes otherwise sit in full sun over a dark cut.
+      // Shade by original grade as the terrain shader does.
+      const depthBelow=s.originalGrade?s.originalGrade[k]-h[k]:0;
+      if(depthBelow>0)col.multiplyScalar(1-Math.min(.60,depthBelow*1.13));
       mesh.setColorAt(outIdx, col);
       outIdx++;
     }
@@ -389,7 +393,10 @@ export class SurfaceScatter {
               const rad=size/width;
               stampContact(shade,N,u,v,rad,rad,.76*exposed*Math.min(1,size/.03,rad*N));
             }
-            batch.put(id,g,s.m[k],x,y,z,size,-Math.atan(az)*.72,noise(id+318)*6.28,Math.atan(ax)*.72,.84+.16*noise(id+344));
+            const cut=s.originalGrade?Math.max(0,s.originalGrade[k]-seat):0;
+            const occlusion=Math.min(.68,cut*1.45);
+            const light=(1-occlusion)*(1+occlusion*.57*Math.max(-1,Math.min(1,.78*ax-.626*az)));
+            batch.put(id,g,s.m[k],x,y,z,size,-Math.atan(az)*.72,noise(id+318)*6.28,Math.atan(ax)*.72,(.84+.16*noise(id+344))*light);
           }
     }
     this.contact.needsUpdate=true;

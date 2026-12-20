@@ -91,7 +91,7 @@ test('corner reactions add up, cargo increases brake distance and a weak crossfa
   sand.w.fill(.3);assert.match(tipFailure(m),/flooded/);
 });
 
-import {hookLoad,reachError,freeSlot,deckError,detach,board} from '../src/framework/lifting.js';
+import {hookLoad,radiusFor,rated,reachError,freeSlot,deckError,detach,board} from '../src/framework/lifting.js';
 test('rating responds to radius, weak pads, cargo and swing',()=>{
  const m={kind:'dumptruck',load:0,loadMoist:0,sand:{dx:1/6}},tower={kind:'crane'},atlas={kind:'mobilecrane'};
  const dry=hookLoad(m);put(m,KIND.gravel,103,.45);
@@ -99,7 +99,16 @@ test('rating responds to radius, weak pads, cargo and swing',()=>{
  assert.equal(reachError(tower,10,dry),'');assert.match(reachError(tower,10,hookLoad(m)),/limit/);
  assert.equal(reachError(atlas,12,hookLoad(m)),'');
  assert.match(reachError(atlas,12,hookLoad(m),.42),/limit/);
- assert.match(reachError(atlas,28,dry),/reach/);
+ assert.match(reachError(atlas,35,dry),/reach/);
+ for(const c of [atlas,tower]){
+   assert.equal(radiusFor(c),c===atlas?34:38);
+   assert.equal(radiusFor(c,40000),0);
+   for(const support of [.65,1]){
+     const radius=radiusFor(c,9700,support);
+     assert.ok(Math.abs(rated(c,radius,support)-9700)<.001);
+     assert.match(reachError(c,radius+.1,9700,support),/limit/);
+   }
+ }
 });
 test('middle bay can be removed and replaced without shifting either neighbour',()=>{
  const F={mind:{assignments:new Map(),release:(o,m)=>{F.mind.assignments.delete(m);m.assignedTo=null;}}};

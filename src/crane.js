@@ -40,12 +40,13 @@ const PAD = 3.0, PAD_H = 0.5;              // concrete footing
 const MAST_W = 0.9, MAST_TOP = 7.0;        // slim yellow lattice mast
 const SLEW_Y = 7.2;                        // the slewing top turns on a ring at the top of the mast
 const JB = 0.3, JT = 0.72;                 // jib bottom chords and top chord, above the slewing ring
-const JIB_L = 27.2, CJIB_L = 7.0;          // jib and counter-jib lengths
+import {TOWER} from './framework/lifting.js';
+const JIB_L = TOWER.max+1.2, CJIB_L = 7.0;          // jib and counter-jib lengths
 const APEX = 2.7;                          // tower head above the slewing ring
 const SHEAVE = SLEW_Y + JB - 0.42;         // where the cable leaves the trolley
 const HB = 1.04;                           // cable end to the bottom of the hook's bowl
 const STRAP = 0.18;                        // the little sling between the hook and a load
-const R_MIN = 2.6, R_MAX = 26;             // trolley reach
+const R_MIN = TOWER.min, R_MAX = TOWER.max;             // trolley reach
 const L_MIN = 0.7;
 const TRAVEL = 5.0;                        // hook bowl height above the base while carrying (clears every machine)
 const SLEEP_AFTER = 25, MAX_TAPS = 8, LIGHTS_FOR = 3.5;
@@ -166,7 +167,7 @@ function buildTop() {
   // jib root: a stout box frame on the deck
   b.add(box(0.86, 0.85, 0.7), Y, 0, 0.75, 0.55);
   // pendants from the tower head to the jib and to the counter-jib
-  for (const z of [9.5, 19]) for (const sx of [-1, 1]) b.rod([sx * 0.06, APEX - 0.1, 0.05], [sx * 0.04, JB + JT + 0.04, z], 0.018, DK, false);
+  for (const z of [11, 22, 32]) for (const sx of [-1, 1]) b.rod([sx * 0.06, APEX - 0.1, 0.05], [sx * 0.04, JB + JT + 0.04, z], 0.018, DK, false);
   for (const sx of [-1, 1]) b.rod([sx * 0.06, APEX - 0.1, -0.05], [sx * 0.5, JB + 0.5, -CJIB_L + 0.5], 0.02, DK, false);
   // counter-jib: side beams, cross members, a walkway and rails
   for (const sx of [-1, 1]) {
@@ -223,6 +224,25 @@ function buildTop() {
   // a little floodlight on the cab roof
   b.add(box(0.14, 0.1, 0.08), DK, cx + 0.2, cy + ch + 0.15, cz + 0.4);
   b.add(new THREE.CircleGeometry(0.04, 10), 0xfff2c0, cx + 0.2, cy + ch + 0.15, cz + 0.441, 0, 0, 0, false);
+  // A maintenance walk with toe rail, access hoops and bolted section joints.
+  b.add(box(.31,.035,JIB_L-1.5),ST,-.56,JB+.04,JIB_L/2);
+  for(let z=.8;z<JIB_L-.6;z+=1.54){
+    b.add(box(.029,.54,.029),YD,-.7,JB+.3,z);
+  }
+  for(const y of [.31,.56])b.add(box(.033,.031,JIB_L-1.5),YD,-.7,JB+y,JIB_L/2);
+  for(let z=4;z<JIB_L;z+=4){
+    for(const side of [-1,1]){
+      b.add(box(.14,.14,.22),YD,side*jx,JB,z);
+      b.add(cyl(.044,.18,8).rotateZ(Math.PI/2),ST,side*jx,JB,z);
+    }
+    b.add(box(.14,.14,.19),YD,0,JB+JT,z);
+  }
+  for(let j=0;j<5;j++)b.add(box(.13,.13,.45),j%2?WH:RD,0,JB+JT,JIB_L-.24-j*.45);
+  for(const side of [-1,1]){
+    b.add(cyl(.17,.07,16).rotateZ(Math.PI/2),DK,side*.16,JB+.15,JIB_L-.28);
+    b.add(cyl(.065,.09,8).rotateZ(Math.PI/2),ST,side*.16,JB+.15,JIB_L-.28);
+    b.rod([side*.16,JB+.305,JIB_L-.28],[side*.16,JB+.31,-3.4],.014,DK,false);
+  }
   FD.craneTop(b, { cx, cy, cz, cw, ch, cd, JB, CJIB_L });
   b.build(g);
   return g;

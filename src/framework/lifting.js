@@ -12,11 +12,28 @@ export function hookLoad(m,sway=0){
   const freeSurface=m.tank>0 && m.tank<m.tankCapacity ? .18 : 0;
   return (kg+145)*(1.04+Math.abs(sway)*.17+(freeSurface+.48*eccentric)*cargoKg(m)/kg);
 }
+// Fictional game equipment. The visible envelope is the inverse of the
+// working load chart used for pickup and each sample along a swing.
+export const TOWER={min:2.6,max:38,limit:15500,moment:124000};
+export const ATLAS_CHART={min:3.5,max:34,limit:32000,moment:285000,boom:38};
+export const chart=c=>c.kind==='crane'?TOWER:ATLAS_CHART;
 export function rated(crane,r,support=1){
-  return Math.min(crane.kind==='crane'?15500:32000,(crane.kind==='crane'?116000:245000)/Math.max(1,r))*support;
+  const a=chart(crane);
+  return Math.min(a.limit,a.moment/Math.max(1,r))*support;
 }
+export function radiusFor(crane,kg=0,support=1){
+  const a=chart(crane);
+  if(!(support>0) || kg>a.limit*support)return 0;
+  const r=kg>0?Math.min(a.max,a.moment*support/kg):a.max;
+  return r<a.min?0:r;
+}
+// The Preserve has a moving detailed window. Its height, water and
+// bearing queries also work on stored terrain beyond the current view.
+export const onSite=(s,x,z,pad)=>s.far?.store?
+  Math.max(Math.abs(x),Math.abs(z))<=s.bound-pad:s.inside(x,z,pad);
+export const propReach=(c,spec)=>c.kind==='mobilecrane' && spec?.heavy?19:chart(c).max;
 export function reachError(crane,r,kg,support=1){
-  const tower=crane.kind==='crane',max=tower?26:25,min=tower?2.6:3.5;
+  const {min,max}=chart(crane);
   if(r<min||r>max)return 'Hook reach '+min+'–'+max+' m · move closer or farther away';
   const capacity=rated(crane,r,support);
   if(kg>capacity)return 'Lift needs '+(kg/1000).toFixed(1)+' t · limit '+(capacity/1000).toFixed(1)+' t here. Shorten reach or unload';

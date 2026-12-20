@@ -103,12 +103,12 @@ function arcPart(p,u,j,r,d,fine){
     if(Math.abs(p.h-p.t)>Math.abs(p.peak))p.peak=p.h-p.t;
   }
 }
-function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev){
+function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0){
   const aim=face!=null,n=aim?6:4,slots=aim?6:4;
-  const u=Array(slots).fill(0);u.push(Math.max(2,pull+back)/L);
+  const u=Array(slots).fill(0);u.push(Math.max(2,forward?forward-pull:pull+back)/L);
   const d=aim?[pull*fwd*.72,pull*.28,pull*(1-fwd)*.72,0,0,0]:[pull*fwd,pull*(1-fwd),0,0];
   const sample=(u,finish=false)=>{
-    const A={x:0,z:0,h:bend,t:0,peak:bend,L},r=L*u[slots];
+    const A={x:0,z:0,h:bend,t:0,peak:bend,L},r=(forward?-L:L)*u[slots];
     if(aim){
       d[3]=-r*rev*.72;d[4]=-r*.28;d[5]=-r*(1-rev)*.72;
       const B={x:side+reach*Math.sin(face),z:-back+reach*(Math.cos(face)-1),h:face,t:face,peak:0,L};
@@ -171,7 +171,16 @@ export function* dockPaths(start,goal,rig,pivot,R,pre=false){
   const {x:X,z:Z,reach,face}=goal.rear;
   const dx=X-x-pivot*Math.sin(h),dz=Z-z-pivot*Math.cos(h);
   const side=dx*Math.cos(a)-dz*Math.sin(a),back=-dx*Math.sin(a)-dz*Math.cos(a)-reach-pivot;
-  if(back>36 || back < -34 || Math.abs(side)>33)return;
+  if(back>36 || back < (goal.rear.cab?-65:-34) || Math.abs(side)>(goal.rear.cab?54:33))return;
+  // A directional Move is a pose for both axles. Fit a continuous
+  // forward arrival first. Back in deliberately keeps its reverse finish.
+  if(goal.rear.cab && !pre){
+    const yaw=wrap(face-a);
+    const run=Math.hypot(side+reach*Math.sin(yaw),back+reach*(1-Math.cos(yaw)));
+    if(run>5)for(const split of [.52,.33,.7])for(const f of [.42,.65]){
+      yield fitDock(L,R,bend,reach+pivot,side,back,yaw,run*split,f,.48,run);
+    }
+  }
   const min=Math.max(2,2-back,Math.abs(side)*.48);
   for(let pull=min;pull<=Math.max(face==null?31:43,min+9);pull+=2.45){
     for(const [f,r] of [[.52,.43],[.33,.56],[.67,.27],[.28,.32]]){
@@ -206,4 +215,83 @@ export function trackReverse(k,bend,ref,tow,L,R){
 export function advanceReference(p,d,k){
   const a=p.h+d*k*.5,dx=d*Math.sin(a),dz=d*Math.cos(a);
   p.t+=trailerYaw(p.t,dx,dz,p.L);p.x+=dx;p.z+=dz;p.h+=d*k;
+}
+
+// The front axle and the tailgate are different goals. A normal drop may
+// drive through the mark. Explicit Back in still finishes in reverse.
+// Find a tangent from the turning circle to the target, then correct for
+// the trailer's remaining offset as the hitch straightens on the tangent.
+export function throughPaths(start,goal,rig,pivot,R,wide=true){
+  const rear=goal.rear,mark=rear||goal;
+  const reach=pivot+(rear?.reach||0);
+  const L=rig?.bogie,base={x:start.x+pivot*Math.sin(start.h),z:start.z+pivot*Math.cos(start.h),
+    t:start.h-(start.bend||0),h:start.h,peak:start.bend||0,L};
+  const paths=[];
+  const step=(q,d,k)=>{
+    if(rig)arcPart(q,[k],0,1,d,true);
+    else{
+      const h=q.h+d*k;
+      q.x+=(Math.cos(q.h)-Math.cos(h))/k;
+      q.z+=(Math.sin(h)-Math.sin(q.h))/k;
+      q.t=q.h=h;
+    }
+  };
+  function link(p,r,lead){
+    const x=mark.x-p.x-r*Math.cos(p.h),z=mark.z-p.z+r*Math.sin(p.h);
+    const dist=Math.hypot(x,z);
+    if(dist<Math.abs(r)-.00001)return;
+    const a=Math.atan2(x,z);
+    let offset=0,extra=0;
+    for(let pass=0;pass<5;pass++){
+      const theta=a+Math.asin(clamp((r-offset)/dist,1));
+      let angle=wrap(theta-p.h);
+      if(Math.abs(angle)<1e-6)angle=0;
+      if(angle*r<0)angle+=Math.sign(r)*2*Math.PI;
+      if(Math.abs(angle)>4.6)return;
+      const q={...p},d=angle*r;
+      if(d>.00001)step(q,d,1/r);
+      if(Math.abs(q.peak)>1.028)return;
+      const straight=x*Math.sin(theta)+z*Math.cos(theta)+reach-extra;
+      if(straight<-.001)return;
+      const bend=rig?2*Math.atan(Math.tan((q.h-q.t)/2)*Math.exp(-straight/L)):0;
+      const shift=rear?reach*Math.sin(bend):0;
+      const shrink=rear?reach*(1-Math.cos(bend)):0;
+      if(Math.abs(offset-shift)+Math.abs(shrink-extra)<.035){
+        if(rear && (Math.abs(bend)>.175 ||
+           (rear.face!=null && Math.abs(wrap(theta-bend-rear.face))>.027)))return;
+        const path=lead.slice();
+        if(d>.0001)path.push([d,1/r]);
+        if(straight>.0001)path.push([straight,0]);
+        if(path.length)paths.push(path);
+        return;
+      }
+      offset=shift;extra=shrink;
+    }
+  }
+  for(const sign of [-1,1]){
+    for(const f of (wide?[1,1.2,1.45,1.65,1.85,2.1,2.5,2.9,4,8]:[1,1.6,2.1,2.9,4.5]))link(base,sign*f*R,[]);
+    if(wide && rig)for(const d of [.65*R,1.7*R]){
+      const q={...base};
+      step(q,d,0);
+      for(const f of [1.25,1.7,2.25])link(q,sign*f*R,[[d,0]]);
+    }
+    if(wide)for(const turn of [.35,.7,1.13,1.52]){
+      const q={...base},k=sign/R,d=turn*R;
+      step(q,d,k);
+      if(Math.abs(q.peak)>1.025)continue;
+      link(q,-sign*R,[[d,k]]);
+      link(q,-sign*1.6*R,[[d,k]]);
+    }
+  }
+  return paths.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
+}
+export function driveCost(path,R){
+  let cost=0,last=0,prev=0,back=0;
+  for(const [d,k] of path){
+    if(d<0)back-=d;
+    cost+=Math.abs(d)*(d>0?1:1.58)+.48*R*Math.abs(k-prev);
+    if(last*d<0)cost+=2.4;
+    last=d;prev=k;
+  }
+  return cost+Math.max(0,back-5)*1.5;
 }

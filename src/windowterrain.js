@@ -57,6 +57,7 @@ export function grainAt(gi, gj) {
 export class WindowTerrain {
   constructor(sand, win, shown) {
     this.sand = sand; this.win = win;
+    this.grade=new Float32Array(sand.h.length);
     this.bend = new Float32Array(sand.n * sand.n);   // the sand's bend, for the elevation lines' dent measure (terrain.js)
     // contour: the grown-ups' setting (main.js writes it); shown: what the shaders use (the preserve fades the lines
     // out when zoomed far out, where they would only darken the ground)
@@ -325,6 +326,7 @@ export class WindowTerrain {
           ga[v4] = q === 1 ? 255 : 0; ga[v4 + 1] = q === 2 ? 255 : 0; ga[v4 + 2] = q === 3 ? 255 : 0; ga[v4 + 3] = pk;
           g2[v4] = q === 4 ? 255 : 0; g2[v4 + 1] = q === 5 ? 255 : 0; g2[v4 + 2] = q === 6 ? 255 : 0; g2[v4 + 3] = q === 7 ? 255 : 0;
           const g3 = sl.gmat3.array, g4 = sl.gmat4.array;
+          this.grade[k]=sl.ref[v];
           g3[v4] = q === 8 ? 255 : 0; g3[v4 + 1] = rough; g3[v4 + 2] = digByte(sl.ref[v] - hk); g3[v4 + 3] = over;
           g4[v4+3] = cavity;
           g4[v4+2] = s.mat[k] > 10 ? s.mat[k] : 0;
