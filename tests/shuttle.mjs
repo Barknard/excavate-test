@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shuttlePaths,bedHeading,stagedBed,receiverBays,compactRocker,rockerPose} from '../src/framework/shuttle.js';
+import {forwardBays} from '../src/rig.js';
+import {motionProfiles} from '../src/framework/vehicle-profiles.js';
 import {advanceChassis} from '../src/framework/chassis.js';
 import {bedSpot} from '../src/bite.js';
 
@@ -66,4 +68,24 @@ test('compact linkage keeps a fixed pin distance, the old cut position and usefu
   const high=rockerPose(.72);
   assert.ok(high.z+1.55*Math.cos(.72)>1.38);
   assert.ok(high.y+1.55*Math.sin(.72)>2.87);
+});
+
+test('both end dumps can pull through from either side with a workable bed and a short exit',()=>{
+  for(const m of [motionProfiles.tandem,motionProfiles.tridem]){
+    const reach=m.tail-m.pin-m.tub.length/2;
+    const spec={...m,pivot:m.pin,bed:[0,0,-reach]};
+    for(const side of [1,-1])for(const ahead of [true,false])for(const h of [0,1.27,-2.2]){
+      const c=Math.cos(h),s=Math.sin(h);
+      const startH=h+(ahead?-1.3*side:0);
+      const u=17.2*side,v=ahead?10:-19;
+      const start={x:c*u+s*v+reach*Math.sin(startH),z:c*v-s*u+reach*Math.cos(startH),h:startH,bend:0};
+      const pile={x:3.065*s,z:3.065*c};
+      const best=forwardBays(start,pile,h,spec)[0];
+      assert.ok(best);
+      assert.ok(best.path.every(([d])=>d>0));
+      assert.ok(best.path.reduce((sum,[d])=>sum+d,0)<26);
+      assert.ok(Math.abs(best.bend)<.19&&best.peak<1.43);
+      assert.ok(stagedBed(pile,{x:best.bx,z:best.bz},best.heading));
+    }
+  }
 });

@@ -148,3 +148,15 @@ export function* alleyDocks(L,R,bend,x,z,face,rolling=false){
     yield null;
   }
 }
+
+// The loader sets a receiving area, so the truck may use a forward
+// approach whose bed (not necessarily the cab) finishes on a good line.
+// This prediction is never used as movement or as a collision bypass.
+export function predictBody(start,path,L,pivot,reach){
+  const p={x:start.x+pivot*Math.sin(start.h),z:start.z+pivot*Math.cos(start.h),
+    h:start.h,b:start.bend||0,peak:Math.abs(start.bend||0)};
+  run(p,path,L);
+  const h=p.h-p.b,offset=reach+pivot;
+  return {x:p.x-pivot*Math.sin(p.h),z:p.z-pivot*Math.cos(p.h),face:p.h,
+    bx:p.x-offset*Math.sin(h),bz:p.z-offset*Math.cos(h),bend:p.b,peak:p.peak,heading:h};
+}

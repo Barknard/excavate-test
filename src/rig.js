@@ -1,4 +1,5 @@
-import {alleyDocks,offsetDock} from './framework/docking.js';
+import {stagedBed,shuttlePaths} from './framework/shuttle.js';
+import {alleyDocks,offsetDock,predictBody} from './framework/docking.js';
 import {trailerYaw,HITCH} from './framework/hitch.js';
 export {trailerYaw,reverseLock,trackReverse,advanceReference} from './framework/hitch.js';
 const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x));
@@ -392,4 +393,59 @@ export function tangentPaths(start,goal,R,pivot=0,allowReverse=true){
     }
   }
   return paths.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
+}
+
+
+// Plan an approach to either side of a cut. Starting a rig in reverse
+// just to achieve a nominal parking coordinate is unnecessary if it can
+// pull through to an accessible bed pose. Only generate bounded curves.
+// The caller collision checks finalists with the ordinary route sampler.
+export function forwardBays(start,pile,h,spec,compact=false,exit=null){
+  const R=spec.turnR,L=spec.tub.bogie,pivot=spec.pivot,reach=-spec.bed[2];
+  const c=Math.cos(h),s=Math.sin(h),trials=[];
+  const min=compact?5.7:6.6,ideal=compact?6.5:7.45;
+  const distance=Math.hypot(start.x-pile.x,start.z-pile.z);
+  const setback=compact?4.45:5.95;
+  for(const side of [-1,1])for(const direction of [1,-1]){
+    for(const yaw of [0,-.22,.22,-.42,.42]){
+      const face=h+yaw+(direction<0?Math.PI:0);
+      for(const [width,back] of [[ideal,setback],[ideal,setback-2.5],[ideal+1.8,setback-2],[min,setback+.9]]){
+        const x=pile.x+side*c*width-s*back+reach*Math.sin(face);
+        const z=pile.z-side*s*width-c*back+reach*Math.cos(face);
+        const chord=Math.hypot(x-start.x,z-start.z);
+        if(chord>distance+11 || chord<.3)continue;
+        for(const path of tangentPaths(start,{x,z,face},R,pivot,false)){
+          const len=path.reduce((n,[d])=>n+d,0);
+          if(len>distance+12 || len>1.5*chord+2)continue;
+          const q=predictBody(start,path,L,pivot,reach);
+          if(q.peak>HITCH.plan-.055 || Math.abs(q.bend)>.19)continue;
+          const u=q.bx-pile.x,v=q.bz-pile.z;
+          if(!stagedBed(pile,{x:q.bx,z:q.bz},q.heading,compact,exit))continue;
+          const off=(u*c-v*s)*side,behind=-(u*s+v*c);
+          const yawError=Math.abs(Math.sin(q.heading-h));
+          if(off<min-.35||behind<2.15||behind>setback+2.1||yawError>.49)continue;
+          const exitAngle=exit?Math.abs(wrap(Math.atan2(exit.x-x,exit.z-z)-face)):0;
+          q.cost=driveCost(path,R)+.55*R*exitAngle+Math.abs(off-ideal)+.8*Math.abs(behind-setback)+
+            3*yawError+6*Math.abs(q.bend);
+          q.path=path;
+          trials.push(q);
+        }
+      }
+    }
+  }
+  const ranked=trials.sort((a,b)=>a.cost-b.cost);
+  const pullback=compact?1.7:4.1;
+  const origin={x:pile.x-s*pullback,z:pile.z-c*pullback,h};
+  const setups=[];
+  for(const q of ranked.slice(0,12)){
+    const sign=(pile.x-q.bx)*Math.cos(q.heading)-(pile.z-q.bz)*Math.sin(q.heading)>0?-1:1;
+    const face=wrap(q.heading+sign*Math.PI/2);
+    const stage=compact?4.86:5.64;
+    const line={x:q.bx-stage*Math.sin(face),z:q.bz-stage*Math.cos(face),face};
+    const approaches=shuttlePaths(origin,line,compact?1.45:2.6,compact?1.4:.52);
+    if(!approaches.length)continue;
+    q.cost+=.8*approaches[0].reduce((t,a)=>t+Math.abs(a.d),0);
+    setups.push(q);
+  }
+  return setups.sort((a,b)=>a.cost-b.cost);
 }

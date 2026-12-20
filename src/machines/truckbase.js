@@ -1,4 +1,6 @@
 import {bedHeading,stagedBed,receiverBays} from '../framework/shuttle.js';
+import {forwardBays} from '../rig.js';
+import {planRoute} from '../nav.js';
 import {steerFront} from '../framework/operators.js';
 import { roomFor, inventory } from '../framework/cargo.js';
 import * as THREE from 'three';
@@ -158,7 +160,12 @@ export class TruckBase extends Machine {
     } else if (spot.pre && !(this.job && this.job.side && Math.hypot(spot.x - pos0.x, spot.z - pos0.z) < 7)) this.steps.push({ k: 'drive', x: spot.pre[0], z: spot.pre[1], tol: 0.6 });
     // beside a digger the truck backs in, bed first under the arm, so it drives out forward when full (row 49: on site the
     // truck swings past and reverses in; the route plans the swing, nav.js); a bucket machine's truck just drives up
-    if(Number.isFinite(spot.face)){
+    if(spot.checked && !this.steps.length){
+      const drive=this.approachRear({x:spot.bx,z:spot.bz},-this.spec.bed[2])[0];
+      drive.rear.face=spot.heading;drive.rear.through=true;
+      drive.asidePath=spot.checked;drive.legsDone=true;
+      this.steps.push(drive);
+    }else if(Number.isFinite(spot.face)){
       this.steps.push(...this.goPlan(spot));
     }else if (spot.bed) this.steps.push(...this.approachRear(spot, spot.bed));
     else this.steps.push({ k: 'drive', x: spot.x, z: spot.z, tol: 0.4 });
@@ -207,7 +214,18 @@ export class TruckBase extends Machine {
         if(same && Math.hypot(previous.goal.bx-B.x,previous.goal.bz-B.z)<.5)
           return {x:p.x,z:p.z,staged:true};
         const heading=same?previous.h:dig.heading;
-        const choices=receiverBays(T,heading,{x:p.x,z:p.z,h:this.heading},reach,R,dig.kind==='skidsteer',Z);
+        const cab={x:p.x,z:p.z,h:this.heading,bend:this.heading-bedHeading(this)};
+        if(this.trailer && this.spec.tub && !same && !this.job?.stage){
+          const options=forwardBays(cab,T,heading,this.spec,dig.kind==='skidsteer',Z);
+          for(const bay of options.slice(0,4)){
+            const path=bay.path.map(([d,k])=>({d,k}));
+            const checked=planRoute(this,{x:bay.x,z:bay.z,tol:.1},{lim:(this.sand.bound??this.sand.size/2)-2,path});
+            if(!checked)continue;
+            this._loadingBay={x:T.x,z:T.z,h:heading,goal:bay,dig,tries:1};
+            return {...bay,checked};
+          }
+        }
+        const choices=receiverBays(T,heading,cab,reach,R,dig.kind==='skidsteer',Z);
         for(const bay of choices){
           if(same && previous.tries>=1 && Math.hypot(previous.goal.x-bay.x,previous.goal.z-bay.z)<.1)continue;
           if(same && previous.tries>=3)break;
