@@ -701,7 +701,7 @@ let lastAmbientDraw=0,waterClock = 0;   // one ripple phase for the overview and
 let session=null,lastSaved=-1;
 function saveNow(urgent=true) {
   store.save();
-  if(!session || !checkpoints.available || (!urgent && checkpoints.pending))return;
+  if(!session || !checkpoints.available || checkpoints.quota || (!urgent && checkpoints.pending))return;
   if(!dirtySave && lastSaved===world.tick)return;
   dirtySave=false;lastSaved=world.tick;
   return checkpoints.save(()=>capture(session),urgent);
@@ -787,6 +787,19 @@ const panel = new ParentPanel(store, {
   smooth() { resetSandbox(); },
   newGame,
   saveStatus:()=>checkpoints.status,
+  storage:()=>checkpoints,
+  async retrySave(){
+    const ok=await checkpoints.retry(()=>capture(session));
+    atlas.note(ok?'Saved locally':checkpoints.status);
+  },
+  async exportSite(){
+    const file=await checkpoints.exportSite(()=>capture(session));
+    if(!file){atlas.note(checkpoints.status);return;}
+    const link=document.createElement('a'),url=URL.createObjectURL(file);
+    link.href=url;link.download='Excavate-'+checkpoints.map+'-'+Date.now()+'.excavate';
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  },
   opened() { wakeRender(); },
   closed() { wakeRender(); },
 });
@@ -959,7 +972,8 @@ function frame(now) {
 }
 
 function frameBody(now) {
-  let dt = Math.min(0.1, (now - last) / 1000);
+  const elapsed = Math.max(0, (now - last) / 1000);
+  let dt = Math.min(0.1, elapsed);
   last = now;
   if (panel.isOpen && quiet > 30) { playlog.tick(dt, false); return; }
 
@@ -967,7 +981,7 @@ function frameBody(now) {
   const startTick=world.tick;
   fleet.mind.beginFrame();
   let busy;
-  try { busy=world.advance(dtSim,8); }
+  try { busy=world.advance(elapsed,8); }
   finally { fleet.mind.scheduled=false; }
   time=world.tick*world.dt;
   const played=(world.tick-startTick)*world.dt;

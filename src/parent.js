@@ -75,6 +75,8 @@ export class ParentPanel {
         <div class="seg2"><button data-l="save">Save play log</button><button data-l="clear">Clear it</button></div></div>
       <div class="row">
         <p class="log" data-site></p>
+        <button class="wide" data-a="retrySave" hidden>Retry saving this site</button>
+        <button class="wide" data-a="exportSite" hidden>Export a site backup</button>
         <button class="wide" data-a="newGame">New Game on this map</button>
         <button class="wide" data-a="newSession">Start a new play session (sunrise)</button>
         <button class="wide" data-a="smooth">Smooth all the sand flat again</button>
@@ -120,6 +122,11 @@ export class ParentPanel {
     });
     const s = this.el.querySelector('[data-a="smooth"]');
     const game=this.el.querySelector('[data-a="newGame"]');
+    const storage=this.actions.storage?.();
+    const retry=this.el.querySelector('[data-a="retrySave"]'),backup=this.el.querySelector('[data-a="exportSite"]');
+    retry.hidden=!storage?.quota;
+    backup.hidden=!storage?.available;
+    retry.disabled=backup.disabled=!!storage?.pending;
     delete game.dataset.sure;game.textContent='New Game on this map';
     this.el.querySelector('[data-site]').textContent=this.actions.saveStatus?.()||'';
     delete s.dataset.sure; s.textContent = 'Smooth all the sand flat again';

@@ -66,6 +66,13 @@ async function run({task,map,data}){
     if(!site && (lastGood||backup))throw Error('Site unreadable · original saves protected');
     lastGood=backup;return {site,recovered:!!site};
   }
+  if(task==='export'){
+    const {data:payload,zipped,checksum}=await encode(data);
+    const header={format:'Excavate',version:1,map,schema:data.schema,tick:data.tick,seed:data.seed,
+      endian:'little',size:payload.byteLength,compression:zipped?'gzip':'none',sha256:checksum};
+    return new Blob([JSON.stringify(header)+'\n',payload],{type:'application/octet-stream'});
+  }
+  if(task!=='save' && task!=='clear')throw Error('Unknown storage operation');
   const item=task==='save'?await encode(data):null;
   const tx=db.transaction('checkpoints','readwrite'),store=tx.objectStore('checkpoints');
   const done=new Promise((resolve,reject)=>{
@@ -78,6 +85,8 @@ async function run({task,map,data}){
   await done;lastGood=item;return true;
 }
 self.onmessage=({data})=>{
-  chain=chain.then(()=>run(data)).then(value=>postMessage({id:data.id,value}),
-    e=>postMessage({id:data.id,error:'Autosave paused · '+(e.name==='QuotaExceededError'?'device storage full':e.message)}));
+  const {id,buffer}=data;
+  const reply=message=>postMessage({id,buffer,...message},buffer?[buffer]:[]);
+  chain=chain.then(()=>run(data)).then(value=>reply({value}),
+    e=>reply({error:'Autosave paused · '+e.message,quota:data.task==='save' && e.name==='QuotaExceededError'}));
 };

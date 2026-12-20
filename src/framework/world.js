@@ -11,6 +11,7 @@ export class World {
   reset(seed) {
     this.seed = seed >>> 0 || 1;
     this.tick = this.remainder = 0;
+    this.elapsed = this.discarded = this.deferredFrames = 0;
     this.busy = true;
   }
 
@@ -28,7 +29,10 @@ export class World {
 
   advance(elapsed, budgetMs=Infinity) {
     if (!Number.isFinite(elapsed) || elapsed < 0) return false;
-    this.remainder += Math.min(elapsed, this.maxSteps * this.dt);
+    const accepted=Math.min(elapsed,this.maxSteps*this.dt);
+    this.elapsed+=elapsed;
+    this.discarded+=elapsed-accepted;
+    this.remainder+=accepted;
     // Never split a simulation tick. During a long frame defer catch-up until
     // after the next draw, retaining at most the existing four-tick backlog.
     const deadline=Number.isFinite(budgetMs)?performance.now()+budgetMs:Infinity;
@@ -42,7 +46,10 @@ export class World {
           active = system.step(this.dt * system.every, this.tick * this.dt) || active;
       }
       if(this.remainder>=this.dt && deadline!==Infinity && performance.now()>=deadline){
-        this.remainder=Math.min(this.remainder,this.dt*(this.maxSteps-1));
+        const keep=Math.min(this.remainder,this.dt*(this.maxSteps-1));
+        this.deferredFrames++;
+        this.discarded+=this.remainder-keep;
+        this.remainder=keep;
         break;
       }
     }

@@ -36,7 +36,7 @@ script="""async ({seconds,scenario,auto})=>{
  const gl=cv.getContext('webgl2'),dbg=gl.getExtension('WEBGL_debug_renderer_info');
  const gpu=dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):null;
  let buckets={},metrics={},events=[],saves=[],frames=[],totals={},network=0;
- const tick=w.tick;
+ const tick=w.tick,startLoss=w.discarded||0;
  const measure=(obj,key,name)=>{
    if(typeof obj?.[key]!=='function')return;
    const fn=obj[key];
@@ -47,6 +47,10 @@ script="""async ({seconds,scenario,auto})=>{
    }
  };
  for(const [name,system] of w.systems)measure(system,'step',name);
+ for(const name of ['stepWater','settle','stepMoisture','stepSprings','stepUserSprings','seep'])measure(s,name,name);
+ measure(e.preserve,'update','preserveDraw');
+ measure(e.preserve?.store?.runoff,'advance','watershed');
+ measure(s.layers,'update','layers');
  measure(f.mind,'beginFrame','search');
  measure(w,'advance','advance');
  measure(e.terrain,'update','terrainDraw');
@@ -151,7 +155,7 @@ script="""async ({seconds,scenario,auto})=>{
  while(last-t0<seconds*1000){
    const now=await new Promise(requestAnimationFrame);
    consume();
-   const frame={height:cv.height,camX:cam.target.x,camZ:cam.target.z,live:renderer?{...renderer.info.memory}:null,ms:now-last,tick:w.tick-tick,quality:e.quality.level,px:cv.width,heap:performance.memory?.usedJSHeapSize,...buckets};
+   const frame={span:cam.span,slides:e.preserve?.win?.stats?.slides,remote:e.preserve?.win?.sites?.sites?.size,sx:s.ox,sz:s.oz,remainder:w.remainder,discarded:w.discarded==null?null:w.discarded-startLoss,deferred:w.deferredFrames,height:cv.height,camX:cam.target.x,camZ:cam.target.z,live:renderer?{...renderer.info.memory}:null,ms:now-last,tick:w.tick-tick,quality:e.quality.level,px:cv.width,heap:performance.memory?.usedJSHeapSize,...buckets};
    frames.push(frame);
    for(const [key,val] of Object.entries(buckets))(metrics[key]??=[]).push(val);
    buckets={};last=now;
