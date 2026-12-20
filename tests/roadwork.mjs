@@ -8,7 +8,7 @@ registerHooks({resolve(name,ctx,next){
 }});
 const {FleetMind}=await import('../src/fleetmind.js');
 const {passes,RoadJob}=await import('../src/roadjob.js');
-const {WellDriller}=await import('../src/machines/driller.js');
+const {WellDriller,RECIPE}=await import('../src/machines/driller.js');
 
 test('route searches share frames and cancelled orders never advance',()=>{
   const mind=new FleetMind([]);let visits=0;
@@ -44,17 +44,24 @@ test('all 20 deposits have finite bounded profiles and moisture dissipates impac
 
 test('a bit above grade produces no hole, spray, or spring, including at the end of the stroke',()=>{
   for(const grade of [2.1,3.5,7]){
-    const calls=[];let y=grade+.03;
-    const m={pose:{},mo:{},shake:0,dmast:{rotation:{}},dhead:{position:{}},
+    const calls=[];let y=grade+.03,x=.08;
+    const m={spec:RECIPE.spec,kind:'driller',fleet:[],heading:0,root:{position:{x:0,y:grade,z:-1.45}},
+      pose:{},mo:{},shake:0,dmast:{rotation:{}},dhead:{position:{}},
       clampXZ:()=>[0,0],drillTipWorld:()=>[0,0],dauger:{localToWorld(p){
-        assert.equal(p.y,-1.67);p.set(.2,y,.1);
+        assert.equal(p.y,-1.67);p.set(x,y,.1);
       }},sand:{inside:()=>true,heightAt:()=>grade,bore(x,z,r,h){calls.push(['cut',x,z,h]);return 1;},
         addUserSpring(){calls.push('spring');}},particles:{spray(){calls.push('spray');}}};
-    const [,stroke,end]=WellDriller.prototype.drillSteps.call(m,0,0);
+    const steps=WellDriller.prototype.drillSteps.call(m,0,0);
+    const index=steps.findIndex(s=>s.k==='anim'&&s.dur===2.2);
+    assert.ok(index>0);
+    const stroke=steps[index],end=steps[index+1];
     stroke.fn.call(m,1,1/60,{});end.fn.call(m);
     assert.deepEqual(calls,[]);
-    y=grade-.08;stroke.fn.call(m,.5,1/60,{});end.fn.call(m);
-    assert.deepEqual(calls,[['cut',.2,.1,y],'spray','spring']);
+    // Even below the surface the bit must be over the approved mark.
+    y=grade-.08;x=.2;stroke.fn.call(m,.5,1/60,{});end.fn.call(m);
+    assert.deepEqual(calls,[]);
+    x=.08;stroke.fn.call(m,.5,1/60,{});end.fn.call(m);
+    assert.deepEqual(calls,[['cut',.08,.1,y],'spray','spring']);
   }
 });
 
