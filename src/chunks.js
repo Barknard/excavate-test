@@ -170,6 +170,18 @@ return class Grid {
     // Signed millimetres. Anchor the 4 m nodes so loading a detailed tile
     // cannot turn a natural ripple into a user-built dam.
     if(Wd.wild && this.core){
+      // Summer snow survives in connected pockets. A lone flat sample
+      // between steep, exposed faces used to paint a bright 4 m square.
+      if(season.now==='summer')for(let z=1;z<LZ-1;z++)for(let x=1;x<LX-1;x++){
+        const c=z*LX+x;
+        if(this.K[c]!==G.SNOW || H[z*W+x]<70)continue;
+        let count=0;
+        for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(this.K0[c+j*LX+i]===G.SNOW)count++;
+        if(count<4){
+          const stone=this.U[c]===G.RED?G.RED:G.ROCK;
+          this.K[c]=this.U[c]=stone;this.P[c]=228;
+        }
+      }
       const stride=LX*4+1,field=this.relief=new Int16Array(stride*(LZ*4+1));
       for(let z=0;z<LZ*4;z++){
         if(!(z%48))yield .92+.08*z/(LZ*4);
@@ -355,7 +367,27 @@ return class Grid {
         const hj = hash2(gi, gj, seed + 21);
         const ji = ((hj * 5) | 0) - 2, jj = (((hj * 25) | 0) % 5) - 2;
         const cq = Math.min(LX - 1, Math.max(0, (gi + ji) >> SHIFT)), cr = Math.min(LZ - 1, Math.max(0, (gj + jj) >> SHIFT));
-        const c = cr * LX + cq;
+        let c = cr * LX + cq;
+        if(this.relief && h>8 && !this.modified[ci]){
+          // Choose continuous geological contacts on untouched uplands.
+          // Vote across neighbouring cell centres in world coordinates
+          // so snow tongues and exposed rock follow relief across seams.
+          const x=(gi+.5)/SUB-.5,z=(gj+.5)/SUB-.5;
+          const i=Math.max(0,Math.min(LX-2,Math.floor(x))),j=Math.max(0,Math.min(LZ-2,Math.floor(z)));
+          const a=j*LX+i,b=a+1,d=a+LX,e=d+1;
+          if(K[a]!==K[b]||K[a]!==K[d]||K[a]!==K[e]){
+            const u=Math.min(1,Math.max(0,x-i)),v=Math.min(1,Math.max(0,z-j));
+            const w0=(1-u)*(1-v),w1=u*(1-v),w2=(1-u)*v,w3=u*v;
+            const noise=.4*(vnoise(gi*.058,gj*.058,seed+85)-.5)+.075*(hj-.5);
+            let best=-Infinity;
+            for(let f=0;f<4;f++){
+              const pick=f===0?a:f===1?b:f===2?d:e,k=K[pick];
+              const sum=(k===K[a]?w0:0)+(k===K[b]?w1:0)+(k===K[d]?w2:0)+(k===K[e]?w3:0);
+              const score=sum+noise*(k===G.SNOW?1:k===G.ROCK?-1:k===G.RED?.85:0);
+              if(score>best){best=score;c=pick;}
+            }
+          }
+        }
         let g = K[c], u = U[c];
         if (gk >= 0) { g = gk; u = gk; }
         // how thick the top layer is: grass a thin skin on its soil, loose ground on rock down to the rock

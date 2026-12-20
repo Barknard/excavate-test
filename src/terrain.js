@@ -400,6 +400,11 @@ float sandHash(vec2 p) {
           float sp = 0.0;
           float wetSheen = 0.0;
           float sWet = clamp(matMo, 0.0, 1.0);
+          // Saturated alpine snow reveals the darker stone underneath.
+          if(w4>.001 && vH>70.) {
+            float thaw = smoothstep(.28,.94,sWet)*smoothstep(70.,85.,vH);
+            gcol=mix(gcol,vec3(.11,.15,.17),w4*thaw*.88);
+          }
           vec3 bumpXYZ = vec3(0.0);
           vec3 matTint = vec3(1.0);
 
@@ -532,7 +537,7 @@ float sandHash(vec2 p) {
             float lineDist=abs(fract(4.*dig0+.5)-.5);
             float marks=(1.-smoothstep(.65*cutWidth*4.,1.65*cutWidth*4.,lineDist))*
               smoothstep(.0015,.009,cutWidth)*(1.-smoothstep(.025,.07,cutWidth))*smoothstep(.08,.16,dig0);
-            c=max(c,.69*marks*uContour);
+            c=max(c,.69*marks*uContour)*(1.-w4*smoothstep(62.,78.,vH));
             gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.62, 0.5, 0.38), c);
             ${XK ? `
             if (w4 > 0.001) {

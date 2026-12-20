@@ -89,3 +89,37 @@ test('water pours, stream flow and a tyre wake exchange volume once across scale
   assert.equal(s.w[k],Math.fround(.2));
   g.reset();
 });
+
+test('continuous river cross sections do not expose D8 direction strokes',()=>{
+  g.reset();
+  const s=new Sand(512,64);s.rock=new Float32Array(s.h.length);
+  const win=new SimWindow(s,g);s.far=win;win.loadAll();
+  const a=r.sources[0],W=r.width;
+  s.ox=a.x;s.oz=a.z;s.h.fill(5);s.w.fill(0);
+  const original=g.H.slice(),axes=g.current.axes;
+  try{
+    for(let y=-10;y<=10;y++)for(let x=-10;x<=10;x++){
+      const k=a.k+y*W+x;
+      g.H[k]=5;
+      r.depth[k]=y===0?.18:0;
+      r.course[k]=x%2?1:1+W;
+      axes[2*k]=1.7;axes[2*k+1]=0;
+    }
+    r.sync(s);
+    const h=s.stream.slice();
+    const row=s.n/2*s.n;
+    for(let x=40;x<s.n-40;x++){
+      assert.ok(h[row+x]>.12);
+      assert.ok(Math.abs(h[row+x]-h[row+x-1])<1e-6);
+      assert.ok(Math.abs(s.streamX[row+x]-1.7)<.001);
+    }
+    const far=r.knot(a.k,{});
+    assert.ok(Math.abs(far.d-h[row+256])<.002);
+    assert.ok(Math.abs(far.x-1.7)<1e-5);
+    r.course.fill(0);r.sync(s,true);
+    assert.deepEqual(s.stream,h);
+    s.h[row+256]+=1;r.sync(s,true);assert.equal(s.stream[row+256],0);
+    r.depth.fill(0);r.sync(s,true);
+    assert.equal(s.streamArea,0);assert.ok(!s.stream.some(Boolean));
+  }finally{g.H.set(original);g.reset();}
+});

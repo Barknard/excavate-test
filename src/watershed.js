@@ -190,8 +190,8 @@ export class Watershed {
       }
       if(Math.abs(old-D[k])>.001||bed||old<.005&&D[k]>=.005){
         const x=k%W,z=k/W|0;
-        for(let j=Math.max(0,(z-1)/this.CN|0);j<=Math.min(this.NCZ-1,z/this.CN|0);j++)
-          for(let a=Math.max(0,(x-1)/this.CN|0);a<=Math.min(this.NCX-1,x/this.CN|0);a++)
+        for(let j=Math.max(0,(z-2)/this.CN|0);j<=Math.min(this.NCZ-1,(z+1)/this.CN|0);j++)
+          for(let a=Math.max(0,(x-2)/this.CN|0);a<=Math.min(this.NCX-1,(x+1)/this.CN|0);a++)
             this.dirty.add(j*this.NCX+a);
       }
       this.bedDelta[k]=this.waterDelta[k]=this.loadDelta[k]=0;
@@ -280,26 +280,45 @@ export class Watershed {
     if(!erode){
       s.stream.fill(0);s.streamX.fill(0);s.streamZ.fill(0);
     }
-    const prev=s.streamArea||0;
+    // Reconstruct one continuous depth and momentum field. A streamline
+    // is a flux direction, never a strip of visible water on its own.
+    // Cubic basis sums to one, has nonnegative weights and agrees at
+    // patch edges. Cache weights per grid ratio, convolve rows once.
+    if(this.kernel?.length!==side*4){
+      const w=this.kernel=new Float64Array(side*4);
+      for(let i=0;i<side;i++){
+        const x=(i+.5)/side,a=1-x;
+        w[4*i]=a*a*a/6;w[4*i+1]=(4-6*x*x+3*x*x*x)/6;
+        w[4*i+2]=(4-6*a*a+3*a*a*a)/6;w[4*i+3]=x*x*x/6;
+      }
+    }
+    const weights=this.kernel,strip=this.strip??=new Float64Array(16);
+    const patches=s.streamPatches??=new Uint8Array((N/side)**2);
+    if(!erode)patches.fill(0);
     let area=0;
     for(let j=0;j<N;j+=side)for(let i=0;i<N;i+=side){
       const a=(z0+j/side)*W+x0+i/side,b=a+1,c=a+W,d=c+1;
-      if(!this.seen[a]&&!this.seen[b]&&!this.seen[c]&&!this.seen[d])continue;
-      const peak=Math.max(D[a],D[b],D[c],D[d]);
-      if(peak<.003 && !prev)continue;
-      const wet=peak>.004;
-      if(wet)area++;
       const cut=erode && (E[a]||E[b]||E[c]||E[d]);
-      const links=this.links??=new Float32Array(20);
-      let cnt=0;
-      for(let n=0;n<4;n++){
-        const origin=n===0?a:n===1?b:n===2?c:d,link=this.course[origin];
-        if(!link || D[origin]<.005)continue;
-        const dz=Math.round(link/W),dx=link-dz*W;
-        links[cnt++]=n%2;links[cnt++]=n>>1;links[cnt++]=dx;links[cnt++]=dz;links[cnt++]=dx&&dz?.5:1;
-      }
+      let peak=0;
+      for(let y=-1;y<3;y++)for(let x=-1;x<3;x++)peak=Math.max(peak,D[a+y*W+x]||0);
+      const patch=(j/side)*(N/side)+i/side;
+      if(peak<.004 && !patches[patch] && !cut)continue;
+      patches[patch]=peak>=.004?1:0;
+      area+=patches[patch];
       for(let row=0;row<side;row++){
         const v=(row+.5)/side;
+        if(peak>=.004)for(let x=0;x<4;x++){
+          const idx=x*4;
+          let water=0,second=0,mx=0,mz=0;
+          for(let y=0,l=a+x-1-W;y<4;y++,l+=W){
+            const depth=D[l];
+            if(!depth)continue;
+            const share=weights[4*row+y]*depth;
+            water+=share;second+=share*depth;
+            mx+=share*axes[2*l];mz+=share*axes[2*l+1];
+          }
+          strip[idx]=water;strip[idx+1]=second;strip[idx+2]=mx;strip[idx+3]=mz;
+        }
         for(let col=0,k=(j+row)*N+i;col<side;col++,k++){
           const u=(col+.5)/side,p=(1-u)*(1-v),q=u*(1-v),r=(1-u)*v,t=u*v;
           const block=((j+row)/B|0)*s.nb+((i+col)/B|0);
@@ -316,35 +335,50 @@ export class Watershed {
               s.dirty[block]=1;
             }
           }
-          const depth=p*D[a]+q*D[b]+r*D[c]+t*D[d];
-          const bed=p*H[a]+q*H[b]+r*H[c]+t*H[d];
-          // Confine a fast shallow run to its actual flow links. In a
-          // slow deep pool, a level surface controls the shoreline.
-          let value=0;
-          if(depth>.004){
+          const i4=col*4;
+          const f=weights[i4],g=weights[i4+1],l=weights[i4+2],m=weights[i4+3];
+          const depth=peak<.004?0:strip[0]*f+strip[4]*g+strip[8]*l+strip[12]*m;
+          let value=0,vx=0,vz=0;
+          if(depth>.003){
+            const bed=p*H[a]+q*H[b]+r*H[c]+t*H[d];
+            const second=strip[1]*f+strip[5]*g+strip[9]*l+strip[13]*m;
+            const core=Math.min(1,1.7*depth*depth/Math.max(1e-8,second));
             const rise=s.h[k]-bed;
-            let core=0;
-            for(let n=0;n<cnt;n+=5){
-              const x=u-links[n],z=v-links[n+1],dx=links[n+2],dz=links[n+3];
-              const along=Math.max(0,Math.min(1,(x*dx+z*dz)*links[n+4]));
-              const ox=x-along*dx,oz=z-along*dz;
-              core=Math.max(core,1-(ox*ox+oz*oz)*13);
+            // A shallow current follows the bed. A pond levels out.
+            // Small-scale relief shifts the banks, solid banks block it.
+            const pool=Math.max(0,Math.min(1,(depth-.17)*3.2));
+            const relief=Math.max(-.22,Math.min(.22,rise));
+            const channel=depth*(1.35-.35*pool)-relief*(.23+.77*pool)-Math.max(0,rise-.24);
+            value=Math.max(0,channel*core*core);
+            if(value>.004){
+              vx=(strip[2]*f+strip[6]*g+strip[10]*l+strip[14]*m)/depth;
+              vz=(strip[3]*f+strip[7]*g+strip[11]*l+strip[15]*m)/depth;
             }
-            const margin=Math.min(.09,.58*depth);
-            const pool=Math.max(0,depth-Math.max(-.22,Math.min(.25,rise))-margin);
-            const run=depth*(.06+1.64*core)+.033*core-Math.max(0,rise-.27);
-            const fast=cnt?Math.max(0,Math.min(1,1.26-depth*2.1)):0;
-            value=Math.max(0,pool*(1-fast)+run*fast);
           }
           if(value<=.004&&!s.stream[k])continue;
-          s.stream[k]=value;
-          s.streamX[k]=value>.004?p*axes[2*a]+q*axes[2*b]+r*axes[2*c]+t*axes[2*d]:0;
-          s.streamZ[k]=value>.004?p*axes[2*a+1]+q*axes[2*b+1]+r*axes[2*c+1]+t*axes[2*d+1]:0;
+          s.stream[k]=value>.004?value:0;
+          s.streamX[k]=vx;s.streamZ[k]=vz;
           s.wdirty[block]=1;
         }
       }
     }
     s.streamArea=area;
+  }
+
+  // Integer knot of the same cubic field for distant terrain. Reuse the
+  // caller's output to keep rebuilding a watershed allocation-free.
+  knot(k,out){
+    const D=this.depth,W=this.width,F=this.grid.current.axes;
+    let d=0,sq=0,x=0,z=0;
+    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+      const l=k+j*W+i,a=D[l];if(!a)continue;
+      const w=a*(i?1:4)*(j?1:4)/36;
+      d+=w;sq+=w*a;x+=w*F[l*2];z+=w*F[l*2+1];
+    }
+    const core=Math.min(1,1.7*d*d/Math.max(1e-8,sq));
+    out.d=d*core*core*(1.35-.35*Math.min(1,Math.max(0,(d-.17)*3.2)));
+    out.x=d?x/d:0;out.z=d?z/d:0;
+    return out;
   }
 
   nearest(x,z,out){
