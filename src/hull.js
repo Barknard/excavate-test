@@ -20,7 +20,12 @@
 import * as THREE from 'three';
 import { FineMesh } from './detail.js';
 
+// Keep the trailer and raised bed in their own local frames. A deck
+// rotating behind a cab must not become part of the cab's suspension.
 export const SOLIDS = {
+  cabover:m=>[[m.root,m.deck,m.tail],{}],
+  longnose:m=>[[m.root,m.deck,m.tail],{}],
+  dumptruck:m=>[[m.root,m.deck,m.bed,m.gate],{}],
   excavator: (m) => [[m.lower, m.upper], { boom: m.boom, stick: m.stick, bucket: m.bucket }],
   backhoe: (m) => [[m.root], { swing: m.swing, boom: m.hboom, stick: m.hstick, bucket: m.hbucket, arms: m.larms, stabL: m.stabs && m.stabs[0], stabR: m.stabs && m.stabs[1] }],
   loader: (m) => [[m.root], { arms: m.arms, bucket: m.bucket }],
@@ -131,7 +136,7 @@ export function hullsOf(m) {
   m._hulls = [];
   m._hullR = 0;
   hs.forEach((obj, i) => {
-    const key = m.kind + ':' + i;
+    const key = (m.spec?.motion?.id || m.kind) + ':' + i;
     let g = GRIDS.get(key);
     // (across faces too: a mixer's drum is big faces between few edges, row 66)
     if (g === undefined) { g = gridOf(obj, skip, 0.2, true); GRIDS.set(key, g); }

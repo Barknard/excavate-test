@@ -1,6 +1,25 @@
 import {GROUND,KIND} from './materials.js';
 // Fast path is a single kind in each settling class. Only mixed cells need
 // a sparse list of normalized shares, indexed by world position.
+// Coarse and fine totals are held separately in Float32. Ratios are
+// doubles. Collapse roundoff at a pure end member without changing either
+// total. This also repairs legacy mixtures when their chunk is first used.
+const ROUND=32*Number.EPSILON;
+function compact(s,k,f,a){
+  let sum=0,end=0,best=0;
+  for(let i=0;i<a.length;i+=2){
+    const share=a[i+1];
+    if(!(share>ROUND))continue;
+    a[end]=a[i];a[end+1]=share;
+    if(share>a[best+1])best=end;
+    end+=2;sum+=share;
+  }
+  if(end)(f?s.fineMat:s.sedMat)[k]=a[best];
+  if(end<=2){clearMix(s,k,f);return null;}
+  a.length=end;
+  if(sum!==1)for(let i=1;i<end;i+=2)a[i]/=sum;
+  return a;
+}
 function key(s,k,f){return s.layers.key(k)*2+(f?1:0);}
 function mass(s,k,f){return f?s.fine[k]:Math.max(0,s.sed[k]-s.fine[k]);}
 const tag=(s,k,f)=>f?s.fineMat[k]:s.sedMat[k];
@@ -18,7 +37,8 @@ export function portions(s,k,f){
   if(!table && !s.layers.mixes.size)return null;
   const parts=table?.[ix];
   if(parts!==undefined)return parts;
-  return hot(s)[ix]=s.layers.mixes.get(key(s,k,f))||null;
+  const saved=s.layers.mixes.get(key(s,k,f));
+  return hot(s)[ix]=saved?compact(s,k,f,saved):null;
 }
 function put(s,k,f,arr){
   hot(s)[k*2+(f?1:0)]=arr;
@@ -39,6 +59,10 @@ export function blend(s,k,f,incoming,g,parts){
     return;
   }
   const ratio=incoming/(old+incoming);
+  if(ratio<=ROUND)return;
+  if(ratio>=1-ROUND && !parts){
+    labels[k]=g;if(prior)clearMix(s,k,f);return;
+  }
   if(prior && prior.length===4){
     let first=-1;
     if(!parts)first=prior[0]===g?1:prior[2]===g?0:-1;
@@ -48,7 +72,10 @@ export function blend(s,k,f,incoming,g,parts){
     }
     if(first>=0){
       const q=prior[1]+(first-prior[1])*ratio;
-      prior[1]=q;prior[3]=1-q;labels[k]=q>=.5?prior[0]:prior[2];return;
+      labels[k]=q>=.5?prior[0]:prior[2];
+      if(q<=ROUND || q>=1-ROUND)clearMix(s,k,f);
+      else {prior[1]=q;prior[3]=1-q;}
+      return;
     }
   }
   const a=prior||[labels[k],1];
@@ -61,7 +88,16 @@ export function blend(s,k,f,incoming,g,parts){
     if(i===a.length)a.push(mat,0);
     a[i+1]+=(parts?parts[j+1]:1)*ratio;
   }
-  let best=0;for(let i=2;i<a.length;i+=2)if(a[i+1]>a[best+1])best=i;
+  let best=0,trace=false;
+  for(let i=0;i<a.length;i+=2){
+    if(a[i+1]<=ROUND)trace=true;
+    if(a[i+1]>a[best+1])best=i;
+  }
+  if(trace){
+    const reduced=compact(s,k,f,a);
+    if(!prior && reduced)put(s,k,f,reduced);
+    return;
+  }
   labels[k]=a[best];if(!prior)put(s,k,f,a);
 }
 export function drift(s,src,dst,amount){
@@ -85,7 +121,9 @@ export function drift(s,src,dst,amount){
       if(a>=0){
         const mass=f?fine[dst]:prior-fine[dst];
         const p=right[1]+(a-right[1])*v/(v+mass);
-        right[1]=p;right[3]=1-p;labels[dst]=p>=.5?right[0]:right[2];
+        labels[dst]=p>=.5?right[0]:right[2];
+        if(p<=ROUND || p>=1-ROUND)clearMix(s,dst,f);
+        else {right[1]=p;right[3]=1-p;}
         sed[src]=total-v;sed[dst]=prior+v;
         if(f){fine[src]=sed[src];fine[dst]+=v;}
         return;
@@ -141,6 +179,7 @@ export function dropFraction(s,k,f,q){
     (f?s.fineMat:s.sedMat)[k]=parts[best];
   }
   if(parts.length<=2 || remain<1e-9)clearMix(s,k,f);
+  else if(parts.length===4 && (parts[1]<=ROUND || parts[1]>=1-ROUND))compact(s,k,f,parts);
 }
 export function exportSediment(s,k,put){
   for(const f of [false,true]){

@@ -19,6 +19,7 @@ import { Scenery } from './scenery.js';
 import { Hose } from './hose.js';
 import { materialPicker } from './palette.js';
 import { scanLevel } from './earthlook.js';
+import {flowReady} from './framework/flow.js';
 import { accelerator } from './framework/kernel.js';
 import { Quality } from './framework/quality.js';
 import { LAMPS } from './lights.js';
@@ -107,7 +108,9 @@ renderer.setPixelRatio(dpr);
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 260);
 
+if(new URLSearchParams(location.search).get('benchFlow')==='1')await Promise.race([flowReady,new Promise(resolve=>setTimeout(resolve,220))]);
 const sand = new Sand(N, SIZE);
+accelerator.water=sand.nativeFlow?'wasm':'js';
 trackRegions(sand);   // painted areas lie over the sand where it is (the preserve's window moves)
 // Retire pre-site preferences without touching the versioned checkpoints.
 if (store.data.sand || store.data.extras) { store.data.sand = null; store.data.extras = null; store.save(); }
@@ -227,6 +230,13 @@ excavator.fleet = fleet;
 const crane = spawnVehicle('crane', { sand, audio, particles, fleet, dotTexture: particles.dotTexture, home: centralSpot(2.5,HOME) });
 fleet.push(crane);
 createFleet({ sand, audio, particles, terrain, fleet, dotTexture: particles.dotTexture, around: HOME, random:parkingRandom, piles, bays });
+// Prepare one fully assembled machine at a time while the intro is open.
+// Reuse these hulls for suspension and moving tool contacts.
+for(const [i,m] of fleet.entries()){
+  if(!m.prepareContacts)continue;
+  await phase(.82+.08*i/fleet.length,'Checking vehicle clearances');
+  m.prepareContacts();
+}
 const nursery=fleet.find(m=>m.kind==='bramble');
 if(nursery) nursery.meadow=new Meadow(scene,sand);
 particles.grains.setFleet(fleet);   // row 67: flung grains bounce off machine bodies from the first dig, not only after the first pour

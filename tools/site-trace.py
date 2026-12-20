@@ -14,8 +14,11 @@ args.add_argument('--seconds',type=int,default=60)
 args.add_argument('--warm',type=int,default=15)
 args.add_argument('--runs',type=int,default=1)
 args.add_argument('--auto',action='store_true')
-args.add_argument('--scenario',choices=['combined','idle','pan','water','dig','fleet','rain'],default='combined')
+args.add_argument('--scenario',choices=['combined','idle','pan','seams','water','dig','fleet','rain','remote'],default='combined')
+args.add_argument('--map',choices=['both','preserve','sandbox'],default='both')
+args.add_argument('--mode',choices=['play','simulation','draw'],default='play')
 args.add_argument('--resume',action='store_true')
+args.add_argument('--cpu',action='store_true')
 args.add_argument('--reverse',action='store_true')
 a=args.parse_args()
 try:
@@ -31,7 +34,7 @@ Thread(target=server.serve_forever,daemon=True).start()
 base='http://127.0.0.1:'+str(server.server_port)+'/'
 root=Path(a.out)
 root.mkdir(exist_ok=True,parents=True)
-script="""async ({seconds,scenario,auto})=>{
+script="""async ({seconds,scenario,auto,mode})=>{
  const e=excavate,{sand:s,world:w,fleet:f}=e,cam=e.cam,cv=document.querySelector('#game');
  const gl=cv.getContext('webgl2'),dbg=gl.getExtension('WEBGL_debug_renderer_info');
  const gpu=dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):null;
@@ -56,6 +59,7 @@ script="""async ({seconds,scenario,auto})=>{
  measure(e.terrain,'update','terrainDraw');
  measure(e.terrain,'build','meshBuild');
  measure(e.preserve?.win,'shift','tileShift');
+ measure(e.preserve?.win,'prepare','tilePrepare');
  measure(e.preserve?.win,'update','windowUpdate');
  measure(e.preserve?.win?.sites,'at','remoteLookup');
  measure(e.preserve?.store?.runoff,'sync','flowSync');
@@ -81,6 +85,7 @@ script="""async ({seconds,scenario,auto})=>{
  if(renderer){
    const submit=renderer.render.bind(renderer);
    renderer.render=(...args)=>{
+     if(mode==='simulation')return;
      const q=ext && pending.length<8 && frames.length%4===0?gl.createQuery():null;
      if(q)gl.beginQuery(ext.TIME_ELAPSED_EXT,q);
      const t=performance.now();
@@ -93,6 +98,7 @@ script="""async ({seconds,scenario,auto})=>{
      }
    };
  }
+ if(mode==='draw')w.advance=()=>true;
  const initial=f.map(m=>[m.kind,m.spec?.label,m.root.position.toArray(),m.heading]);
  const environment={viewport:[innerWidth,innerHeight],cpuThreads:navigator.hardwareConcurrency,
    memoryGB:navigator.deviceMemory??null,gpuTimer:!!ext,renderer:!!renderer,background:document.visibilityState};
@@ -115,11 +121,28 @@ script="""async ({seconds,scenario,auto})=>{
  const users=f.filter(m=>m.goTo&&!m.fixed&&!m.carrier&&m.kind!=='crane').slice(0,10);
  const seed=e.seed;
  cam.follow=null;
+ const before=e.preserve?.win.stats.slides||0;
+ if(scenario==='seams'){
+   cam.span=26;cam.view='close';
+   window.dispatchEvent(new Event('resize'));
+ }
+ const remote=[[128,96],[-96,128],[96,-144]];
  if(doing('rain'))e.weather.set('rain',true);
  let pulses=0,dug=0;
  w.use('test input',(dt,t)=>{
    const k=w.tick-tick,ts=performance.now();
    if(doing('pan')){cam.target.x=(e.preserve?74:23)*Math.sin(k/100);cam.target.z=(e.preserve?57:21)*Math.cos(k/100);}
+   if(scenario==='seams'){
+     // Pan at walking and vehicle speeds through detailed boundaries.
+     cam.target.x=(e.preserve?94:35)*Math.sin(k/420);
+     cam.target.z=(e.preserve?76:31)*Math.sin(k/300+.25);
+   }
+   if(scenario==='remote'&&e.preserve&&k%15===0){
+     for(const [x,z] of remote){
+       const site=e.preserve.win.sites.at(x,z,true);
+       if(site.inside(x,z,.6)){site.addWater(x,z,.35,.44);pulses++;}
+     }
+   }
    if(doing('water')&&k%4===0&&k<=seconds*60){
      for(let i=0;i<150;i++){
        const x=(i%15-7)*1.38,z=(Math.floor(i/15)-5)*1.64;
@@ -168,7 +191,7 @@ script="""async ({seconds,scenario,auto})=>{
    return [q(.5),q(.95),q(.99),q(1)];
  };
  const times=frames.map(x=>x.ms);
- return {environment,initial,gpu,seed,tick,ticks,elapsed,hz:ticks*1000/elapsed,pulses,dug,auto,scenario,
+ return {mode,flow:s.nativeFlow?.steps??null,slides:(e.preserve?.win.stats.slides||0)-before,environment,initial,gpu,seed,tick,ticks,elapsed,hz:ticks*1000/elapsed,pulses,dug,auto,scenario,
    frame:summarize(times),over:[34,50,100].map(n=>times.filter(t=>t>n).length),
    metrics:Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,summarize(v)])),saves,orders:[...first.values()],frames};
 }"""
@@ -178,6 +201,7 @@ with sync_playwright() as pw:
   for run in range(a.runs):
    for valley in ([True,False] if a.reverse else [False,True]):
     primary='preserve' if valley else 'sandbox'
+    if a.map not in ('both',primary) or (a.scenario=='remote' and not valley):continue
     ctx=b.new_context(viewport={'width':1152,'height':720},device_scale_factor=1)
     page=ctx.new_page()
     errs=[]
@@ -217,12 +241,20 @@ with sync_playwright() as pw:
     page.wait_for_timeout(1000*a.warm)
     assert page.evaluate('excavate.checkpoints.available')
     transactions.clear()
-    data=page.evaluate(script,{'seconds':a.seconds,'scenario':a.scenario,'auto':a.auto})
+    if a.cpu:
+     profiler=ctx.new_cdp_session(page)
+     profiler.send('Profiler.enable')
+     profiler.send('Profiler.start')
+    data=page.evaluate(script,{'seconds':a.seconds,'scenario':a.scenario,'auto':a.auto,'mode':a.mode})
     data.update(power=power,resumed=a.resume,encodeAndCommit=transactions,cpu=platform.processor(),errors=errs,platform=platform.platform(),browser=b.version,map=primary,version=page.locator('#build-badge').text_content(),warmup=a.warm)
-    output=root/(primary+('-resume' if a.resume else '')+'-'+str(a.seed)+'-'+a.scenario+('-auto' if a.auto else '-locked')+'-'+str(run)+'.json')
+    output=root/(primary+('-resume' if a.resume else '')+'-'+str(a.seed)+'-'+a.scenario+('-auto' if a.auto else '-locked')+'-'+a.mode+'-'+str(run)+'.json')
+    if a.cpu:
+     trace=profiler.send('Profiler.stop')['profile']
+     output.with_suffix('.cpuprofile').write_text(json.dumps(trace),encoding='utf8')
     output.write_text(json.dumps(data),encoding='utf8')
     print(primary,data['frame'],round(data['hz'],2),data['over'],data['pulses'],len(data['saves']),len(errs),flush=True)
     ctx.close()
+    if valley and a.scenario=='seams' and a.mode!='draw':assert data['slides']>0,'No terrain boundary crossed'
  finally:
   b.close()
   server.shutdown()

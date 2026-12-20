@@ -18,7 +18,7 @@ const FILES = [
   './src/subsoil.js',
   './src/supplies.js',
   './media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/framework/vehicle-profiles.js','./src/framework/hitch.js','./src/rig.js','./src/machines/atlas.js','./src/workzone.js','./src/dispatch.js','./src/framework/schedule.js','./src/fieldorders.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
-  './src/framework/terrain.wasm', './src/framework/kernel.js',
+  './src/framework/flow.wasm','./src/framework/flow.js','./src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/strata.js',
   './media/ground/asphalt_01_Diffuse.webp',

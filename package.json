@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test tests/*.mjs",
     "dev": "vite",
+    "flow": "rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -C opt-level=3 -C panic=abort -C strip=symbols native/flow.rs -o src/framework/flow.wasm",
     "kernel": "rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -C opt-level=3 -C panic=abort -C strip=symbols native/terrain.rs -o src/framework/terrain.wasm",
     "compile": "tsc",
     "build": "node tools/motion-profiles.mjs && tsc && vite build && node tools/offline.mjs",

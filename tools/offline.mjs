@@ -2,7 +2,7 @@
 // from Vite's actual output, including lazy chunks.
 import {cpSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-for(const name of ['sounds','icons','media','vendor','manifest.webmanifest','src/framework/terrain.wasm','BUILD.txt'])
+for(const name of ['sounds','icons','media','vendor','manifest.webmanifest','src/framework/terrain.wasm','src/framework/flow.wasm','BUILD.txt'])
   cpSync(name,'dist/'+name,{recursive:true});
 // Keep the manifest at the scope root so start_url and icons resolve there.
 writeFileSync('dist/index.html', readFileSync('dist/index.html','utf8')

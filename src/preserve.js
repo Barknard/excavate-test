@@ -106,7 +106,10 @@ export class Preserve {
         if (main.inside(p.x,p.z,5) || m.sand !== main) return up(dt,time);
         const step = m.steps?.[0];
         const working = m.state === 'working' || m.state === 'digging' ||
-          (step && (step.k !== 'drive' || step.work)) || m.orders?.length;
+          (step && (step.k !== 'drive' || step.work)) ||
+          // A queued drive needs no local soil. Work will acquire the
+          // patch when its tool actually becomes active.
+          (!step && m.orders?.length && !m.orders[0]?.go);
         if (!working) return up(dt,time);
         // Prefer the point of contact when the machine straddles a chunk edge.
         const t = m.target;

@@ -11,7 +11,7 @@ import { legsFor, routeSearch } from '../nav.js';
 import { areaFeel } from '../travel.js';
 import { settle, settled, takenBy, overlapAt, blocked, traffic, bump, backOff, sideStep, clearOf, clearDestination, askAside, takeGiveWay, passGiveWay, standoff, moved as movedNow } from '../contact.js';
 import { Ride, Heft, rut, wade } from '../ride.js';
-import { gridOf, solidsOf } from '../hull.js';
+import { gridOf, solidsOf, hullsOf } from '../hull.js';
 import { Region, strokeOf, alongStroke } from '../region.js';
 import { DIGGERS, recruit, letGo, freshPart } from '../team.js';
 import { strainStep } from './strain.js';
@@ -23,12 +23,13 @@ import { HEFT, MAX_TAPS, WAKE_GO, NAP_AFTER, SLEEP_AFTER, ZERO_END, clamp, clipL
 const UNDER = new Map();
 function underGrid(m) {
   if (!m.root) return null;
-  if (UNDER.has(m.kind)) return UNDER.get(m.kind);
+  const id=m.spec?.motion?.id||m.kind;
+  if (UNDER.has(id)) return UNDER.get(id);
   const [hs, ts] = solidsOf(m);
-  if (!hs.includes(m.root)) { UNDER.set(m.kind, null); return null; }
+  if (!hs.includes(m.root)) { UNDER.set(id, null); return null; }
   m.root.updateMatrixWorld(true);
   const g = gridOf(m.root, new Set([...hs.filter((o) => o !== m.root), ...ts.map(([, o]) => o)]), 0.2, true) || null;
-  UNDER.set(m.kind, g);
+  UNDER.set(id, g);
   return g;
 }
 
@@ -54,6 +55,17 @@ const DRAG_LOAD = 1.5;
 const PAD_SPREAD = 0.6, PAD_TRAVEL = 0.45, PAD_ICE = 0.5;
 
 export class Machine {
+  // Once assembly is complete, the chassis contact grid can also drive
+  // underbody clearance. Build it before an entire crew wakes in one tick.
+  prepareContacts(){
+    const key=this.spec?.motion?.id||this.kind;
+    const chassis=hullsOf(this).find(h=>h.obj===this.root);
+    UNDER.set(key,chassis?.g||null);
+    if(this.ride){
+      this.ride.setUnder(chassis?.g||null);
+      this.underSet=true;
+    }
+  }
   constructor(opts, spec) {
     const { sand, audio, particles, terrain, home, fleet, dotTexture } = opts;
     this.sand = sand; this.audio = audio; this.particles = particles; this.terrain = terrain || null;

@@ -33,6 +33,7 @@ export const BLOCK = 16;
 const DOUBLE_FIELDS = ['ox', 'oz', 'bound', 'roughOff', 'seaLevel', 'seaIn', 'seaOut', 'maxD', 'maxU', 'poured', 'soaked', 'dried', 'lost', 'waterTotal', 'moistTotal', 'lastMoved', 'sedOut', 'seeped', 'dryMul'];
 
 // The kinds of ground and all their numbers live in materials.js (the one material table).
+import {allocateFlow} from './framework/flow.js';
 import { fillTerrain } from './framework/kernel.js';
 import { Layers } from './framework/earth.js';
 import { GROUND, KIND, feelOf, packEase, GRADES, depositShape, depositWeight, strengthAt, cuttingEffort, stoneKind } from './materials.js';
@@ -318,15 +319,16 @@ export class Sand {
     this.layers = new Layers(this);
     this.ox = 0; this.oz = 0; this.bound = size / 2; this.far = null;
     const N = n * n;
-    this.h = new Float32Array(N);
+    const flow=this.nativeFlow=allocateFlow(n);
+    this.h = flow?.h??new Float32Array(N);
     this.m = new Float32Array(N);
-    this.w = new Float32Array(N);
-    this.wd = new Float32Array(N); // water scratch (outflow scale per cell)
+    this.w = flow?.w??new Float32Array(N);
+    this.wd = flow?.wd??new Float32Array(N); // water scratch (outflow scale per cell)
     this.nb = Math.ceil(n / BLOCK);
     // water flow: velocity and flux on the edge to the +x / +z neighbour, cell-centred velocity for drawing,
     // and the pinch of sand the water is carrying
-    this.ux = new Float32Array(N); this.uz = new Float32Array(N);
-    this.fx = new Float32Array(N); this.fz = new Float32Array(N);
+    this.ux = flow?.ux??new Float32Array(N); this.uz = flow?.uz??new Float32Array(N);
+    this.fx = flow?.fx??new Float32Array(N); this.fz = flow?.fz??new Float32Array(N);
     this.vx = new Float32Array(N); this.vz = new Float32Array(N);
     this.sed = new Float32Array(N);
     this.mat = new Uint8Array(N);     // kind of ground on top (index into GROUND)
@@ -341,13 +343,13 @@ export class Sand {
     // water slower, is a little firmer to drive on and looks a touch smoother and darker.
     this.pack = new Uint8Array(N).fill(PACK_MID);
     // how soft each cell's ground is (roughAt x 255): fixed to the world, refilled when the preserve's window moves
-    this.rough = new Uint8Array(N);
+    this.rough = flow?.rough??new Uint8Array(N);
     this.roughOff = 0;                // the preserve shifts the softness field by its seed (roughSeed), so every world's differs
     this.grit = new Uint8Array(N);    // small-scale unevenness of how steep loose stuff stands (see gritAt)
     this.fillRough(0, 0, n, n);
     // the beach: 255 marks the sea strip (its water is held at seaLevel); otherwise the least moisture the cell keeps
     // (x 1/254), so the sand by the water stays wet. seaLevel: the sea's surface (-1: no sea).
-    this.shore = new Uint8Array(N);
+    this.shore = flow?.shore??new Uint8Array(N);
     // the Nature Preserve's rock (preserve.js sets it): the height of the rock's top under each cell. Rock holds any
     // slope, so only the loose ground above it can slide. null in the sandbox (no rock anywhere).
     this.rock = null;
@@ -852,6 +854,9 @@ export class Sand {
     this.depositSediment(k, this.sed[k]-f, f);
   }
   cover(k, g, a) {
+    // Height is accounted by the caller. A trace below the sediment
+    // precision floor cannot replace an existing, measurable surface film.
+    if(!(a>1e-12))return;
     // Roots tear free on transport. Only the turf brush establishes sod.
     if (g===KIND.grass) g=KIND.soil;
     if (g===KIND.asphaltemulsion && a>=GROUND_LAYER) this.layers.films.set(this.layers.key(k),this.layers.seconds);
@@ -2294,15 +2299,47 @@ export class Sand {
     // time whenever the water did something new (a pour, a fast run), about 1 ms a frame on average (draws.mjs TIME)
     const C = this.wcon, fDry = this.fDry;
     C[0] = gdt; C[1] = cf; C[2] = umax; C[3] = lin; C[4] = visc; C[5] = rest; C[6] = fric; C[7] = thin;
+    let solver=this.nativeFlow;
+    // A replaced field (for example an independent test fixture) must
+    // never leave the solver advancing a stale copy of that field.
+    if(solver){
+      if(solver.h!==this.h || solver.w!==this.w || solver.wd!==this.wd ||
+          solver.ux!==this.ux || solver.uz!==this.uz || solver.fx!==this.fx ||
+          solver.fz!==this.fz || solver.rough!==this.rough || solver.shore!==this.shore)
+        solver=null;
+      else {
+        solver.steps++;
+        if(this.logDrag)solver.logs.set(this.logDrag);
+      }
+    }
     for (let s = 0; s < nsub; s++) {
       // 2a. accelerate each edge by the surface slope, damp it, and find the water it wants to carry.
       // Blocks run in ascending order, so when a cell is reached its left and lower edges are already
       // done and the share of its water it may give away can be worked out at once.
-      for (let q = 0; q < L; q++) { const o = q * 6; if (wr[o] < wr[o + 1]) this.wFlowBlock(C, wr[o], wr[o + 1], wr[o + 2], wr[o + 3], wr[o + 4], wr[o + 5], list[q]); }
+      if(solver){
+        for(let q=0;q<L;q++){
+          const o=q*6,b=list[q],i0=wr[o],i1=wr[o+1],j0=wr[o+2],j1=wr[o+3];
+          if(i0>=i1)continue;
+          const full=(i0%B===0 && j0%B===0 && i1===Math.min(i0+B,n) && j1===Math.min(j0+B,n));
+          const flags=wr[o+4]+2*wr[o+5]+(full?4:0)+(this.logDrag?8:0);
+          const mask=solver.flow(n,i0,i1,j0,j1,flags,gdt,cf,umax,lin,visc,rest,fric,thin);
+          if(mask===-2){
+            this.wFlowBlock(C,i0,i1,j0,j1,wr[o+4],wr[o+5],b);
+            solver.rows[b]=65535;
+          }else{
+            solver.rows[b]=mask<0?0:mask;
+            fDry[b]=mask<0?1:0;
+          }
+        }
+      }else for (let q = 0; q < L; q++) { const o = q * 6; if (wr[o] < wr[o + 1]) this.wFlowBlock(C, wr[o], wr[o + 1], wr[o + 2], wr[o + 3], wr[o + 4], wr[o + 5], list[q]); }
       // 2c. move the water (and any sand it carries) across the edges
       // (a block whose flow found it dry through and through has no water to move: fDry, see wFlowBlock)
       const lastSub = s === nsub - 1;
-      for (let q = 0; q < L; q++) { const o = q * 6; if (wr[o] < wr[o + 1] && !fDry[list[q]]) this.wMoveBlock(list[q], wr[o], wr[o + 1], wr[o + 2], wr[o + 3], lastSub); }
+      for(let q=0;q<L;q++){
+        const o=q*6,b=list[q],rows=solver?solver.rows[b]:65535;
+        if(rows && wr[o]<wr[o+1] && !fDry[b])
+          this.wMoveBlock(b,wr[o],wr[o+1],wr[o+2],wr[o+3],lastSub,rows);
+      }
     }
     const sb = this.sedBlock;
     // Mix neighbouring suspended concentrations on alternate tiles.
@@ -2405,7 +2442,16 @@ export class Sand {
       allDry = false;
       let mkc = -1;   // the lumps under the next cell, worked out already for the edge to it
       for (let i = iS, k = j * n + iS; i < iE; i++, k++) {
-        const wk = w[k], hk = h[k], sk = hk + wk;
+        const wk=w[k];
+        // A face can transport at most the upstream depth above the higher
+        // of its two beds. When both sides are below the film threshold,
+        // even a steep slope cannot produce flux. Clear stale momentum but
+        // leave the film for infiltration, sediment and rain routing.
+        if(wk<=W_FILM && (i>=iLast || w[k+1]<=W_FILM) && (j>=jLast || w[k+n]<=W_FILM)){
+          ux[k]=uz[k]=fx[k]=fz[k]=0;
+          sc[k]=1;mkc=-1;continue;
+        }
+        const hk = h[k], sk = hk + wk;
         // the small lumps act on shallow water as a little extra height under it, fading out as it deepens. It is
         // each cell's own (not shared by an edge), so still water can come to rest against it instead of
         // circling for ever (a pool behind a dam stays calm, and stays put)
@@ -2414,7 +2460,7 @@ export class Sand {
         mkc = -1;
         if (i < iLast) {
           const k2 = k + 1, w2 = w[k2];
-          if (wk < W_DRY && w2 < W_DRY) { ux[k] = 0; fx[k] = 0; }
+          if (wk <= W_FILM && w2 <= W_FILM) { ux[k] = 0; fx[k] = 0; }
           else {
             const h2 = h[k2], s2 = h2 + w2, bed = hk > h2 ? hk : h2;
             let ds = sk - s2, u = ux[k];
@@ -2442,7 +2488,7 @@ export class Sand {
         } else { ux[k] = 0; fx[k] = 0; }
         if (j < jLast) {
           const k2 = k + n, w2 = w[k2];
-          if (wk < W_DRY && w2 < W_DRY) { uz[k] = 0; fz[k] = 0; }
+          if (wk <= W_FILM && w2 <= W_FILM) { uz[k] = 0; fz[k] = 0; }
           else {
             const h2 = h[k2], s2 = h2 + w2, bed = hk > h2 ? hk : h2;
             let ds = sk - s2, u = uz[k];
@@ -2500,7 +2546,7 @@ export class Sand {
   }
 
   // 2c of stepWater for one block: move the water (and any sand it carries) across its edges
-  wMoveBlock(b, iS, iE, jS, jE, collectFalls = false) {
+  wMoveBlock(b, iS, iE, jS, jE, collectFalls = false, rows=65535) {
     const n = this.n, nb = this.nb, dx = this.dx, hs = this.size * 0.5, ox = this.ox, oz = this.oz;
     const h = this.h, w = this.w, ux = this.ux, uz = this.uz, fx = this.fx, fz = this.fz, sc = this.wd;
     const sed = this.sed, sedMat = this.sedMat, act = this.act, wdirty = this.wdirty;
@@ -2511,6 +2557,7 @@ export class Sand {
     const bi = b % nb, bj = (b / nb) | 0;
     let moved = 0, sedMoved = 0;
     for (let j = jS; j < jE; j++) {
+      if(!(rows & (1<<(j-jS))))continue;
       for (let i = iS, k = j * n + iS; i < iE; i++, k++) {
         let f = fx[k];
         if (f !== 0) {

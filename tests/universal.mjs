@@ -285,3 +285,40 @@ test('hook sweeps see trailer and cab as separate heights, including an articula
   assert.equal(footprintHit(a,b),false);
   assert.equal(footprintHit(a,{...b,yaw:Math.PI/2}),true);
 });
+
+test('roundoff cannot erase a measurable surface film or spread phantom minerals',()=>{
+  const s=ground(),k=s.cellAt(0,0),next=k+1;
+  s.mat[k]=KIND.soil;s.under[k]=KIND.clay;s.top[k]=.37;
+  s.cover(k,KIND.sand,.00294);
+  s.cover(k,KIND.gravel,2.37e-96);
+  assert.equal(s.freshMat[k],KIND.sand);
+  near(s.fresh[k],.00294,1e-8);
+  s.cover(k,KIND.sand,.0031);
+  assert.equal(s.mat[k],KIND.sand);
+  assert.equal(s.under[k],KIND.soil);
+  near(s.top[k],.00604,1e-8);
+  s.sed[k]=.075;s.sedMat[k]=KIND.sand;
+  s.layers.mixes.set(2*s.layers.key(k),[KIND.sand,1,KIND.gravel,-2.7e-65,KIND.cobbles,6.1e-97]);
+  s.moveSed(k,next,.025);
+  assert.equal(s.layers.mixes.size,0);
+  assert.equal(s.sedMat[next],KIND.sand);
+  near(s.sed[k]+s.sed[next],.075,1e-7);
+});
+test('real trace minerals stay distinct during repeated cross-cell exchanges',()=>{
+  const s=ground(),k=s.cellAt(0,0),d=k+1;
+  for(const cell of [k,d])s.suspend(cell,.125,KIND.sand);
+  s.suspend(k,.000001,KIND.gravel);
+  for(let i=0;i<1000;i++){
+    s.moveSed(k,d,.015625);
+    s.moveSed(d,k,.015625);
+  }
+  for(const row of s.layers.mixes.values()){
+    let sum=0;
+    for(let j=1;j<row.length;j+=2){assert.ok(row[j]>0 && row[j]<1);sum+=row[j];}
+    near(sum,1,1e-12);
+  }
+  const amounts=new Float64Array(GROUND.length);
+  for(const cell of [k,d])exportSediment(s,cell,(g,v)=>amounts[g]+=v);
+  near(amounts[KIND.sand],.25,1e-7);
+  near(amounts[KIND.gravel],.000001,2e-11);
+});
