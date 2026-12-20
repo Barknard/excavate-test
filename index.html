@@ -555,7 +555,7 @@
     if(!('serviceWorker' in navigator))return;
     const sw=navigator.serviceWorker,previous=sw.controller;
     if(!previous)return;
-    const current=new URL('./sw.js?release=215',location.href).href;
+    const current=new URL('./sw.js?release=216',location.href).href;
     if(previous.scriptURL!==current && navigator.onLine){
       window.__loadStep?.(.03,'Updating the test build');
       await new Promise(done=>{
@@ -575,7 +575,7 @@
     }
     sw.addEventListener('controllerchange',offer,{once:true});
     window.checkRelease=()=>{
-      if(navigator.onLine&&!document.getElementById('build-badge')?.textContent.startsWith('b20.3.3 '))offer();
+      if(navigator.onLine&&!document.getElementById('build-badge')?.textContent.startsWith('b20.3.4 '))offer();
     };
   })();
 </script>
