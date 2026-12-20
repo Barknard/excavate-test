@@ -138,12 +138,14 @@ async (e,options)=>{
       }
     }
   }
-  if(suites.some(s=>['shuttle','cycle','collect'].includes(s))){
-    const collect=suites.includes('collect'),cycle=collect||suites.includes('cycle');
-    const {discharge}=await import('./src/framework/cargo.js');
+  if(suites.some(s=>['shuttle','cycle','collect','interrupt','return'].includes(s))){
+    const resume=suites.includes('return'),interrupt=resume||suites.includes('interrupt'),collect=suites.includes('collect'),cycle=collect||suites.includes('cycle');
+    const {discharge,roomFor}=await import('./src/framework/cargo.js');
+    const {GROUND}=await import('./src/materials.js');
     const dumpers=all.filter(t=>t.kind==='dumptruck');
     for(const m of all.filter(t=>t.kind==='loader'||!collect&&t.kind==='skidsteer')){
-      for(const truck of dumpers)for(const side of [1,-1])for(const bend of collect?[0,1]:(truck.trailer?[0,.75]:[0])){
+      for(const truck of dumpers)for(const side of [1,-1])for(const bend of collect?[0,1]:(truck.trailer&&!interrupt?[0,.75]:[0])){
+        const full=interrupt&&side===-1;
         F.splice(0,F.length,m,truck);
         F.mind.routes.clear();s.h.fill(4);
         for(const o of F){
@@ -161,6 +163,10 @@ async (e,options)=>{
         truck.root.position.x+=tx-b.x;truck.root.position.z+=tz-b.z;align();
         const L=m.spec.L,a=m.root.position;
         m.armA=L.C[0];m.tilt=L.C[1];m.animate(.5);
+        if(full)truck.receive(roomFor(truck,GROUND,truck.capacity,2,.12)-4,.12,2);
+        const home={x:truck.root.position.x,z:truck.root.position.z,face:truck.heading};
+        const existing=truck.load;
+        let interruptedAt=null;
         let start=0;truck.helpT=0;truck.waitsFor=truck.atHelper=truck._loadingBay=null;
         if(!truck.canReceive())throw Error('Missing receiver '+truck.kind);
         if(cycle){
@@ -189,6 +195,11 @@ async (e,options)=>{
         const frames=collect?6900:3600;
         for(let j=0;j<frames;j++){
           const x=a.x,z=a.z,h=m.heading;
+          if(interrupt && !full && aimed>start*.22 && interruptedAt==null){
+            interruptedAt=aimed;
+            truck.goTo({x:truck.root.position.x,z:truck.root.position.z+10});
+          }
+          if(interruptedAt!=null)truck.update(1/60,frame/60);
           F.mind.beginFrame(5);m.update(1/60,++frame/60);
           if(cycle){
             truck.update(1/60,frame/60);
@@ -211,11 +222,55 @@ async (e,options)=>{
           if(!m.steps.length&&!m.target)break;
         }
         for(let j=0;j<75;j++)m.particles.grains.update(1/60);
-        const portion=start?truck.load/start:0;grains.pourLoad=pour;
+        const portion=start?(truck.load-existing)/start:0;grains.pourLoad=pour;
+        let resumed=false,second=0,received=0;
+        const held=m.load,paused=!!m.transferHold;
+        if(resume && paused){
+          // A stationary truck gains capacity after a controlled discharge,
+          // or drives back to its original bay after pulling away.
+          if(full)discharge(truck,truck.load,v=>v);
+          const before=truck.load;
+          let returning=full;
+          for(let j=0;j<4800;j++){
+            F.mind.beginFrame(5);
+            if(!returning && truck.state==='ready'){
+              truck.goTo(home);
+              returning=true;
+            }
+            if(!full)truck.update(1/60,frame/60);
+            m.update(1/60,++frame/60);
+            F.mind.scheduled=false;
+            m.particles.grains.update(1/60);
+            if(!m.transferHold)resumed=true;
+            if(j%30===0)trace.push([(frameEnd+j)/60,a.x,a.z,m.heading,m.armA,m.load,truck.load,m.drive?.ri,truck.root.position.x,truck.root.position.z,truck.heading,truck.towAngle]);
+            second=j/60;
+            if(resumed&&!m.steps.length&&!m.target)break;
+          }
+          for(let j=0;j<75;j++)m.particles.grains.update(1/60);
+          received=(truck.load-before)/held;
+        }
         const endBed=truck.bedWorld(),drift=Math.hypot(endBed.x-tx,endBed.z-tz);
         rows.push({id:[m.kind,truck.spec.label,side,bend].join(' '),first,changes,rev,dist,hit,dump,portion,
-          drift,spread,aimed,firstTip,lastTip,start,left:start?m.load/start:0,time:frameEnd/60,trace,ok:portion>.94&&(collect?drift>2:drift<.15)&&first===(cycle?1:-1)&&changes<=(cycle?3:2)&&hit===0&&dump?.[4]<.1&&frameEnd<frames-1});
+          drift,spread,aimed,firstTip,lastTip,start,interruptedAt,left:start?m.load/start:0,time:frameEnd/60,trace,
+          resumed,second,received,held,
+          ok:resume?paused && held>start*.2 && resumed && !m.transferHold && received>.94 && second<79 &&
+            Math.abs(aimed+held+spread-start)<.001:interrupt?paused && m.load>start*.2 && aimed>0 && (full||aimed===interruptedAt) && hit===0 &&
+            Math.abs(aimed+m.load+spread-start)<.001 && frameEnd<frames-1:portion>.94&&(collect?drift>2:drift<.15)&&first===(cycle?1:-1)&&changes<=(cycle?3:2)&&hit===0&&dump?.[4]<.1&&frameEnd<frames-1});
         m.helping=null;
+      }
+      if(resume){
+        const truck=F[1],a=m.root.position;
+        discharge(m,m.load,v=>v);
+        const held=m.takeGrain(.23,.12,2);
+        const hold={truck,spot:{x:0,z:2},left:0,ready:true};
+        m.transferHold=hold;
+        m.readyTick(.1);
+        rows.push({id:m.kind+' small remainder',ok:held>0 && held<.5 && !m.transferHold && m.steps.length>0});
+        m.stopNow();m.steps.length=0;m.state='ready';
+        m.transferHold=hold;
+        const accepted=m.goTo({x:a.x,z:a.z+5});
+        rows.push({id:m.kind+' override',ok:accepted && !m.transferHold && m.target?.go && m.load===held});
+        m.stopNow();
       }
     }
   }

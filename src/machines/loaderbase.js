@@ -11,7 +11,7 @@ import {planRoute} from '../nav.js';
 import { standOff } from '../contact.js';
 import { ST, Y, YD, box, clamp, cyl, ease, lerp, loadKind, loadLook, mats, pin, pointInPolygon, profile, wrapAngle } from './kit.js';
 import { LIM, Machine, _w } from './machine.js';
-import { partLocal } from '../grains.js';
+import { partLocal, GRAIN_VOL } from '../grains.js';
 import { LoadHeap, shellFloor, stepBucket, dice } from '../loadheap.js';
 import { anyNear, boxPoints, liftFor } from '../hull.js';
 import { groundLift } from '../tooldepth.js';
@@ -100,6 +100,10 @@ export class LoaderBase extends Machine {
       this.work = 0.6;
       return 0.55;
     } };
+  }
+  startOrder(o){
+    this.transferHold=null;
+    super.startOrder(o);
   }
   plan(o) {
     const L = this.spec.L;
@@ -278,15 +282,15 @@ export class LoaderBase extends Machine {
     const S = sandSpots(F, this.sand);
     return S[(this.dropN = (this.dropN || 0) + 1) % S.length];
   }
-  planDump(o, again = false) {
+  planDump(o, again = false, receiver = null) {
     const L = this.spec.L;
     // nothing in the bucket (the spot was already dug out): just back out of the pile
     const out = !again && this.spec.steer !== 'wheel';
-    if (this.load < 0.5) { if (out) this.steps.unshift(this.straight(-L.back)); return; }
+    if (this.load <= 1e-7 || (!receiver && this.load < GRAIN_VOL)) { if (out) this.steps.unshift(this.straight(-L.back)); return; }
     // the machine it is helping first; any hauler close by for a loader (or a skid steer with a truck on its team)
     const mate = this.helping && this.helping.canReceive && this.helping.canReceive() ? this.helping : null;
     // (a Fill order from the job ring, o.fill, always tips at its o.dumpAt, never into a truck)
-    const truck = mate || (!o.fill && (L.truck || this.haulMate) ? this.findHauler(12, 4) : null);
+    const truck = receiver || mate || (!o.fill && (L.truck || this.haulMate) ? this.findHauler(12, 4) : null);
     const steps = [];
     if (!truck && !o.fill && !again && truckComing(this)) {
       // a truck of its team is on its way: back out and wait with the full bucket rather than tip it on the ground,
@@ -301,6 +305,7 @@ export class LoaderBase extends Machine {
       return;
     }
     if (truck) {
+      this.transferHold=null;
       // (row 78: each bucketful tipped at its own place along the bed, fore or aft of the middle)
       if (!again) newBedSpot(this, 0.6);
       const B = bedSpot(this, truck, this._bs || (this._bs = { x: 0, y: 0, z: 0 }), false);
@@ -338,7 +343,12 @@ export class LoaderBase extends Machine {
         return truck.canReceive() && Math.hypot(v.x-B.x,v.z-B.z)<.55 &&
           Math.abs(wrapAngle(bedHeading(truck)-bodyH))<.08;
       };
-      const hold=()=>this.fleet?.tell?.('Loader waiting for a clear, stationary bed.',this);
+      const hold=()=>{
+        // Keep the loose material aboard until the receiver is safely
+        // back in reach or the player gives a new job.
+        this.transferHold={truck,spot:{x:o.x,z:o.z},left:1,ready:!truck.canReceive()};
+        this.fleet?.tell?.('Load held · Bring a stationary truck with room back alongside.',this);
+      };
       let tries=0;
       const nose={k:'call',fn(){
         const p=this.root.position;
@@ -353,7 +363,7 @@ export class LoaderBase extends Machine {
             {k:'call',fn(){
               const [off,depth]=this.toLocal(B.x,B.z);
               if(sameBed() && Math.abs(off)<.42 && Math.abs(depth-reach)<.16 &&
-                Math.abs(wrapAngle(hd-this.heading))<.1)this.steps.unshift(this.dumpStep(truck));
+                Math.abs(wrapAngle(hd-this.heading))<.1)this.steps.unshift(this.dumpStep(truck,sameBed,hold));
               else hold();
             }});
         }else if(tries++<1 && sameBed())this.steps.unshift(stage(),nose);
@@ -453,14 +463,48 @@ export class LoaderBase extends Machine {
     return steps;
   }
 
-  dumpStep(truck) {
+  readyTick(dt){
+    const hold=this.transferHold;
+    if(!hold)return;
+    if(this.load<=1e-7 || this.parked || this.parkWanted){this.transferHold=null;return;}
+    this.idle=0;
+    hold.left-=dt;
+    if(hold.left>0)return;
+    hold.left=.6;
+    const t=hold.truck;
+    if(!t.canReceive()){hold.ready=true;return;}
+    const b=t.bedWorld(),p=this.root.position;
+    if(Math.hypot(p.x-b.x,p.z-b.z)>12){hold.ready=true;return;}
+    // A blocked staging point must not start an endless retry loop.
+    // An intervening departure / return makes a fresh attempt useful.
+    if(!hold.ready)return;
+    this.target=hold.spot;
+    this.planDump(hold.spot,true,t);
+    this.state='working';this.t=0;
+  }
+
+  dumpStep(truck,sameBed,hold) {
     const L = this.spec.L;
     return { k: 'anim', dur: 1.4, fn(k, dt, s) {
+      if(s.abortTilt!=null){
+        this.tilt=lerp(s.abortTilt,L.H[1],ease(k));return .35;
+      }
       if (s.from === undefined) s.from = this.tilt;
       this.tilt = lerp(s.from, L.dumpTilt, ease(k / 0.45));
       this.work = 0.5;
       if (k > 0.3 && this.load > 0) {
         let want = this.capacity * dt / (s.dur * 0.55);
+        if(truck && sameBed){
+          // Count grains in flight and the fractional amount accumulated
+          // by pourLoad. No new grains leave after the receiver departs.
+          const spare=roomFor(truck,GROUND,truck.capacity,this.loadMat,this.loadMoist)-
+            (truck.incoming||0);
+          if(!sameBed() || spare+1e-7<Math.min(GRAIN_VOL,this.load)){
+            this._gOwe=0;hold();s.abortTilt=this.tilt;s.dur=.6;s.t=0;
+            return .25;
+          }
+          want=Math.max(0,Math.min(want,spare-(this._gOwe||0)));
+        }
         const [lz, ly] = this.lipLocal(this.armA, this.tilt);
         const P = this.local((simDice() - 0.5) * L.width * 0.8, lz - 0.1), px = P.x, pz = P.z;
         const y = this.root.position.y + ly;
@@ -489,8 +533,8 @@ export class LoaderBase extends Machine {
     emptyAt(this,clamp(P.x, -LIM - 1, LIM + 1), clamp(P.z, -LIM - 1, LIM + 1), this.spec.L.width * 0.3);
   }
   onJobDone() { this.dockWith = null; }
-  onSleep() { this.dockWith = null; }
-  onStop() { this.dockWith = null; this.steps.push(this.poseStep(this.spec.L.C, 0.6)); }
+  onSleep() { this.transferHold=null;this.dockWith = null; }
+  onStop() { this.transferHold=null;this.dockWith = null; this.steps.push(this.poseStep(this.spec.L.C, 0.6)); }
 
   positionArm(){
     this.arms.rotation.x=-this.armA;
