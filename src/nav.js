@@ -3,7 +3,7 @@
 // The moves copy Machine.moveBy (articulated carriers pivot at the drive axles in both gears),
 // so a planned route replays on the sand the way it was planned.
 import { HITCH } from './framework/hitch.js';
-import { backingPaths, dockPaths, trailerYaw, throughPaths, driveCost } from './rig.js';
+import { backingPaths, dockPaths, parkingPaths, tangentPaths, trailerYaw, throughPaths, driveCost } from './rig.js';
 import { feet, obstacleDiscs, overlapAt, canPullOver } from './contact.js';
 import { moverOf } from './ground.js';
 import { onFresh, freshCells } from './machines/pump.js';   // (row 48) concrete still setting
@@ -102,8 +102,8 @@ export function planRoute(m, goal, opts = {}) {
 export const navStats = { n: 0, found: 0, partial: 0, none: 0, flips: 0, flipsPartial: 0, len: 0, lenPartial: 0, gain: 0 };
 export function* routeSearch(m, goal, opts = {}) {
   const S = m.spec, R = S.turnR, pivot = S.pivot || 0, lim = opts.lim;
-  const p = m.root.position;
-  const tol = Math.max(0.3, goal.tol || 0.3);
+  const p = opts.from || m.root.position, initialHeading=opts.from?.h??m.heading;
+  const tol = goal.parking ? goal.tol : Math.max(0.3, goal.tol || 0.3);
   // every other machine's footprint, the crane's footing and the big props as circles (contact.js), a little wider than
   // when driving so routes keep a sensible gap; the machine's own footprint as it is now (a low bucket included)
   const obs = obstacleDiscs(m);
@@ -229,6 +229,7 @@ export function* routeSearch(m, goal, opts = {}) {
       return Math.hypot(x - Math.sin(h) * reach - gx, z - Math.cos(h) * reach - gz) < tol;
     }
     if (Math.hypot(x - gx, z - gz) >= tol) return false;
+    if (goal.parking) return Math.abs(wrap(face-h))<.052;
     if (face !== undefined) return dir > 0 && Math.abs(wrap(face - h)) < 0.25;
     return true;
   };
@@ -317,7 +318,7 @@ export function* routeSearch(m, goal, opts = {}) {
   // ground that slows wheels (mud, snow, soft or steep) costs extra, so a wheeled route bends round it (foreman.js)
   const F = m.fleet && m.fleet.foreman;
   const GC = opts.groundCost !== undefined ? opts.groundCost : F ? F.groundCost(m) : null;
-  const start = { x: p.x, z: p.z, h: m.heading, g: 0, f: 0, dir: 0, k: 0, d: 0, run: 0, up: null, pen: pen(p.x, p.z, m.heading) };
+  const start = { x: p.x, z: p.z, h: initialHeading, g: 0, f: 0, dir: 0, k: 0, d: 0, run: 0, up: null, pen: pen(p.x, p.z, initialHeading) };
   if(rig){
     start.bend=wrap(m.heading-m.towAngle);
   }
@@ -425,6 +426,15 @@ export function* routeSearch(m, goal, opts = {}) {
         best=c;bestH=heur(c.x,c.z,c.h,c.bend);
         break;
       }
+    }
+  }
+  if(!rig && goal.parking && !goalTaken){
+    const options=[...parkingPaths(start,goal,R),...tangentPaths(start,goal,R,pivot)];
+    options.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
+    for(const path of options){
+      if(driveCost(path,R)>Math.max(5.5*R,2*bestH+4))continue;
+      if(opts.sliceMs&&clock()>=until){yield null;until=clock()+opts.sliceMs;}
+      if((found=replay(start,path)))break;
     }
   }
   const passing=best!==start;
@@ -562,6 +572,13 @@ export function* routeSearch(m, goal, opts = {}) {
     if(through && !goalTaken && n!==start && (exp%29===0 || (exp<60 && exp%7===0)) && hh<100){
       for(const path of throughPaths(n,goal,rig,pivot,R,false)){
         if(driveCost(path,R)>hh+1.9*R)continue;
+        if((found=replay(n,path)))break;
+      }
+      if(found)break;
+    }
+    if(goal.parking && !rig && n!==start && (exp<30||exp%13===0)){
+      for(const path of tangentPaths(n,goal,R,pivot)){
+        if(driveCost(path,R)>hh+3.4*R)continue;
         if((found=replay(n,path)))break;
       }
       if(found)break;

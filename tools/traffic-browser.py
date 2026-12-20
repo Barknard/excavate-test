@@ -3,12 +3,12 @@ from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 import sys
-# python tools/traffic-browser.py . [yard|flat|offscreen|yield|cross|aim] from the repo root.
+# python tools/traffic-browser.py . [yard|flat|offscreen|yield|cross|aim|parking] from the repo root.
 # Yard preserves the depot. Other tests isolate traffic, aiming or distance.
 # Run local source to include real contacts, steering, suspension and jobs.
 if len(sys.argv)==1:sys.argv.append('.')
 suite=sys.argv[2] if len(sys.argv)>2 else 'yard'
-assert suite in ('yard','flat','offscreen','yield','cross','aim')
+assert suite in ('yard','flat','offscreen','yield','cross','aim','parking')
 class Handler(SimpleHTTPRequestHandler):
  protocol_version='HTTP/1.1'
  def log_message(self,*a):
@@ -138,7 +138,8 @@ with sync_playwright() as p:
        if(t>5 && !m.steps?.length && !m.target && !m.orders.length && !m.drive && !F.travel?.driving(m)){stopped=true;break;}
      }
      if(job==='move')err=Math.hypot(a.x-X,a.z-Z);
-     if(job==='aim'){
+     if(job==='aim' && !m.trailer){r.cab=Math.hypot(a.x-X,a.z-Z);err=Math.max(r.cab/.6,Math.abs(Math.atan2(Math.sin(m.heading-tag),Math.cos(m.heading-tag)))/.25);}else if(job==='aim'){
+       
        const reach=m.trailer.tail-m.spec.pivot;
        r.tail=m.rearError({x:X-reach*Math.sin(tag),z:Z-reach*Math.cos(tag),reach});
        r.cab=Math.hypot(a.x-X,a.z-Z);
@@ -175,8 +176,13 @@ with sync_playwright() as p:
    }
    s.h.fill(4);s.w.fill(0);s.rock?.fill(0);s.mat.fill(2);s.under.fill(2);s.pack.fill(190);s.m.fill(.12);
    F.obstacles=null;F._props=null;if(s.ground)s.ground.obstacleAt=()=>0;
-   for(const m of arg==='aim'?fleet.filter(m=>m.trailer):trucks){
+   for(const m of arg==='parking'?fleet.filter(m=>m.trailer||m.kind==='pickup'||m.kind==='dumptruck'):arg==='aim'?fleet.filter(m=>m.trailer):trucks){
      F.splice(0,F.length,m);
+     if(arg==='parking'){
+       for(const [x,z,face] of [[3,0,0],[-3,0,0],[2,1,0],[4,-1,0],[.85,0,0],[1.25,.15,0],[2,.25,.13],[3,0,.26],[3,1,-.18]])
+         run(m,x,z,'aim',face,{h:0,pos:m.root.position.clone().set(0,4,0)});
+       continue;
+     }
      if(arg==='aim'){
        for(const [x,z,face] of [[0,18,0],[8,32,0],[14,28,.62],[0,-14,0],[-8,-16,0]])
          run(m,x,z,'aim',face,{h:0,pos:m.root.position.clone().set(0,4,0)});
@@ -188,7 +194,8 @@ with sync_playwright() as p:
    for n,q in enumerate(cases):print(n,q['name'],q['job'],q['x'],q['z'],q['ok'],q['fw'],q['rev'],q['changes'],q['time'],q['zig'],q['first'],flush=True)
    print(valley,'passed',sum(q['ok'] for q in cases),'/',len(cases),flush=True)
    assert not errors,errors[:2]
-   assert len(cases)==dict(flat=32,yard=54,offscreen=8,aim=20)[suite]
+   assert len(cases)==dict(flat=32,yard=54,offscreen=8,aim=20,parking=63)[suite]
+   if suite=='parking':assert all(r['stopped'] and r['changes']<=1 for r in cases)
    assert all(r['ok'] for r in cases),[r for r in cases if not r['ok']]
    if suite=='yard':
     assert all(r['changes']<=4 for r in cases),[(r['name'],r['changes']) for r in cases if r['changes']>4]

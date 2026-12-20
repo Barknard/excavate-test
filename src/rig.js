@@ -91,7 +91,7 @@ function arcPart(p,u,j,r,d,fine){
     if(Math.abs(p.h-p.t)>Math.abs(p.peak))p.peak=p.h-p.t;
   }
 }
-function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0){
+function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92){
   const aim=face!=null,n=aim?6:4,slots=aim?6:4;
   const u=Array(slots).fill(0);u.push(Math.max(2,forward?forward-pull:pull+back)/L);
   const d=aim?[pull*fwd*.72,pull*.28,pull*(1-fwd)*.72,0,0,0]:[pull*fwd,pull*(1-fwd),0,0];
@@ -105,7 +105,7 @@ function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0){
         arcPart(B,u,5-i,R,-d[5-i],finish);
       }
       return [A.x-B.x,A.z-B.z,L*wrap(A.h-B.h),L*wrap(A.t-B.t),
-        3*L*(A.peak-clamp(A.peak,Math.max(.92,Math.abs(bend)))),3*L*(B.peak-clamp(B.peak,.9))];
+        3*L*(A.peak-clamp(A.peak,Math.max(limit,Math.abs(bend)))),3*L*(B.peak-clamp(B.peak,limit-.02))];
     }
     d[2]=-r*rev;d[3]=-r*(1-rev);
     for(let j=0;j<4;j++)arcPart(A,u,j,R,d[j],finish);
@@ -170,6 +170,19 @@ export function* dockPaths(start,goal,rig,pivot,R,pre=false){
     }
   }
   const min=Math.max(2,2-back,Math.abs(side)*.48);
+  if(!pre && goal.rear.cab && Math.hypot(side,back)<12){
+    // Compare alternate front/rear steering splits in short overlapping
+    // intervals. Curvature and articulation are checked again in replay.
+    for(let pull=min;pull<Math.min(33,min+27);pull+=1.3){
+      const trials=[];
+      for(const [f,r] of [[.52,.48],[.38,.62],[.28,.32],[.6,.42]]){
+        const path=fitDock(L,R,bend,reach+pivot,side,back,wrap(face-a),pull,f,r,0,HITCH.plan-.035);
+        if(path)trials.push(path);
+        else yield null;
+      }
+      yield* trials.sort((x,y)=>driveCost(x,R)-driveCost(y,R));
+    }
+  }
   for(let pull=min;pull<=Math.max(face==null?31:43,min+9);pull+=2.45){
     for(const [f,r] of [[.52,.43],[.33,.56],[.67,.27],[.28,.32]]){
       yield fitDock(L,R,bend,reach+pivot,side,back,face==null?null:wrap(face-a),pull,f,r);
@@ -268,4 +281,59 @@ export function driveCost(path,R){
     last=d;prev=k;
   }
   return cost+Math.max(0,back-5)*1.5;
+}
+
+// Local solution for a facing waypoint on a rigid chassis. Each S bend
+// spends part of the lateral displacement. Close the longitudinal error
+// by varying that split before considering a straight at the gear change.
+export function parkingPaths(start,goal,R) {
+  const dx=goal.x-start.x,dz=goal.z-start.z,c=Math.cos(start.h),s=Math.sin(start.h);
+  const x=dx*c-dz*s,z=dx*s+dz*c,side=Math.sign(x)||1;
+  const yaw=side*wrap(goal.face-start.h),width=Math.abs(x),paths=[];
+  if(!Number.isFinite(yaw)||Math.abs(yaw)>.74||width>3*R||R<=0)return paths;
+  const C=Math.cos(yaw),S=Math.sin(yaw);
+  const low=Math.max(0,width-R*(1+C)),high=Math.min(2*R,width-R*(1-C));
+  if(high<low)return paths;
+  function parts(u,save=false){
+    const a=Math.acos(clamp(1-u/(2*R),1)),b=Math.acos(clamp((1+C-(width-u)/R)/2,1));
+    const delta=z-R*(2*(Math.sin(a)-Math.sin(b))-S);
+    if(save){
+      const k=side/R;
+      const q=[[R*a,k],[R*a,-k],[delta,0],[-R*b,k],[-R*(b+yaw),-k]].filter(([d])=>Math.abs(d)>.001);
+      if(q.length)paths.push(q);
+    }
+    return delta;
+  }
+  let lo=low,hi=high;
+  for(let i=0;i<18;i++){
+    const mid=(lo+hi)/2;
+    if(parts(mid)>0)lo=mid;else hi=mid;
+  }
+  parts((lo+hi)/2,true);
+  for(const f of [0,1,.25,.5,.75])parts(low+f*(high-low),true);
+  return paths.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
+}
+
+// External/internal tangents between the start and finish turning circles.
+// Derive the circles at the steering pivot, even for a virtual future start.
+export function tangentPaths(start,goal,R,pivot=0,allowReverse=true){
+  const paths=[],mod=x=>((x%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+  function centre(q,h,offset,r){
+    return [q.x+offset*Math.sin(h)+r*Math.cos(h),q.z+offset*Math.cos(h)-r*Math.sin(h)];
+  }
+  for(const dir of allowReverse?[1,-1]:[1]){
+    const off=dir>0?pivot:0;
+    for(const i of [1,-1])for(const j of [1,-1]){
+      const [x,z]=centre(start,start.h,off,i*R),[X,Z]=centre(goal,goal.face,off,j*R);
+      const dx=X-x,dz=Z-z,w=(j-i)*R,len2=dx*dx+dz*dz-w*w;
+      if(len2< -1e-7)continue;
+      const run=dir*Math.sqrt(Math.max(0,len2));
+      const tangent=Math.atan2(dx,dz)-Math.atan2(w,run);
+      const a=mod(dir*i*(tangent-start.h)+1e-9),b=mod(dir*j*(goal.face-tangent)+1e-9);
+      if(a>4.9 || b>4.9 || (dir<0 && Math.abs(run)+R*(a+b)>9))continue;
+      const path=[[dir*a*R,i/R],[run,0],[dir*b*R,j/R]].filter(([d])=>Math.abs(d)>.0001);
+      if(path.length)paths.push(path);
+    }
+  }
+  return paths.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
 }

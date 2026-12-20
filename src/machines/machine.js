@@ -356,7 +356,7 @@ export class Machine {
     return true;
   }
   // the steps of a move: drive to the spot (the tools stay as they are; every job ends with them tucked in)
-  goPlan(p) { return [{ k: 'drive', x: p.x, z: p.z, tol: 0.5, ...(p.straight ? { straight: true } : {}), ...(p.face !== undefined ? { face: p.face } : {}) }]; }
+  goPlan(p) { return [{ k: 'drive', x: p.x, z: p.z, tol: 0.5, ...(p.straight ? { straight: true } : {}), ...(p.face !== undefined ? { face: p.face, parking: Number.isFinite(p.face) && this.spec.steer==='wheel' && !this.trailer && !p.straight } : {}) }]; }
 
   // a painted Region (or an old outline polygon): plan the machine's job over exactly the painted cells.
   // Paint added while it is still working there joins the area, and only the new (or already worked) part is planned.
@@ -748,9 +748,10 @@ export class Machine {
       if (occupied || s.blocks > (s.detour ? 3 : 7)) { s.done = true; this.kb = 0; return 0; }
       if (S.steer === 'wheel') {
         // wriggle free: the short move (ahead or back, straight or on full lock) that is open and gets nearest the goal
-        if(this.trailer && !s.noRoute && s.blocks<=4){
+        if((this.trailer||s.parking) && !s.noRoute && s.blocks<=4){
           s.route=s.search=null;s.routeDone=false;this.kf=this.kt=0;return 0;
         }
+        if(s.parking){s.done=true;this.fleet?.tell?.('Clear the parking approach.',this);return 0;}
         this.esc = this.escape(s);
         if (!this.esc) { s.done = true; return 0; }
         this.kt = 0; this.kf = 1.1;
@@ -1037,6 +1038,7 @@ export class Machine {
     return !s.work || s.workRoute;
   }
   routeGoal(s) {
+    if (s.parking) return {x:s.x,z:s.z,face:s.face,tol:.15,parking:true};
     if (s.rear) return { rear: s.rear, tol: 0.32 };
     if (s.face !== undefined) {
       // a spot just short of the line into the goal, already lined up; the line-following below brings it in straight
@@ -1058,13 +1060,14 @@ export class Machine {
     }
     if (!s.route) {
       s.routeTries = (s.routeTries || 0) + 1;
-      if (this.trailer && s.routeTries>5){s.done=true;return 0;}
+      if ((s.parking || this.trailer) && s.routeTries>5){s.done=true;return 0;}
       if (s.routeTries > 5) { s.noRoute = true; return s.rear ? this.rearFallback(s) : undefined; }
       const goal = this.routeGoal(s);
       if (s.rear) {
         const r = s.rear;
         if (this.trailer ? this.docked(r) : this.rearError(r)<.45) { s.arrived = true; return 0; }
-      } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < 0.3)) {
+      } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < (s.parking?.052:.3))) {
+        if(s.parking){s.arrived=true;return 0;}
         s.routeDone = true; return undefined;
       }
       s.search = routeSearch(this, goal, { lim: LIM, ignore: s.ignore, partial: true, cooperate:(this.target?.go || s.delivery || s.segment) && !s.giveWay && !s.backIn && s.routeTries<=2, sliceMs:.65 });
@@ -1096,6 +1099,11 @@ export class Machine {
         if ((s.routeTries || 0) >= 3) { if(this.trailer||s.delivery)s.done=true;else s.arrived=true;return 0; }
         return 0;   // not quite there (part of the way, or pushed off line): plan again from here
       }
+      if(s.parking){
+        if(Math.hypot(pos.x-s.x,pos.z-s.z)<.18 && Math.abs(wrapAngle(s.face-this.heading))<.06)s.arrived=true;
+        else if(s.routeTries>=3){s.done=true;this.fleet?.tell?.('Parking path blocked. Clear the approach.',this);}
+        return 0;
+      }
       if(this.trailer && !rt.found && s.routeTries>=3){s.done=true;return 0;}
       if (rt.found || (s.routeTries || 0) >= 3) s.routeDone = true;
       return s.routeDone ? undefined : 0;
@@ -1109,7 +1117,7 @@ export class Machine {
         s.driveRate=0;return 0;
       }
       s.steered=s.ri;
-    }else if(this.trailer && s.shiftUntil>s.t)return 0;
+    }else if((s.parking || this.trailer) && s.shiftUntil>s.t)return 0;
     const dir = Math.sign(mv.d), rem = Math.abs(mv.d) - s.rd;
     // ease off toward a change of direction or the end
     let runLeft = rem;
@@ -1128,7 +1136,7 @@ export class Machine {
     s.rd += this.trailer ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {
       s.ri++; s.rd = 0;
-      if(this.trailer && rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)s.shiftUntil=s.t+this.spec.backing.shift;
+      if((this.trailer||s.parking) && rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)s.shiftUntil=s.t+(this.spec.backing?.shift??.38);
       // pushed off the plan (a bump, the edge, grip): plan again from here
       if (Math.hypot(pos.x - mv.x, pos.z - mv.z) > 0.45 || Math.abs(wrapAngle(mv.h - this.heading)) > 0.3 ||
           (this.trailer && Math.abs(wrapAngle(this.heading-this.towAngle-mv.bend))>.1)) s.route = null;
@@ -1136,6 +1144,7 @@ export class Machine {
     return moved;
   }
   takeRoute(s, route, speed) {
+    if(!route && s.parking){s.done=true;this.fleet?.tell?.('Parking path blocked. Clear the approach.',this);return 0;}
     if (!route && this.trailer && (!s.trip || s.segment)){
       s.done=true;
       if(!s.rear)this.fleet?.tell?.('Route blocked. Give the trailer more turning room.',this);
