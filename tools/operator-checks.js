@@ -14,7 +14,7 @@ async (e,options)=>{
   let frame=80000;
   const reset=(m,x=0,z=0,h=0)=>{
     m.stopNow();m.forces=null;m.quiet=false;m.state='ready';m.parked=false;m.t=m.idle=0;
-    m.blockT=m.steerAxle=m.steerVis=m.v=m.turn=m.kappa=m._spd=m.kt=m.kf=0;
+    m.blockT=m.steerAxle=m.hingeRate=m.steerVis=m.v=m.turn=m.kappa=m._spd=m.kt=m.kf=0;
     m.esc=m.giveWay=m._asideFrom=m._waitingOn=m._asideFor=m.napAfter=null;
     m.slow=m.grip=1;m._feetF=-1;m._wc=null;
     m.root.position.set(x,4,z);m.heading=h;m.root.rotation.set(0,h,0,'YXZ');
@@ -182,12 +182,16 @@ async (e,options)=>{
         }
         const grains=m.particles.grains,pour=grains.pourLoad;
         let spread=0,aimed=0,firstTip=null,lastTip=null;
-        grains.pourLoad=function(o,want,x,y,z,vx,vy,vz,jitter,to){
-          const v=pour.call(this,o,want,x,y,z,vx,vy,vz,jitter,to);
+        const spills=[];
+        grains.pourLoad=function(o,want,x,y,z,vx,vy,vz,jitter,to,spill){
+          const v=pour.call(this,o,want,x,y,z,vx,vy,vz,jitter,to,spill);
           if(to===truck&&v>0){
             firstTip??=[x,y,z,o.armA,o.tilt];lastTip=[x,y,z,o.armA,o.tilt];
             aimed+=v;
-          }else if(o===m)spread+=v;
+          }else if(o===m){
+            spread+=v;
+            if(v>0)spills.push([frameEnd/60,v,want,m.armA,m.tilt,m.v,m.heap.ax,m.heap.az,m.load]);
+          }
           return v;
         };
         let dist=0,hit=0,dir=0,changes=0,rev=0,first=0,dump=null,frameEnd=0;
@@ -251,7 +255,7 @@ async (e,options)=>{
         }
         const endBed=truck.bedWorld(),drift=Math.hypot(endBed.x-tx,endBed.z-tz);
         rows.push({id:[m.kind,truck.spec.label,side,bend].join(' '),first,changes,rev,dist,hit,dump,portion,
-          drift,spread,aimed,firstTip,lastTip,start,interruptedAt,left:start?m.load/start:0,time:frameEnd/60,trace,
+          drift,spread,spills,aimed,firstTip,lastTip,start,interruptedAt,left:start?m.load/start:0,time:frameEnd/60,trace,
           resumed,second,received,held,
           ok:resume?paused && held>start*.2 && resumed && !m.transferHold && received>.94 && second<79 &&
             Math.abs(aimed+held+spread-start)<.001:interrupt?paused && m.load>start*.2 && aimed>0 && (full||aimed===interruptedAt) && hit===0 &&
@@ -266,7 +270,9 @@ async (e,options)=>{
         m.transferHold=hold;
         m.readyTick(.1);
         rows.push({id:m.kind+' small remainder',ok:held>0 && held<.5 && !m.transferHold && m.steps.length>0});
-        m.stopNow();m.steps.length=0;m.state='ready';
+        // Stop is an emergency empty-and-reset action. A player move
+        // while waiting is a different operation. Preserve the test load.
+        m.steps.length=0;m.target=null;m.state='ready';m.dockWith=null;
         m.transferHold=hold;
         const accepted=m.goTo({x:a.x,z:a.z+5});
         rows.push({id:m.kind+' override',ok:accepted && !m.transferHold && m.target?.go && m.load===held});

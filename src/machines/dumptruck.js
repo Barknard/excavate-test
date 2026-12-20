@@ -340,7 +340,7 @@ export class DumpTruck extends TruckBase {
       if (v > 0) {
         _w.set(H.sx, 0.08 + H.wallH, H.sz + 0.06); this.bed.localToWorld(_w);
         const h = this.heading, fx = Math.sin(h), fz = Math.cos(h), out = H.sx > 0.8 ? 1 : H.sx < -0.8 ? -1 : 0;
-        const got = this.particles.grains.pourLoad(this, v, _w.x, _w.y, _w.z, fx * spd + fz * out * 0.6, 0.2, fz * spd - fx * out * 0.6, 0.12, null);
+        const got = this.particles.grains.pourLoad(this, v, _w.x, _w.y, _w.z, fx * spd + fz * out * 0.6, 0.2, fz * spd - fx * out * 0.6, 0.12, null, true);
         H.poured(got);
       }
     }

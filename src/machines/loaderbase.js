@@ -92,9 +92,12 @@ export class LoaderBase extends Machine {
     const [lz, ly] = L.lip;
     return [pz + lz * Math.cos(t) - ly * Math.sin(t), py + ly * Math.cos(t) + lz * Math.sin(t)];
   }
-  poseStep(P, dur) {
+  poseStep(P, dur, curlOut = false) {
     return { k: 'anim', dur, fn(k, dt, s) {
       if (s.from === undefined) s.from = [this.armA, this.tilt];
+      // The cutting edge starts embedded in its own bite. Keep the
+      // withdrawal continuous until the lip has rolled out of the cut.
+      if(curlOut && k<.8)this._scoopF=2;
       const e = ease(k);
       this.armA = lerp(s.from[0], P[0], e); this.tilt = lerp(s.from[1], P[1], e);
       this.work = 0.6;
@@ -136,7 +139,7 @@ export class LoaderBase extends Machine {
       this.steps.unshift({ k: 'drive', x, z, work: true, tool: this.scoopTool, speed: L.digSpeed, tol: 0.08, spot: o });
     } };
     steps.push(aim);
-    steps.push(this.poseStep(L.C, 0.7));
+    steps.push(this.poseStep(L.C, .92, true));
     // With a waiting receiver the planned reverse already includes a
     // straight pull clear. Do not insert a second stop halfway through.
     if(this.spec.steer==='wheel')steps.push({k:'call',fn(){
@@ -207,7 +210,9 @@ export class LoaderBase extends Machine {
     const lip = this.local(0, lz), lx = lip.x, lzw = lip.z, h = this.heading, B = this.bo || (this.bo = {});
     const pushed = this.sand.bladePush(s.blade || (s.blade = {}), lx, lzw, Math.sin(h), Math.cos(h), L.width / 2 - 0.05, cutY, 0.75 * L.blob, B);
     const k = clamp(B.face / (0.75 * L.blob), 0, 1);
-    this.slow = 1 - 0.4 * k;
+    // Ease off as the bucket fills so the last bite does not go from
+    // full cutting speed to stationary in one frame.
+    this.slow = (1 - 0.4 * k)*(1-.62*ease((fraction-.47)/.5));
     if (pushed > 0) {
       const G = this.particles.grains, rx = Math.cos(h), rz = -Math.sin(h);
       if (B.side > 0 && simDice() < 0.1 + Math.min(0.5, B.side * 0.08)) {

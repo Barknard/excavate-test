@@ -72,7 +72,7 @@ export function discharge(o,want,receive,kind,only=false){
     if(only || a<q)break;
     kind=o.loadMat;
   }
-  if(o.load<1e-9){o.load=0;o.loadMoist=0;o._gOwe=0;t?.fill(0);w?.fill(0);p?.fill(0);}
+  if(o.load<1e-9){o.load=0;o.loadMoist=0;o._gOwe=o._gSpill=0;t?.fill(0);w?.fill(0);p?.fill(0);}
   return moved;
 }
 export function transferLoad(m,to,want){

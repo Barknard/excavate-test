@@ -16,7 +16,7 @@ const WL = {
   // long the tipped bucket's lip hung below a dump truck's side wall and outside it, and half of each load fell beside
   // the truck. G, C and M keep the bucket where it was over the ground; H lifts it over the side, and it tips 0.6 rad,
   // enough to empty, with the lip still over the bed)
-  L: { pivot: [1.8, 0.25], armL: 2.2, lip: [0.72, -0.42], G: [-0.69, 0], C: [-0.478, 0.55], M: [-0.162, 0.5], H: [0.67, 0.5], dumpTilt: -0.6,
+  L: { pivot: [1.8, 0.25], armL: 2.2, lip: [0.72, -0.42], G: [-0.69, 0], C: [-0.478, 0.55], M: [-0.162, 0.5], H: [0.73, 0.5], dumpTilt: -0.6,
     width: 2.0, depth: 0.18, run: 1.8, digSpeed: 0.7, back: 2.0, truck: true, dumpReach: 2.25, blob: 1 },
 };
 // row 103: the most the loader bends at its middle hinge (radians, between the two halves), and the back frame's share
@@ -124,7 +124,13 @@ export class WheelLoader extends LoaderBase {
     // the front ones round instead of the whole back end staying straight. The bend between the two halves goes no
     // further than WL_BEND (the lift arms swing back into the cab front past it, row 66)
     const st = clamp(this.kappa * 1.2, -WL_BEND, WL_BEND);
-    this.steerVis += (st - this.steerVis) * Math.min(1, dt * 4);
+    // The hinge carries the bucket. Starting a bend with an immediate
+    // jump in hinge velocity gave the load a sideways kick. Integrate
+    // a critically damped steering actuator, also through gear changes.
+    const w=6.2,decay=Math.exp(-w*dt),error=this.steerVis-st;
+    const v=this.hingeRate||0,q=v+w*error;
+    this.steerVis=st+(error+q*dt)*decay;
+    this.hingeRate=(v-w*q*dt)*decay;
     this.front.rotation.y = this.steerVis * (1 - WL_REAR);
     this.rear.rotation.y = -this.steerVis * WL_REAR;
     const a = this.travel / 0.48;

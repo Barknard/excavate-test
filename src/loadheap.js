@@ -640,7 +640,7 @@ export function stepBucket(m, H, dt) {
       const v=H.slosh(H.ax,H.az,hold);
       if (v > 0 && m.particles) {
         _bd.set(H.sx, H.sz < H.dz ? H.wZ0 : H.sz > H.l - H.dz ? H.wZ1 : H.wX, H.sz); M.localToWorld(_bd);
-        H.poured(m.particles.grains.pourLoad(m, v, _bd.x, _bd.y, _bd.z, H.v0.x, H.v0.y, H.v0.z, 0.12, null));
+        H.poured(m.particles.grains.pourLoad(m, v, _bd.x, _bd.y, _bd.z, H.v0.x, H.v0.y, H.v0.z, 0.12, null, true));
       }
     } else { H.ax=H.az=0; H.v0.copy(_bd); H.vOk++; }
     H.p0.copy(_bp);

@@ -391,15 +391,18 @@ export class Grains {
   // from (x, y, z) at about velocity v: whole grains of about GRAIN_VOL each, so a slow pour throws a grain every few
   // frames rather than many tiny ones (what is owed is kept on o and thrown with the next grain; the last of the load
   // goes as it is). `to`: what catches them (a truck's bed), or null for the ground. Returns the sand thrown.
-  pourLoad(o, want, x, y, z, vx, vy, vz, jit = 0.2, to = null) {
+  pourLoad(o, want, x, y, z, vx, vy, vz, jit = 0.2, to = null, spill = false) {
     if (this.fleet === null && o.fleet) this.fleet = o.fleet;   // (the machines, for row 67's bodies)
     const L = o.load;
-    if (!(L > 1e-9) || !(want > 0)) { if (!(L > 1e-9)) o._gOwe = 0; return 0; }
-    o._gOwe = (o._gOwe || 0) + Math.min(want, L);
-    let v;
-    if (o._gOwe >= L - 1e-6 || L < GRAIN_VOL * 0.5) v = L;
-    else { const n = Math.floor(o._gOwe / GRAIN_VOL); if (!n) return 0; v = n * GRAIN_VOL; }
-    o._gOwe = Math.max(0, o._gOwe - v);
+    if (!(L > 1e-9)) { o._gOwe=o._gSpill=0;return 0; }
+    if (!(want > 0))return 0;
+    // A little motion over a side wall cannot redirect a near-complete
+    // grain already accumulating at the delivery lip (or vice versa).
+    const key=spill?'_gSpill':'_gOwe';
+    const due=(o[key]||0)+Math.min(want,L);
+    const v=due>=L-1e-6 || (!spill&&L<GRAIN_VOL*.5) ? L : Math.floor(due/GRAIN_VOL)*GRAIN_VOL;
+    o[key]=Math.max(0,due-v);
+    if(!v)return 0;
     return discharge(o,v,(amount,wet,kind)=>{
       this.stream(x,y,z,vx,vy,vz,amount,wet,
         Math.max(1,Math.round(amount/GRAIN_VOL)),jit,kind,to);

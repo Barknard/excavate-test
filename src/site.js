@@ -16,7 +16,7 @@ function apply(o,r){
 const fields='h mat m under top pack rock w shore fresh freshMat ux uz fx fz vx vz sed sedMat fine fineMat ice iceB iceList iceVer awake dryB wdirty sedBlock wetBlock blockW bCalm bDrop bKeep wake prevR inR act rlist rainAt rbM frame sweepDir settleTick waterOn waterTotal moistTotal moistBand poured soaked dried lost frozen snowmelt sedOut seeped seaIn seaOut rseed roughOff';
 const storage='H R WS K U M P S Wm fine modified version';
 const water='depth load lastCut edit wear seen nodes dirty course sources clock settled removed exported out added count ticks drawn joined cargo bedKind exportKinds siltIn';
-const vehicle='load loadMat loadMoist loadK loadWater loadPack incoming _gOwe _dice tilt steer armA armB yaw deckYaw pourKind trailerYaw trailerH trailerAngle articulation hitchAngle tank tankCapacity stock mixVolume waterVolume cutterMode extension elevation rope stabilizers stab outrigger padsOut legs out towAngle jack boomAngle turretAngle cargoW';
+const vehicle='load loadMat loadMoist loadK loadWater loadPack incoming _gOwe _gSpill hingeRate _dice tilt steer armA armB yaw deckYaw pourKind trailerYaw trailerH trailerAngle articulation hitchAngle tank tankCapacity stock mixVolume waterVolume cutterMode extension elevation rope stabilizers stab outrigger padsOut legs out towAngle jack boomAngle turretAngle cargoW';
 const heaps='h kind wet covered substrate patch hummock look flowX flowZ texture families col lump tn ch total rng pv pr lv idle sx sz owe leanX leanZ';
 const grains='serial st p v ax ang spin r vol moist gm rc frame t bounced still age free nFree alive hi recvN appearance';
 const orderKeys='x y z move moveOnly go face backIn straight order driveOnly area haul seq deep cells depth pullOut targetX targetZ kind lift tip ramp dig raise turn reverse';
@@ -31,7 +31,8 @@ function saveFleet(fleet,preserve){
     const trip=preserve?.travel.recs.get(m);
     return {kind:m.kind,pos:m.root.position.toArray(),heading:m.heading||0,
       tow:take(m.tow,"px pz x z heading travel"),state:plain(m,vehicle.split(" ").filter(k=>Object.hasOwn(m,k)).join(" ")),awake:m.state!=='asleep',home:take(m.home,'x z heading'),
-      maneuver:captureManeuver(m),jobs:[m.target,...m.orders||[]].map(order).filter(Boolean),
+      maneuver:captureManeuver(m),jobs:[m.transferHold?null:m.target,...m.orders||[]].map(order).filter(Boolean),
+      held:m.transferHold && m.load>0?{truck:id(m.transferHold.truck),spot:order(m.transferHold.spot),ready:m.transferHold.ready}:null,
       drop:order(m.dropAt),autoDrop:order(m.autoDrop),trip:trip?.mode==='trip'?take(trip,'x z face finishLocal'):null,
       job:m.job?.kind?{...plain(m.job,'kind tries remaining loads next'),src:order(m.job.src),mate:id(m.job.mate)}:null,
       helping:id(m.helping),dumpZone:m.dumpZone?.map?.(order).filter(Boolean),
@@ -55,6 +56,13 @@ function restoreFleet(fleet,rows,preserve){
     if(r.dumpZone)m.dumpZone=r.dumpZone.map(target);
     if(r.job)m.job={...r.job,mate:fleet[r.job.mate]||null};
     if(r.helping>=0)m.helping=fleet[r.helping];
+    // An interrupted delivery has already been dug. Restore its receiver
+    // and balance without replaying the excavation or any animation.
+    if(r.held?.spot && m.load>0 && typeof m.planDump==='function'){
+      const truck=fleet[r.held.truck];
+      if(truck?.canReceive && truck.bedWorld)
+        m.transferHold={truck,spot:r.held.spot,left:.6,ready:!!r.held.ready};
+    }
     if(r.awake && m.state==='asleep')m.wake?.(true);
     m.root.updateMatrixWorld(true);
     if(m.trailer)m.align();

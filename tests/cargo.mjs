@@ -267,3 +267,18 @@ test('rollback resists a push toward the lip while a hard jolt still spills a le
   assert.equal(spill(-.6,0,-5),0);
   assert.ok(spill(-.6,6,0)>.2);
 });
+
+test('a slosh over the wall cannot redirect an accumulating delivery grain',()=>{
+  const g=new Grains(new Sand(64,8),{}),bed={},streams=[];
+  const m={load:2,loadMoist:.14,loadMat:KIND.gravel};
+  g.stream=(x,y,z,vx,vy,vz,v,w,n,j,k,to)=>streams.push([v,to===bed]);
+  const request=(q,spill)=>g.pourLoad(m,q,0,1,0,0,0,0,.12,spill?null:bed,spill);
+  near(request(.45,false),0);
+  near(request(.08,true),0);
+  near(request(.05,false),.5);
+  near(request(.42,true),.5);
+  near(request(.25,true),0);
+  near(request(1,false),1);
+  assert.deepEqual(streams,[[.5,true],[.5,false],[1,true]]);
+  near(m.load,0);near(m._gOwe,0);near(m._gSpill,0);
+});
