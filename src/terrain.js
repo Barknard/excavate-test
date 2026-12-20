@@ -1,4 +1,5 @@
 // Draws the sand heightfield and the water on top of it.
+import {blockTriangles,selectWetBlocks} from './framework/terrain-index.js';
 import { attachWaterOptics, optics } from './waterlook.js';
 import { stoneContacts, earthMaps, earthUniforms, earthSurface } from './earthlook.js';
 import * as THREE from 'three';
@@ -99,13 +100,8 @@ ${DAMP_KNOTS.slice(1).map((v, j) => `  ${j ? 'else ' : ''}if (m < ${kn[j + 1]}) 
       uv[k * 2] = (x + half0) / sand.size; uv[k * 2 + 1] = 1 - (z + half0) / sand.size;
     }
     this.prevH = new Float32Array(N).fill(-1);
-    const idx = new Uint32Array((n - 1) * (n - 1) * 6);
-    let o = 0;
-    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-      idx[o++] = a; idx[o++] = c; idx[o++] = b;
-      idx[o++] = b; idx[o++] = c; idx[o++] = d;
-    }
+    const {indices:idx,starts}=blockTriangles(n,BLOCK);
+    this.faceStarts=starts;
     // a little fixed grain so the sand never looks like plastic
     this.grain = new Float32Array(N);
     let s = 11;
@@ -1096,7 +1092,7 @@ float sandHash(vec2 p) {
   // also counts the cells round it, so water just over its edge and the shore lifted beside it are always covered)
   wetIndex() {
     this.wBChanged = false;
-    const s = this.sand, n = s.n, nb = s.nb, B = BLOCK, q = n - 1, wB = this.wB, on = this.wBOn, src = this.qidx, dst = this.widx.array;
+    const {nb}=this.sand, wB=this.wB, on=this.wBOn;
     let same = true;
     for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
       let v = 0;
@@ -1106,16 +1102,7 @@ float sandHash(vec2 p) {
       if (on[b] !== v) { on[b] = v; same = false; }
     }
     if (same) return;
-    let o = 0;
-    for (let bj = 0; bj < nb; bj++) {
-      const r0 = bj * B, r1 = Math.min(q, r0 + B);
-      for (let bi = 0; bi < nb; bi++) {
-        if (!on[bj * nb + bi]) continue;
-        const c0 = bi * B, c1 = Math.min(q, c0 + B);
-        if (c1 <= c0) continue;
-        for (let r = r0; r < r1; r++) { const a = (r * q + c0) * 6, e = (r * q + c1) * 6; dst.set(src.subarray(a, e), o); o += e - a; }
-      }
-    }
+    const o=selectWetBlocks(this.widx.array,this.qidx,this.faceStarts,on);
     this.widx.clearUpdateRanges(); this.widx.addUpdateRange(0, o); this.widx.needsUpdate = true;
     this.water.geometry.setDrawRange(0, o);
   }
