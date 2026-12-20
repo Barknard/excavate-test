@@ -1,24 +1,13 @@
 import {grossKg,emptyKg} from './framework/forces.js';
 import {freeSlot,semiKg} from './framework/lifting.js';
-import {trailerYaw} from './rig.js';
+import {BOGIE} from './framework/hitch.js';
+export {BOGIE,followHitch} from './framework/hitch.js';
 import {Vector3} from 'three';
 import {clamp,wrapAngle} from './machines/kit.js';
 
-export const PIN=-1.12, HEIGHT=1.17, DECK=16.2, TAIL=16.84, BOGIE=14.64, RUN=5.3;
+export const PIN=-1.12, HEIGHT=1.17, DECK=16.2, TAIL=16.84, RUN=5.3;
 const LENGTH=Math.hypot(RUN,HEIGHT);
 const STAGE=TAIL+RUN+3.25, PLACES=3;
-export function followHitch(previous,p,h,bogie=BOGIE){
-  let travel=0;
-  if(previous && Math.hypot(p.x-previous.px,p.z-previous.pz)<3){
-    // A parked tractor can bounce on its springs. Only plan-view pin
-    // motion rolls the tires. Measure along the actual bogie's tangent.
-    const target=previous.heading+trailerYaw(previous.heading,p.x-previous.px,p.z-previous.pz,bogie);
-    h=wrapAngle(h+clamp(wrapAngle(target-h),-1.1,1.1));
-    const mid=previous.heading+.5*wrapAngle(h-previous.heading);
-    travel=(p.x-previous.px)*Math.sin(mid)+(p.z-previous.pz)*Math.cos(mid);
-  }
-  return {heading:h,x:p.x-bogie*Math.sin(h),z:p.z-bogie*Math.cos(h),travel,px:p.x,pz:p.z};
-}
 const temp=new Vector3();
 const ease=t=>t*t*(3-2*t);
 export class Transport {

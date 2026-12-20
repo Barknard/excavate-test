@@ -24,6 +24,7 @@
 //                              touched once apart, so nothing jitters and the picture can go quiet.
 //   obstacleDiscs(m, out)      every other footprint circle and fixed obstacle, flat [x, z, r, ...] (for route planning)
 // Cheap enough for eleven machines on a 2019 iPad: every pair is first tested by bounding circles.
+import { HITCH } from './framework/hitch.js';
 import { trailerYaw } from './rig.js';
 import { jolt } from './ride.js';
 
@@ -773,7 +774,7 @@ function turnout(m,o,ux,uz,along,pref){
       if(T)a+=trailerYaw(a,dx,dz,T.bogie);
       x=nx;z=nz;h+=ds*curve;dist+=Math.abs(ds);
       const bend=T?Math.atan2(Math.sin(h-a),Math.cos(h-a)):0;
-      if(Math.abs(bend)>.96)break;
+      if(Math.abs(bend)>HITCH.plan)break;
       const sh=Math.sin(h),ch=Math.cos(h);
       let clear=true,blocked=false;
       for(let j=0;j<F.length;j++){

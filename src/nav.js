@@ -2,6 +2,7 @@
 // picks the way a driver would: pull forward, back up on the right lock, three-point turn, reverse into a spot.
 // The moves copy Machine.moveBy (articulated carriers pivot at the drive axles in both gears),
 // so a planned route replays on the sand the way it was planned.
+import { HITCH } from './framework/hitch.js';
 import { backingPaths, dockPaths, trailerYaw, throughPaths, driveCost } from './rig.js';
 import { feet, obstacleDiscs, overlapAt, canPullOver } from './contact.js';
 import { moverOf } from './ground.js';
@@ -124,7 +125,8 @@ export function* routeSearch(m, goal, opts = {}) {
     const a=n.h-n.bend;
     const angle=a+trailerYaw(a,pinX-n.x-pivot*Math.sin(n.h),pinZ-n.z-pivot*Math.cos(n.h),rig.bogie);
     const bend=wrap(h-angle);
-    if(Math.abs(bend)>1.035)return null;
+    // Starting past the planner margin must never trap a rig that can unwind.
+    if(Math.abs(bend)>HITCH.plan && Math.abs(bend)>=Math.abs(n.bend))return null;
     const bx=pinX-rig.bogie*Math.sin(angle),bz=pinZ-rig.bogie*Math.cos(angle);
     const overhang=rig.tail-rig.bogie;
     const tx=bx-overhang*Math.sin(angle),tz=bz-overhang*Math.cos(angle);
@@ -383,7 +385,7 @@ export function* routeSearch(m, goal, opts = {}) {
 
   // Interleaved searches must not erase one another's visited states.
   const local=opts.sliceMs || rig ? new Set() : null;
-  const poseKey=(k,node)=>rig ? k*13+6+Math.round(node.bend*5) : k;
+  const poseKey=(k,node)=>rig ? k*17+8+Math.round(node.bend*5) : k;
   const visited=k=>local?local.has(k):SEEN[k]===ST;
   let until=opts.sliceMs ? clock()+opts.sliceMs : Infinity;
   const maxExp = opts.maxExp || (goalTaken ? TAKEN_EXP : MAX_EXP);

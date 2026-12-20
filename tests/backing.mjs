@@ -17,6 +17,7 @@ function rig(spec,bend=0){
 }
 const {Group}=await import('three');
 const {reverseLock}=await import('../src/rig.js');
+const {HITCH}=await import('../src/framework/hitch.js');
 function pair(){
   const group=new Group();
   for(const x of [.95,-.95]){
@@ -153,7 +154,7 @@ test('ordinary reverse moves still aim at the cab and a manual pull forward can 
     assert.ok(rt.found && rt.length===1 && rt[0].d===-18);
     const st={hand:true};
     for(let i=0;i<600;i++){m.moveBy(-.04,-.04/spec.turnR,st,true);m.sync();}
-    assert.ok(Math.abs(m.heading-m.towAngle)<=1.07);
+    assert.ok(Math.abs(wrap(m.heading-m.towAngle))<=HITCH.stop);
     const before=Math.abs(m.heading-m.towAngle);
     for(let i=0;i<150;i++){m.moveBy(.04,0,st,false);m.sync();}
     assert.ok(Math.abs(m.heading-m.towAngle)<before);
@@ -285,5 +286,29 @@ test('all four tractors share the smoke budget across both cab outlets',()=>{
     m.puff(3,.28);m.puff(3,.28);
     assert.deepEqual(pulses,[[5,4,.32],[3,4,.32],[3,1,.12],[5,1,.12],
       [5,1,.28],[3,2,.28],[5,2,.28],[3,1,.28]],Truck.SPEC.label);
+  }
+});
+
+test('all tractors turn almost perpendicular with a continuous kingpin and can recover on either side',()=>{
+  for(const spec of specs)for(const side of [-1,1]){
+    const m=driven(spec),drive={hand:true};
+    let peak=0;
+    for(let j=0;j<2250;j++){
+      const h=m.towAngle;
+      m.moveBy(.045,side*.045/spec.turnR,drive,false);m.sync();
+      const bend=Math.abs(wrap(m.heading-m.towAngle));
+      peak=Math.max(peak,bend);
+      assert.ok(bend<=HITCH.stop+1e-8);
+      assert.ok(Math.abs(wrap(m.towAngle-h))<.01);
+      assert.ok(Math.abs(Math.hypot(m.tow.x-m.tow.px,m.tow.z-m.tow.pz)-m.trailer.bogie)<1e-7);
+      if(peak>HITCH.plan)break;
+    }
+    assert.ok(peak>=HITCH.plan,spec.label+' peaked at '+peak);
+    for(let j=0;j<120;j++){m.moveBy(-.045,side*.045/spec.turnR,drive,true);m.sync();}
+    assert.ok(Math.abs(wrap(m.heading-m.towAngle))<=HITCH.stop+1e-8);
+    for(let j=0;j<500;j++){m.moveBy(.055,-side*.055/spec.turnR,drive,false);m.sync();
+      if(Math.abs(wrap(m.heading-m.towAngle))<.5)break;
+    }
+    assert.ok(Math.abs(wrap(m.heading-m.towAngle))<.5,'must pull out of the turn');
   }
 });

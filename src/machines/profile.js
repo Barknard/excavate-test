@@ -24,6 +24,7 @@
 //                                 standstill, with pulling away, easing in at the end and the turns between legs
 //   reactTime(m)                  seconds from a tap that gives it an order to it starting to move, as it stands now
 //   stopDistance(p, v)            how far it rolls on easing to a stop from speed v
+import { HITCH } from '../framework/hitch.js';
 import { HEFT, WAKE_GO } from './kit.js';
 import { Heft } from '../ride.js';
 import { GROUND, feelOf } from '../materials.js';
@@ -97,7 +98,7 @@ export function profileOf(m) {
       aim: D.aim ?? DRIVE.aim,                              // turning on the spot: until within this of the way (rad)
       turnGrip: D.turnGrip,                                 // whether soft going slows its turn on the spot
       articulated:!!m.trailer, wheelbase:m.trailer?m.wFL.position.z-D.pivot:undefined,
-      articulation:m.trailer?{...S.backing,limit:1.07,tailSwing:m.trailer.tail-m.trailer.bogie}:undefined, bogie:m.trailer?.bogie, tail:m.trailer?.tail,
+      articulation:m.trailer?{...S.backing,limit:HITCH.stop,planningLimit:HITCH.plan,tailSwing:m.trailer.tail-m.trailer.bogie}:undefined, bogie:m.trailer?.bogie, tail:m.trailer?.tail,
       spinsInPlace: steer !== 'wheel',
     },
     heft: { mass: hs.mass, spread: hs.spread, track: !!hs.track, tread: hs.tread, load: hs.load, heavy },

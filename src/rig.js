@@ -1,10 +1,5 @@
-// Plan-view kinematics. At low speed the fifth wheel sits over the drive
-// tandem. Project the pin displacement across the trailer at mid-heading,
-// so reversing an arc retraces it instead of accumulating projection drift.
-export function trailerYaw(angle,dx,dz,length){
-  const s=Math.sin(angle),c=Math.cos(angle);
-  return 2*Math.atan2(dx*c-dz*s,2*length+dx*s+dz*c);
-}
+import {trailerYaw,HITCH} from './framework/hitch.js';
+export {trailerYaw,reverseLock,trackReverse,advanceReference} from './framework/hitch.js';
 const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 
@@ -45,7 +40,7 @@ function solve(L,R,bend,pull,k0,split,reach,x,z,endBend=0){
   for(let i=0;i<10;i++){
     const p=run(),e=[x-p[0],z-p[1],L*endBend-p[2]];
     if(Math.hypot(...e)<.055){
-      if(p[3]>.96 || Math.max(Math.abs(u[0]),Math.abs(u[1]))>L/R)return;
+      if(p[3]>HITCH.plan || Math.max(Math.abs(u[0]),Math.abs(u[1]))>L/R)return;
       return [[pull,k0],[-u[2]*split,u[0]/L],[-u[2]*(1-split),u[1]/L]];
     }
     const a=slope(0,p),b=slope(1,p),c=slope(2,p),d=det(a,b,c);
@@ -76,13 +71,6 @@ export function* backingPaths(start,goal,rig,pivot,R){
       }
     }
   }
-}
-
-export function reverseLock(k,actual,reference,L,R){
-  // With signed travel ds, d(bend)/ds = k - sin(bend)/L. In reverse,
-  // steer INTO positive error to catch the trailer before it folds.
-  const error=wrap(actual-reference);
-  return clamp(k+(.5+1/L)*error,1/R);
 }
 
 // A single pull followed by two locks cannot reach a nearly lateral bay.
@@ -195,26 +183,12 @@ export function* dockPaths(start,goal,rig,pivot,R,pre=false){
       for(const turn of [0,.42,-.42]){
       const k=clamp(Math.sin(bend)/L+(bend+turn*Math.sign(side))/clear,1/R),u={x:x+pivot*Math.sin(h),z:z+pivot*Math.cos(h),h,t:a,peak:bend,L};
       arcPart(u,[k*R],0,R,-clear,true);
-      if(Math.abs(u.peak)>.99)continue;
+      if(Math.abs(u.peak)>HITCH.plan)continue;
       const v={x:u.x-pivot*Math.sin(u.h),z:u.z-pivot*Math.cos(u.h),h:u.h,bend:u.h-u.t};
       for(const path of dockPaths(v,goal,rig,pivot,R,true))yield path?[[-clear,k],...path]:null;
       }
     }
   }
-}
-
-// Signed cross-track and heading errors at the trailer tandem. With a
-// reversing trailer a positive lateral error needs a positive trailer yaw,
-// created by a negative bend. The inner loop catches that bend at the pin.
-export function trackReverse(k,bend,ref,tow,L,R){
-  const yaw=wrap(tow.heading-ref.t);
-  const side=(tow.x-ref.x)*Math.cos(ref.t)-(tow.z-ref.z)*Math.sin(ref.t);
-  const correction=clamp(1.74*yaw-.70*side/Math.sqrt(L),.26);
-  return reverseLock(k,bend,wrap(ref.h-ref.t)+correction,L,R);
-}
-export function advanceReference(p,d,k){
-  const a=p.h+d*k*.5,dx=d*Math.sin(a),dz=d*Math.cos(a);
-  p.t+=trailerYaw(p.t,dx,dz,p.L);p.x+=dx;p.z+=dz;p.h+=d*k;
 }
 
 // The front axle and the tailgate are different goals. A normal drop may
@@ -250,7 +224,7 @@ export function throughPaths(start,goal,rig,pivot,R,wide=true){
       if(Math.abs(angle)>4.6)return;
       const q={...p},d=angle*r;
       if(d>.00001)step(q,d,1/r);
-      if(Math.abs(q.peak)>1.028)return;
+      if(Math.abs(q.peak)>HITCH.plan)return;
       const straight=x*Math.sin(theta)+z*Math.cos(theta)+reach-extra;
       if(straight<-.001)return;
       const bend=rig?2*Math.atan(Math.tan((q.h-q.t)/2)*Math.exp(-straight/L)):0;
@@ -278,7 +252,7 @@ export function throughPaths(start,goal,rig,pivot,R,wide=true){
     if(wide)for(const turn of [.35,.7,1.13,1.52]){
       const q={...base},k=sign/R,d=turn*R;
       step(q,d,k);
-      if(Math.abs(q.peak)>1.025)continue;
+      if(Math.abs(q.peak)>HITCH.plan)continue;
       link(q,-sign*R,[[d,k]]);
       link(q,-sign*1.6*R,[[d,k]]);
     }

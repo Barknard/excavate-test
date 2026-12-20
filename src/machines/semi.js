@@ -1,5 +1,6 @@
 import {seatWheel,tread} from '../support.js';
 import { brand as fleetPlate, emblem } from '../detail.js';
+import {HITCH} from '../framework/hitch.js';
 import {reverseLock,trailerYaw,trackReverse,advanceReference} from '../rig.js';
 import * as T from 'three';
 import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
@@ -43,7 +44,7 @@ function cabExhaust(b,root,cabBox,roof,short){
   }
 }
 export function tractor(root,s,paint){
-  const b=new CB(), short=s.short, z=short?1.39:.91, nose=short?2.24:3.17;
+  const b=new CB(), short=s.short, z=short?1.39:1.19, nose=short?2.24:3.17;
   const chrome=short?WH:CH;
   for(const side of [-1,1]){
     b.add(box(.16,.24,nose+1.92),BK,side*.46,.65,(nose-2.14)/2);
@@ -206,6 +207,8 @@ export const Articulated=Base=>class extends Base {
     }
     const curve=Math.min(1,Math.abs(dh/Math.max(.00001,Math.abs(d)))*this.spec.turnR);
     let share=(d<0?this.spec.backing.ratio:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
+    // Ease speed at the inside corner without changing the requested curvature.
+    share/=1+Math.max(0,Math.abs(bend)-1.06)*1.45;
     if(mv && Math.sign(d)===Math.sign(mv.d)){
       const rem=Math.max(0,Math.abs(mv.d)-s.rd);
       share=Math.min(share,rem/Math.max(1e-9,Math.abs(d)*this.grip));
@@ -214,15 +217,15 @@ export const Articulated=Base=>class extends Base {
     const turn=clamp(dh,-Math.abs(d)/this.spec.turnR,Math.abs(d)/this.spec.turnR);
     const ds=d*share;
     let steer=turn*share;
-    if(ds>0 && Math.abs(bend)>.96 && steer*bend>0){
+    if(ds>0 && Math.abs(bend)>HITCH.roll-.1 && steer*bend>0){
       // At full lock let the cab follow a safe wider circle instead
       // of stopping the entire vehicle at the maximum hitch angle.
-      const limit=Math.sin(Math.abs(bend))/t.bogie+Math.max(0,1.055-Math.abs(bend))*2;
+      const limit=Math.sin(Math.abs(bend))/t.bogie+Math.max(0,HITCH.roll-Math.abs(bend))*2;
       steer=clamp(steer,-ds*limit,ds*limit);
     }
     const next=bend+steer-trailerYaw(0,ds*Math.sin(bend+steer/2),ds*Math.cos(bend+steer/2),t.bogie);
     // Never force the passive bogie sideways at the articulation stop.
-    if(Math.abs(next)>1.07 && Math.abs(next)>Math.abs(bend)){
+    if(Math.abs(next)>HITCH.stop && Math.abs(next)>Math.abs(bend)){
       this.v=this.turn=0;this.blockT+=this.dt;return 0;
     }
     const moved=super.moveBy(d*share,steer,s,back);
