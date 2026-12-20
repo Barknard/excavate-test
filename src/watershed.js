@@ -1,3 +1,4 @@
+import {exportSediment} from './sediment.js';
 // The regional solver runs on the actual elevation grid. No graph,
 // channel length, destination, receiver list or downhill path is stored.
 import {GROUND} from './materials.js';
@@ -44,7 +45,10 @@ export class Watershed {
     this.ticks=this.count=this.added=this.out=this.exported=this.removed=this.settled=this.clock=0;
     this.dirty.clear();this.course.fill(0);
     this.grid.current.axes.fill(0);
-    this.joined=this.drawn=0;
+    this.joined=this.drawn=0;this.siltIn=0;
+    this.cargo=new Map();this.inbox=new Map();
+    this.bedKind=new Uint8Array(this.depth.length);this.bedKind.fill(255);
+    this.exportKinds=new Float64Array(GROUND.length);
     for(const p of this.sources){
       p.reach=0;p.surge=1;p.emitted=0;p.flow=0;
       this.activate(p.k);
@@ -61,6 +65,42 @@ export class Watershed {
     return Math.max(this.grid.WS[k],this.grid.H[k]+this.edit[k])+this.depth[k];
   }
 
+  batch(map,k){
+    let row=map.get(k);
+    if(!row){row=new Float64Array(GROUND.length);map.set(k,row);}
+    return row;
+  }
+  // A node pays exactly the same split as the volume solver. The inbox is
+  // separate so an upstream neighbour cannot move a parcel twice in one tick.
+  sediment(k,mat,cut,settle,sent,to,alt,split){
+    if(!(cut || settle || sent))return;
+    const row=this.batch(this.cargo,k);
+    if(cut)row[mat]+=cut;
+    const mass=this.load[k]+cut;
+    let weight=0,best=0,kind=mat;
+    for(let g=0;g<row.length;g++)if(row[g]>0){
+      const q=row[g]*GROUND[g].settle;weight+=q;
+      if(q>best){best=q;kind=g;}
+    }
+    if(settle>0 && weight){
+      this.bedKind[k]=kind;
+      let used=0;
+      for(let g=0;g<row.length;g++)if(row[g]>0){
+        const portion=Math.min(row[g],settle*row[g]*GROUND[g].settle/weight);
+        row[g]-=portion;used+=portion;
+      }
+      for(let g=0;g<row.length && used<settle;g++)if(row[g]>0){
+        const part=Math.min(row[g],settle-used);row[g]-=part;used+=part;
+      }
+    }
+    if(sent>0){
+      const f=Math.min(1,sent/Math.max(1e-18,mass-settle));
+      const a=this.batch(this.inbox,to),b=split?this.batch(this.inbox,alt):null;
+      for(let g=0;g<row.length;g++)if(row[g]>0){
+        const q=f*row[g];row[g]-=q;a[g]+=q*(1-split);if(b)b[g]+=q*split;
+      }
+    }
+  }
   step(){
     const g=this.grid,W=this.width,D=this.depth,S=this.load,axes=g.current.axes;
     for(const p of this.sources){
@@ -90,6 +130,8 @@ export class Watershed {
       }
       if(x===0||z===0||x===this.LX||z===this.LZ||g.H[k]<g.WS[k]-.12){
         this.out+=d;this.exported+=S[k];
+        const row=this.cargo.get(k);
+        if(row){for(let g=0;g<row.length;g++)this.exportKinds[g]+=row[g];row.fill(0);}
         this.waterDelta[k]-=d;this.loadDelta[k]-=S[k];continue;
       }
       const h=this.level(k);
@@ -114,6 +156,7 @@ export class Watershed {
       this.loadDelta[k]+=cut-settle-suspended;
       this.waterDelta[k]-=q;
       const split=second>best*.93?.32:0;
+      this.sediment(k,mat,cut,settle,suspended,to,alt,split);
       if(q>0){
         this.activate(to);
         this.waterDelta[to]+=q*(1-split);this.loadDelta[to]+=suspended*(1-split);
@@ -137,6 +180,11 @@ export class Watershed {
       this.lastCut[k]=bed;
       D[k]=Math.max(0,old+this.waterDelta[k]);
       S[k]=Math.max(0,S[k]+this.loadDelta[k]);
+      const pending=this.inbox.get(k);
+      if(pending){
+        const row=this.batch(this.cargo,k);
+        for(let g=0;g<row.length;g++){row[g]+=pending[g];pending[g]=0;}
+      }
       if(bed){
         this.wear[k]+=bed;g.H[k]+=bed;
       }
@@ -165,7 +213,7 @@ export class Watershed {
     if(!(D[to]>0))return 0;
     const scale=(s.dx/this.CS)**2;
     const q=Math.max(-D[to],depth*scale);
-    D[to]+=q;
+    this.exchangeNode=to;D[to]+=q;
     if(q>0){this.joined+=q;this.added+=q;}
     else this.drawn-=q;
     return q/scale;
@@ -184,7 +232,10 @@ export class Watershed {
         const q=this.exchange(s,i,j,s.w[k]);
         if(!q)continue;
         s.w[k]=0;take+=q;
-        if(s.sed[k]>0){s.settleAll(k);s.dirty[b]=1;}
+        if(s.sed[k]>0){
+          const node=this.exchangeNode,row=this.batch(this.cargo,node),scale=(s.dx/this.CS)**2;
+          exportSediment(s,k,(g,v)=>{const a=v*scale;row[g]+=a;this.load[node]+=a;this.siltIn+=a;});
+        }
       }
       if(take){
         s.blockW[b]=Math.max(0,s.blockW[b]-take);
@@ -256,7 +307,13 @@ export class Watershed {
             const delta=p*E[a]+q*E[b]+r*E[c]+t*E[d];
             const h=Math.max(s.rock[k],s.h[k]+delta);
             if(Math.abs(h-s.h[k])>.000001){
-              s.h[k]=h;s.dirty[block]=1;
+              const change=h-s.h[k];s.h[k]=h;
+              if(change<0)s.lose(k,-change);
+              else{
+                const closest=u<.5?(v<.5?a:c):(v<.5?b:d),g=this.bedKind[closest];
+                if(g!==255)s.cover(k,g,change);
+              }
+              s.dirty[block]=1;
             }
           }
           const depth=p*D[a]+q*D[b]+r*D[c]+t*D[d];

@@ -25,6 +25,7 @@ const CELL_ARRAYS = ['h', 'm', 'w', 'mat', 'under', 'top', 'fresh', 'freshMat', 
 // bookkeeping per block move over with the water, and only the new chunks (and the seam beside them) start fresh.
 const FLOW_ARRAYS = ['ux', 'uz', 'fx', 'fz', 'vx', 'vz'];
 const SHIFT_FIELDS=[...CELL_ARRAYS,...FLOW_ARRAYS];
+const TRANSIENT = [...FLOW_ARRAYS,"sed","sedMat","fine","fineMat"];
 const LIVE_ARRAYS = [...FLOW_ARRAYS,'sed','sedMat','fine','fineMat','fresh','freshMat'];
 const WATER_BLOCKS = ['sedBlock', 'wake', 'inR', 'prevR', 'act', 'bCalm', 'bKeep', 'bDrop', 'wetBlock', 'blockW'];
 
@@ -56,6 +57,7 @@ export class SimWindow {
 
   place() {
     const s = this.sand;
+    s.mixCache=null;
     s.ox = MAP_X0 + (this.cx0 + SLOTS / 2) * CHUNK;
     s.oz = MAP_Z0 + (this.cz0 + SLOTS / 2) * CHUNK;
   }
@@ -92,6 +94,7 @@ export class SimWindow {
     let wet = false;
     for (let sz = 0; sz < SLOTS; sz++) for (let sx = 0; sx < SLOTS; sx++)
       wet = this.store.fillInto(this.cx0 + sx, this.cz0 + sz, s, n, sz * FINE * n + sx * FINE) || wet;
+    for(const name of ['deep','toe','mixes','armour'])s.layers[name].clear();
     s.layers.films.clear(); s.layers.pours.clear(); s.layers.buried.clear(); s.layers.seconds = s.layers.lastUpdate = 0;
     s.sed.fill(0); s.fine.fill(0); s.sedMat.fill(0);
     // the lake, the river and the puddles hold their level (sim.js: shore 255 cells are topped up to seaLevel)
@@ -219,18 +222,15 @@ export class SimWindow {
       const cx = this.cx0 + sx, cz = this.cz0 + sz;
       outgoing.push([cx, cz]);
       const q = sz * SLOTS + sx;
-      // Inactive chunks have no running water solver. Return the suspended load to
-      // the bed before eviction so sliding the window cannot delete soil.
-      let deposited = false;
-      const base = sz*S*n + sx*S;
-      for (let row=0; row<S; row++) {
-        const end = base + row*n + S;
-        for (let i=end-S; i<end; i++) if (s.sed[i] > 0) {
-          s.settleAll(i);
-          deposited = true;
-        }
+      // Preserve suspended material and face momentum even in unedited
+      // chunks. A camera move must never trigger a settling pass.
+      const base=sz*S*n+sx*S;
+      let suspension=false;
+      for(let j=0;j<BS && !suspension;j++){
+        const start=(sz*BS+j)*nb+sx*BS;
+        for(let i=start;i<start+BS;i++)if(s.sedBlock[i]){suspension=true;break;}
       }
-      if (deposited || (this.touched[q] && this.signature(sx, sz) !== this.sig[q]))
+      if(suspension || (this.touched[q] && this.signature(sx,sz)!==this.sig[q]))
         this.store.saveFrom(cx, cz, s, n, base);
     }
     if(jump){
@@ -283,7 +283,7 @@ export class SimWindow {
         if (st.live) {
           const q=st.live.s, off=st.live.base+j*q.n;
           for (const name of LIVE_ARRAYS) s[name].set(q[name].subarray(off,off+S),b);
-        } else for(const name of FLOW_ARRAYS){
+        } else for(const name of TRANSIENT){
           const from=st.momentum?.[name];
           if(from)s[name].set(from.subarray(a,a+S),b);
           else s[name].fill(0,b,b+S);
@@ -299,13 +299,14 @@ export class SimWindow {
         if(st.settling)s.awake.set(st.settling.subarray(start,start+BS),offset);
         else s.awake.fill(st.live?1:0,offset,offset+BS);
       }
+      const suspension=!!st.momentum?.sed;
       st.momentum=null;
       wet = wet || st.wet;
-      if (st.live) {
+      if (st.live || suspension) {
         for (let bj=sz*BS; bj<(sz+1)*BS; bj++)
           s.sedBlock.fill(1,bj*nb+sx*BS,bj*nb+sx*BS+BS);
       }
-      this.touched[sz * SLOTS + sx] = st.live ? 1 : 0;
+      this.touched[sz * SLOTS + sx] = st.live || suspension ? 1 : 0;
       st.live=null;
       this.sig[sz * SLOTS + sx] = st.sig;
     }

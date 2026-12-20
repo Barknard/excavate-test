@@ -59,6 +59,8 @@ export class Layers {
   constructor(sand) {
     this.sand = sand;
     this.buried = new Map();
+    this.deep=new Map();this.toe=new Map();this.failures=0;
+    this.mixes=new Map();this.armour=new Map();
     this.pours = new Map();
     this.films = new Map();
     this.seconds = 0;

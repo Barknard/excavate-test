@@ -792,6 +792,9 @@ float sandHash(vec2 p) {
       if (!s.dirty[b] && !force) continue;
       s.dirty[b] = 0;
       if (this.sandBlock(b, bi, bj, sp, force)) anyWater = true;
+      // This pass already updated depth, velocity, bank vertices and
+      // suspended colour. Do not scan/upload the same water block twice.
+      if(s.wdirty)s.wdirty[b]=0;
       if (!this.sbHit) continue;
       anySand = true;
       if (this.gmat2 && this.hRect[b * 4 + 1] >= 0) did[b] = 1;

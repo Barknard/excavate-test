@@ -468,13 +468,15 @@ export class Preserve {
   }
 
   // every frame, before the terrain updates (main.js). Returns true while something is still changing.
+  moveFleet(dt) {
+    if(!this.travel)return false;
+    const moving=this.convoy.update(dt);
+    return this.travel.update(dt)||moving;
+  }
   update() {
     const t0 = now();
     const W = this.win, cam = this.cam;
-    const tm = nowMs(), dt = Math.min(0.1, Math.max(0, (tm - (this.lastMs ?? tm)) / 1000));
-    this.lastMs = tm;
     let moving = false;
-    if (this.travel) { const c = this.convoy.update(dt); moving = this.travel.update(dt) || c; }
     if (this.travel) this.dropStrayPaint();
     if (this.homing && this.homing.size) moving = this.parkHome() || moving;
     if (this.convoyBtn && this.fleet && this.fleet.some((m) => m.selected && m.kind !== 'crane') !== this.convoyCan) this.showConvoy(this.convoy.on);

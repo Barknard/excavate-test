@@ -55,8 +55,8 @@ export function transportPanel(fleet,wake,focus){
     const t=host.transport,step=host.steps[0];
     const disabled=!!(host.parked||host.trailer.locked||host.hand?.busy||host.target||step||host.orders.length||fleet.travel?.driving(host));
     if(disabled)host.backArmed=false;
-    const hint=host.backArmed?'Tap where the trailer tail should stop':
-      step?.backIn?(step.search?'Checking clearance…':host.reversing?'Backing in':'Lining up'):host.backMessage;
+    const hint=host.backArmed?'Tap for tail · Drag toward the cab to set angle':
+      step?.backIn?(step.yielding?'Waiting for clear path':step.search?'Checking clearance…':host.reversing?'Backing in':'Lining up'):host.backMessage;
     if(el.classList.contains('hint')!==!!hint)el.classList.toggle('hint',!!hint);
     const btn=$('.back');
     if(disabled!==btn.disabled)btn.disabled=disabled;

@@ -1141,6 +1141,7 @@ export class Audio {
         for (const g of [n.out.gain, n.wg.gain, n.rg.gain]) { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 1.4); }
         if (n.sg) { n.sg.gain.cancelScheduledValues(t); n.sg.gain.setValueAtTime(n.sg.gain.value, t); n.sg.gain.linearRampToValueAtTime(0, t + 1.4); n.smp.playbackRate.linearRampToValueAtTime(0.7, t + 1.4); }
         if (n.hyg) { n.hyg.gain.cancelScheduledValues(t); n.hyg.gain.setValueAtTime(n.hyg.gain.value, t); n.hyg.gain.linearRampToValueAtTime(0, t + 0.6); }
+        if(n.motionVoice)A.field.machinery(n,n.motionVoice.key,0);
         n.motor.stop();
         A.pumps.delete(n);
         for (const g of [n.flA.gain, n.flB && n.flB.gain]) if (g) { g.cancelScheduledValues(t); g.setValueAtTime(0, t); }
@@ -1205,6 +1206,9 @@ export class Audio {
         }
         set(n.wg.gain, pv * 0.012 * gain * 2 * (n.hy ? 0.4 : 1), 0.3);
         set(n.wbp.frequency, (280 + pv * 180) * pitch, 0.3);
+      },
+      machinery(key,strength,pitch){
+        if(st.n)A.field.machinery(st.n,key,strength,pitch);
       },
       setMove(v, firm=.65, wet=0, grain=1, material, depth) {
         v = Math.max(0, Math.min(1, v || 0));
@@ -1298,6 +1302,7 @@ export class Audio {
         if (!A.ready || !n) return;
         st.n = null;
         const t = now();
+        if(n.motionVoice)A.field.machinery(n,'hoist',0);
         n.g.gain.cancelScheduledValues(t); n.g.gain.setValueAtTime(n.g.gain.value, t); n.g.gain.linearRampToValueAtTime(0, t + 0.6);
         for (const s of [n.o, n.o2]) { try { s.stop(t + 0.7); } catch (e) { /* already stopped */ } }
         setTimeout(() => { for (const x of [n.g, n.bus, n.pan]) { try { if (x) x.disconnect(); } catch (e) { /* ignore */ } } }, 1000);
@@ -1309,6 +1314,7 @@ export class Audio {
         if (!st.n) { if (st.want && (whine > 0.01 || winch > 0.01)) build(); else return; }
         const n = st.n; if (!n) return;
         A.place(st.place, n.bus, n.pan, st.at);
+        A.field.machinery(n,'hoist',winch*.77,.82+.28*winch);
         const m = Math.max(whine, winch * 0.7);
         if (Math.abs(m - st.last) > 0.01) {
           st.last = m;

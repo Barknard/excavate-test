@@ -1,2 +1,2 @@
-export const BUILD = 'b19';
-export const BUILD_LABEL = 'Build 19.11 - Tyre and track support';
+export const BUILD = 'b20';
+export const BUILD_LABEL = 'Build 20.0 - Universal physics and trailer control';

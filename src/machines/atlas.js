@@ -178,6 +178,9 @@ export class Atlas extends Machine{
     for(let i=1;i<5;i++)this.segments[i].position.z=i*this.extension/4;
     const length=closed+this.extension;
     this.wire.position.set(0,length*Math.sin(this.elevation),length*Math.cos(this.elevation));
+    const speed=Math.min(1,Math.abs(this.rope-(this.lastWire??this.rope))/Math.max(.001,dt)/1.4);
+    this.lastWire=this.rope;
+    this.voice?.machinery?.('hoist',speed*(this.held||this.vehicleLift||this.rigLock?.89:.57),.86+.22*speed);
     this.wire.scale.y=Math.max(.08,this.rope-.5);
     this.block.position.copy(this.wire.position);this.block.position.y-=this.rope;
     if(this.held){

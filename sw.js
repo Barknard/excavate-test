@@ -1,7 +1,23 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'204-tread-contact';
-const FILES = ['./media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/rig.js','./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+const CACHE = PREFIX+'205-universal-physics';
+const FILES = [
+  './sounds/f-hoist.mp3', './sounds/f-chain.mp3',
+  './src/crossings.js',
+  './src/environment.js',
+  './src/framework/cargo.js',
+  './src/framework/forces.js',
+  './src/framework/lanes.js',
+  './src/framework/lifting.js',
+  './src/framework/streams.js',
+  './src/lifts.js',
+  './src/sediment.js',
+  './src/site-store.js',
+  './src/site-worker.js',
+  './src/site.js',
+  './src/subsoil.js',
+  './src/supplies.js',
+  './media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/rig.js','./src/machines/atlas.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/strata.js',

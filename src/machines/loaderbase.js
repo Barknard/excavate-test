@@ -1,3 +1,7 @@
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/loaderbase');
+import { transferLoad, emptyAt, inventory, roomFor } from '../framework/cargo.js';
+import { GROUND } from '../materials.js';
 import { beginBite, collectBite } from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
@@ -165,7 +169,7 @@ export class LoaderBase extends Machine {
     const cutY = s.cut;
     const parts=beginBite(this); let got = 0, mw = 0, gk = 0, km = 0;
     const mo = this.mo;
-    const room = Math.max(0, Math.min(this.capacity * s.fill - this.load - (this.incoming || 0), this.capacity * dt / FILL_T));
+    const room = Math.max(0, Math.min(this.capacity * s.fill - inventory(this,GROUND).bulk - (this.incoming || 0), this.capacity * dt / FILL_T));
     for (let i = 0; i < 3; i++) {
       const c = this.local((i - 1) * L.width / 3, lz - 0.12);
       if (!this.sand.inside(c.x, c.z, 0.3)) continue;
@@ -175,11 +179,11 @@ export class LoaderBase extends Machine {
     }
     if (got > 0) {
       // part of the bite rolls up over the lip into the bucket as grains (caught there: takeGrain), the rest is in
-      const m = mw / got, c = this.local((Math.random() - 0.5) * L.width * 0.8, lz + 0.05), cx = c.x, cz = c.z;
+      const m = mw / got, c = this.local((simDice() - 0.5) * L.width * 0.8, lz + 0.05), cx = c.x, cz = c.z;
       this.bucket.updateWorldMatrix(true, false);
       const C = this.bucket.localToWorld((this._lc || (this._lc = new THREE.Vector3())).copy(this.loadAim));
-      collectBite(this,parts,m,(amount,kind)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, TOSS) : TOSS), cx, this.ground(cx, cz) + 0.04, cz, C.x + (cx - C.x) * 0.5, C.y + 0.1, C.z + (cz - C.z) * 0.5, m, kind, this, 0.3, 0.2));
-      if (Math.random() < 0.3) { _w.set(cx, this.ground(cx, cz) + 0.05, cz); this.particles.spray(_w, 2, km); }
+      collectBite(this,parts,m,(amount,kind,moisture)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, TOSS) : TOSS), cx, this.ground(cx, cz) + 0.04, cz, C.x + (cx - C.x) * 0.5, C.y + 0.1, C.z + (cz - C.z) * 0.5, moisture, kind, this, 0.3, 0.2));
+      if (simDice() < 0.3) { _w.set(cx, this.ground(cx, cz) + 0.05, cz); this.particles.spray(_w, 2, km); }
     }
     // the rest of what stands in the bucket's way is pushed on in front of it
     const lip = this.local(0, lz), lx = lip.x, lzw = lip.z, h = this.heading, B = this.bo || (this.bo = {});
@@ -188,17 +192,17 @@ export class LoaderBase extends Machine {
     this.slow = 1 - 0.4 * k;
     if (pushed > 0) {
       const G = this.particles.grains, rx = Math.cos(h), rz = -Math.sin(h);
-      if (B.side > 0 && Math.random() < 0.1 + Math.min(0.5, B.side * 0.08)) {
-        const sd = Math.random() < 0.5 ? 1 : -1, ex = lx + rx * sd * (L.width / 2 + 0.1), ez = lzw + rz * sd * (L.width / 2 + 0.1);
+      if (B.side > 0 && simDice() < 0.1 + Math.min(0.5, B.side * 0.08)) {
+        const sd = simDice() < 0.5 ? 1 : -1, ex = lx + rx * sd * (L.width / 2 + 0.1), ez = lzw + rz * sd * (L.width / 2 + 0.1);
         G.roll(ex, ez, rx * sd * 0.8, rz * sd * 0.8, B.moist, B.mat);
       }
-      if (B.face > 0.08 && Math.random() < dt * (2 + 10 * B.face)) {
-        const l = (Math.random() - 0.5) * (L.width - 0.3);
+      if (B.face > 0.08 && simDice() < dt * (2 + 10 * B.face)) {
+        const l = (simDice() - 0.5) * (L.width - 0.3);
         G.chips(lx + rx * l + Math.sin(h) * 0.2, cutY + B.face + 0.05, lzw + rz * l + Math.cos(h) * 0.2, 2, B.moist, 1.0, B.mat);
       }
     }
     this.work = clamp(0.4 + (got + pushed) / (dt * 60) + 0.4 * k, 0.4, 1);
-    if (this.load + (this.incoming || 0) >= this.capacity * s.fill - 0.5) s.done = true;
+    if (inventory(this,GROUND).bulk + (this.incoming || 0) >= this.capacity * s.fill - 0.5) s.done = true;
     // row 67: driven on into a heap's face taller than it can cut or push, the bucket is buried (the heap stands well
     // over it): it goes no further, it curls and backs out with what it has, as a real loader does
     else if (this.sand) {
@@ -227,7 +231,7 @@ export class LoaderBase extends Machine {
     return true;
   }
   takeGrain(vol, moist, mat) {
-    const a = Math.max(0, Math.min(vol, this.capacity - this.load));
+    const a = Math.max(0, Math.min(vol, roomFor(this,GROUND,this.capacity,mat,moist)));
     if (a <= 0) return 0;
     this.loadMoist = (this.loadMoist * this.load + moist * a) / (this.load + a);
     loadKind(this, mat >= 0 ? mat : this.loadMat, a, moist);
@@ -435,13 +439,13 @@ export class LoaderBase extends Machine {
       if (k > 0.3 && this.load > 0) {
         let want = this.capacity * dt / (s.dur * 0.55);
         const [lz, ly] = this.lipLocal(this.armA, this.tilt);
-        const P = this.local((Math.random() - 0.5) * L.width * 0.8, lz - 0.1), px = P.x, pz = P.z;
+        const P = this.local((simDice() - 0.5) * L.width * 0.8, lz - 0.1), px = P.x, pz = P.z;
         const y = this.root.position.y + ly;
         if (truck && typeof truck.catchGrain !== 'function') {
           // a hauler without a bed that catches grains (the mixer's drum): straight in
           const B = truck.bedWorld();
-          const took = Math.hypot(B.x - px, B.z - pz) < 1.9 && truck.tilt < 0.05 ? truck.receive(Math.min(want, this.load), this.loadMoist, this.loadMat) : 0;
-          this.load -= took; want -= took;
+          const took = Math.hypot(B.x - px, B.z - pz) < 1.9 && truck.tilt < 0.05 ? transferLoad(this,truck,want) : 0;
+          want -= took;
         }
         // the load slides off the lip as real grains: into the truck's bed (it catches them, its heap growing as they
         // land), else onto the ground, where they build the heap
@@ -449,7 +453,7 @@ export class LoaderBase extends Machine {
         if (want > 0) this.particles.grains.pourLoad(this, want, px, y, pz, fx * 0.5, -0.3, fz * 0.5, 0.18, truck && truck.catchGrain ? truck : null);
         _w.set(px, y, pz);
         this.particles.fines(_w, 1, this.loadMoist, this.loadMat);
-        if (this.voice && Math.random() < dt * 2) this.voice.rev();
+        if (this.voice && simDice() < dt * 2) this.voice.rev();
       }
       return 0.6;
     } };
@@ -459,8 +463,7 @@ export class LoaderBase extends Machine {
     if (this.load <= 0) return;
     const [lz] = this.lipLocal(this.armA, this.tilt);
     const P = this.local(0, lz);
-    this.sand.addMound(clamp(P.x, -LIM - 1, LIM + 1), clamp(P.z, -LIM - 1, LIM + 1), this.spec.L.width * 0.3, this.load, this.loadMoist, this.loadMat);
-    this.load = 0;
+    emptyAt(this,clamp(P.x, -LIM - 1, LIM + 1), clamp(P.z, -LIM - 1, LIM + 1), this.spec.L.width * 0.3);
   }
   onJobDone() { this.dockWith = null; }
   onSleep() { this.dockWith = null; }

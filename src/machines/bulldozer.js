@@ -1,3 +1,5 @@
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/bulldozer');
 import * as THREE from 'three';
 import * as FD from '../fleetdetail.js';
 import { trackSag, sagAt, SAG_N } from '../ride.js';
@@ -314,20 +316,20 @@ export class Bulldozer extends Machine {
     if (got > 0 && G) {
       const y = s.cut + B.face;
       // grains tumbling off the blade's ends as the heap spills out sideways
-      if (B.side > 0 && Math.random() < 0.15 + Math.min(0.6, B.side * 0.08)) {
-        const sd = Math.random() < 0.5 ? 1 : -1, ex = px + rx * sd * (BW / 2 + 0.1) + fx * 0.25, ez = pz + rz * sd * (BW / 2 + 0.1) + fz * 0.25;
+      if (B.side > 0 && simDice() < 0.15 + Math.min(0.6, B.side * 0.08)) {
+        const sd = simDice() < 0.5 ? 1 : -1, ex = px + rx * sd * (BW / 2 + 0.1) + fx * 0.25, ez = pz + rz * sd * (BW / 2 + 0.1) + fz * 0.25;
         G.roll(ex, ez, rx * sd * 0.8 + fx * 0.3, rz * sd * 0.8 + fz * 0.3, B.moist, B.mat);
       }
       // the heap's crest boiling over as it rolls forward, and grains spilling over the top when it is full
-      if (B.face > 0.08 && Math.random() < dt * (2 + 14 * B.face)) {
-        const l = (Math.random() - 0.5) * (BW - 0.4);
+      if (B.face > 0.08 && simDice() < dt * (2 + 14 * B.face)) {
+        const l = (simDice() - 0.5) * (BW - 0.4);
         G.chips(px + rx * l + fx * (0.15 + B.face * 0.6), y + 0.05, pz + rz * l + fz * (0.15 + B.face * 0.6), 2, B.moist, 1.0 + B.face, B.mat);
       }
-      if (B.top > 0 && Math.random() < 0.5) {
-        const l = (Math.random() - 0.5) * (BW - 0.5);
+      if (B.top > 0 && simDice() < 0.5) {
+        const l = (simDice() - 0.5) * (BW - 0.5);
         G.fling(px + rx * l, y + 0.15, pz + rz * l, 0, B.moist, 2, 1.0, 1.2, -fx, -fz, B.mat);
       }
-      if (Math.random() < dt * 5) { _w.set(px + fx * 0.6, this.ground(px, pz) + 0.1, pz + fz * 0.6); this.particles.dust(_w, 1); }
+      if (simDice() < dt * 5) { _w.set(px + fx * 0.6, this.ground(px, pz) + 0.1, pz + fz * 0.6); this.particles.dust(_w, 1); }
     }
     const k = clamp(B.face / DZ_HMAX, 0, 1);
     this.slow = 1 - 0.5 * k;

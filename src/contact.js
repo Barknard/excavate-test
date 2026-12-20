@@ -533,7 +533,7 @@ function grazing(m, p, nx, nz, who) {
 
 // the move rule (see the head comment); sets m.blocker to what is in the way
 export function blocked(m, nx, nz, nh) {
-  if(m.fleet?.mind && !m.fleet.mind.admits(m,nx,nz))return true;
+  if(m.fleet?.mind && !m.fleet.mind.admits(m,nx,nz,nh))return true;
   const p = m.root.position;
   const now = overlapAt(m, p.x, p.z, m.heading, GAP);
   const next = overlapAt(m, nx, nz, nh, GAP);

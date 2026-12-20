@@ -87,7 +87,7 @@ export function profileOf(m) {
     },
     drive: {
       speed: D.speed,                                       // top speed on flat dry going (m/s)
-      reverse: D.speed * (m.trailer?.55:1) * (DRIVE.revK[steer] ?? 1),          // backing
+      reverse: D.speed * (S.backing?.ratio??1) * (DRIVE.revK[steer] ?? 1),          // backing
       turnR: D.turnR,                                       // wheels: tightest turning circle's radius (m)
       turnRate: D.turnRate,                                 // tracks, skid steers: turning on the spot (rad/s)
       pivot: D.pivot,                                       // where along it the rear axle turns about (m)
@@ -96,7 +96,8 @@ export function profileOf(m) {
       tol: D.tol ?? DRIVE.tol[steer] ?? 0.12,               // how near the goal counts as there
       aim: D.aim ?? DRIVE.aim,                              // turning on the spot: until within this of the way (rad)
       turnGrip: D.turnGrip,                                 // whether soft going slows its turn on the spot
-      articulated:!!m.trailer, bogie:m.trailer?.bogie, tail:m.trailer?.tail,
+      articulated:!!m.trailer, wheelbase:m.trailer?m.wFL.position.z-D.pivot:undefined,
+      articulation:m.trailer?{...S.backing,limit:1.07,tailSwing:m.trailer.tail-m.trailer.bogie}:undefined, bogie:m.trailer?.bogie, tail:m.trailer?.tail,
       spinsInPlace: steer !== 'wheel',
     },
     heft: { mass: hs.mass, spread: hs.spread, track: !!hs.track, tread: hs.tread, load: hs.load, heavy },

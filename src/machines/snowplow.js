@@ -1,3 +1,5 @@
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/snowplow');
 import {beginBite} from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
@@ -131,12 +133,12 @@ export class Snowplow extends TruckBase {
     this.plowing = Math.max(0, this.plowing - dt);
     if (this.plowing > 0) {
       this.spinner.rotation.y += dt * 16;
-      if (this.particles.spawn && Math.random() < 0.85) {
+      if (this.particles.spawn && simDice() < 0.85) {
         const p = this.spinner.getWorldPosition(_w);
         const [fx, fz] = this.fwd();
         for (let k = 0; k < 2; k++) {
-          const a = Math.random() * TAU;
-          this.particles.spawn(1, p.x, p.y, p.z, Math.cos(a) * 1.6 - fx * 0.8, 0.5 + Math.random() * 0.6, Math.sin(a) * 1.6 - fz * 0.8, 0.045, 1.0, SALT, 0, 1, 0.02);
+          const a = simDice() * TAU;
+          this.particles.spawn(1, p.x, p.y, p.z, Math.cos(a) * 1.6 - fx * 0.8, 0.5 + simDice() * 0.6, Math.sin(a) * 1.6 - fz * 0.8, 0.045, 1.0, SALT, 0, 1, 0.02);
         }
       }
     }
@@ -244,7 +246,7 @@ export class Snowplow extends TruckBase {
       const G0 = this.particles.grains, [ofx, ofz] = this.fwd();
       const took = !mixed && G0 && G0.spill ? G0.spill(this, W.x, W.z, avail, moist, km, sg * ofz * 0.8 + ofx * 0.3, -sg * ofx * 0.8 + ofz * 0.3) : 0;
       if (took < avail) this.sand.returnCut(clamp(W.x, -LIM - 1, LIM + 1), clamp(W.z, -LIM - 1, LIM + 1), 0.34, (avail-took)/got, moist,true,parts);
-      if (Math.random() < 0.3) { _w.set(W.x, this.ground(W.x, W.z) + 0.25, W.z); this.particles.trickle(_w, 1, km); }
+      if (simDice() < 0.3) { _w.set(W.x, this.ground(W.x, W.z) + 0.25, W.z); this.particles.trickle(_w, 1, km); }
     }
     this.plowing = 0.4;
     this.work = clamp(0.3 + got / 12, 0.3, 1);

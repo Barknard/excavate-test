@@ -1,3 +1,6 @@
+import {useWater} from '../supplies.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/watertruck');
 import * as THREE from 'three';
 import * as FD from '../fleetdetail.js';
 import { TRUCK_COMMON, TruckBase, truckChassis, truckWheels } from './truckbase.js';
@@ -101,20 +104,21 @@ export class WaterTruck extends TruckBase {
     for (const sd of [-0.5, 0.5]) {
       const P = this.local(sd, -2.75);
       if (!this.sprayHere(P.x, P.z)) continue;
-      on++;
-      if (this.sand.inside(P.x, P.z, 0.3)) this.sand.addWater(P.x, P.z, 0.5, FLOW * dt / 2);
+      if(!this.sand.inside(P.x,P.z,.3))continue;
+      const amount=useWater(this,FLOW*dt/2);
+      if(amount>0){on++;this.sand.addWater(P.x,P.z,.5,amount);}
     }
     if (!on) { this.work = 0.35; return 0.45; }   // not over the destination yet (or past it): the tap stays shut
     this.spraying = 1;
     const y = this.root.position.y + 0.45;
     for (const x of NOZZLES) {
-      if (Math.random() > 0.75) continue;
+      if (simDice() > 0.75) continue;
       const P = this.local(x, -2.32);
       _w.set(P.x, y, P.z);
       this._vel.set(-fx * 1.1 + Math.cos(h) * x * 0.7, -0.4, -fz * 1.1 - Math.sin(h) * x * 0.7);
       this.particles.water(_w, this._vel, 1);
     }
-    if (Math.random() < dt * 6) { const P = this.local((Math.random() - 0.5) * 1.6, -2.8); this.particles.splash({ x: P.x, z: P.z }, 3); }
+    if (simDice() < dt * 6) { const P = this.local((simDice() - 0.5) * 1.6, -2.8); this.particles.splash({ x: P.x, z: P.z }, 3); }
     this.work = 0.6;
     return 0.65;
   }

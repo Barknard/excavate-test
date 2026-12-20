@@ -1,3 +1,4 @@
+import { inventory, areaOf } from './cargo.js';
 import { Registry } from './world.js';
 
 export const vehicles = new Registry();
@@ -26,7 +27,5 @@ export function spawnVehicle(id, context) {
 // Soil volume is stored in cell-depth units. The same bucket weighs more full of rock.
 export function payload(machine, materials, capacity) {
   if (!(machine.load > 0 && capacity > 0)) return 0;
-  const material = materials[machine.loadMat] || materials[0];
-  const density = (material.density || 1600) + 300 * (machine.loadMoist || 0);
-  return Math.min(1.35, machine.load / capacity * density / 1600);
+  return Math.min(1.35,inventory(machine,materials).kg/(areaOf(machine)*capacity*1600));
 }

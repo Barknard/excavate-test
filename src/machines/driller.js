@@ -1,3 +1,5 @@
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/driller');
 import * as THREE from 'three';
 import * as D from '../detail.js';
 import { Region } from '../region.js';
@@ -268,7 +270,7 @@ export class WellDriller extends CompactCrawler {
             if (typeof sand.addUserSpring === 'function') sand.addUserSpring(tx,tz,12,collarGrade,true);
             if (this.particles && this.particles.water) {
               for (let i = 0; i < 14; i++) {
-                this.particles.water({ x: tx + (Math.random() - 0.5) * 0.25, y: g + 0.18 + Math.random() * 0.25, z: tz + (Math.random() - 0.5) * 0.25 }, { x: Math.random()-0.5, y: 1.7 + Math.random(), z: Math.random()-0.5 }, 1);
+                this.particles.water({ x: tx + (simDice() - 0.5) * 0.25, y: g + 0.18 + simDice() * 0.25, z: tz + (simDice() - 0.5) * 0.25 }, { x: simDice()-0.5, y: 1.7 + simDice(), z: simDice()-0.5 }, 1);
               }
             }
             // The water jet is separate from actual spoil emitted at the cutting point.

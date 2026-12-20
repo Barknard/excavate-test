@@ -143,6 +143,12 @@ export class Ambience {
     } else {
       wind += Math.max(0, Math.min(0.2, (g - this.base) / 30));
     }
+    // Actual brink flux catches narrow cascades between the wide samples.
+    // Only nearby drops add energy. Water out of view stays quiet.
+    for(let i=0;i<s.fallN;i++){
+      const j=7*i,r=Math.hypot(f.x-s.falls[j],f.z-s.falls[j+2]);
+      if(r<R)energy+=Math.min(.9,s.falls[j+5]*s.falls[j+6]*.36)*(1-r/R);
+    }
     const dusk = this.daylight ? this.daylight.mix || 0 : 0;
     birds *= Math.max(0, 1 - dusk * 1.6);
     // row 55: the season (season.js): few birds and a little more wind in winter (the jungle keeps its birds: it has

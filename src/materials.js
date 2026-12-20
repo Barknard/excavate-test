@@ -1,3 +1,4 @@
+import { addPart } from './framework/cargo.js';
 // The material table: every kind of ground and everything about how it behaves, in one place. sim.js (slopes, water,
 // drying, erosion, slumps), terrain.js and grains.js (colours), travel.js (how machines feel it) and the cement mixer
 // all read their numbers from here. check.mjs makes sure every kind has every field before each push.
@@ -304,21 +305,21 @@ export function cuttingEffort(g,depth,wet,pack){
 
 // The display and route planner can use the leading material, but transfers
 // debit the actual inventory. Never round a minority layer into another kind.
-export function loadKind(o,k,vol,wet){
+export function loadKind(o,k,vol,wet,pack=0){
   if(!(vol>0))return;
   if(!(k>=0 && k<GROUND.length))k=0;
   const h=o.hheap||o.heap;
   if(h){h.inbound=k;h.inboundWet=wet;}
-  const t=o.loadK??=new Float64Array(GROUND.length);
-  if(!(o.load>1e-7)){t.fill(0);o.loadMat=k;}
-  t[k]+=vol;
-  if(t[k]>t[o.loadMat|0])o.loadMat=k;
+  addPart(o,GROUND,k,vol,wet,pack);
 }
 
 // Accumulate the actual layers intersected by all teeth this step.
 export function beginBite(o){
   const parts=o.cutParts??=new Float64Array(GROUND.length);
   parts.fill(0);
+  (parts.water??=new Float64Array(GROUND.length)).fill(0);
+  (parts.packing??=new Float64Array(GROUND.length)).fill(0);
+  parts.sampled=false;
   return parts;
 }
 export function collectBite(o,parts,wet,toss){
@@ -327,14 +328,16 @@ export function collectBite(o,parts,wet,toss){
   for(const v of parts)if(v>1e-10)kinds++;
   for(let k=0;k<parts.length;k++){
     if(!(parts[k]>1e-10))continue;
-    const rest=parts[k]-toss(parts[k],k);
+    const moisture=parts.sampled?parts.water[k]/parts[k]:wet;
+    const packed=parts.sampled?parts.packing[k]/parts[k]:0;
+    const rest=parts[k]-toss(parts[k],k,moisture);
     if(!(rest>0))continue;
-    o.loadMoist=(o.loadMoist*o.load+wet*rest)/(o.load+rest);
-    loadKind(o,k,rest,wet);
+    o.loadMoist=(o.loadMoist*o.load+moisture*rest)/(o.load+rest);
+    loadKind(o,k,rest,moisture,packed*.15);
     if(kinds>1 && h){
       // Place the sampled strata along the bite without changing the ledger.
       h.hit((h.rnd()-.5)*h.w*.67,h.l*(.28+.44*h.rnd()));
-      h.accepted(rest,wet,k);
+      h.accepted(rest,moisture,k);
     }
     o.load+=rest;
   }

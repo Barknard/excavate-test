@@ -296,6 +296,12 @@ return class Grid {
       A.momentum=saved?.momentum;
       A.settling=saved?.settling;
     }
+    if(saved?.momentum && A.ux){
+      for(const key in saved.momentum)for(let j=0;j<FINE;j++){
+        const off=j*FINE;
+        A[key]?.set(saved.momentum[key].subarray(off,off+FINE),o+j*n);
+      }
+    }
     if (saved) {
       this.touchFine(ci, saved);
       for (let j = 0; j < FINE; j++) {
@@ -413,7 +419,7 @@ return class Grid {
         s.settling.set(A.awake.subarray(at,at+side),row*side);
       }
     }
-    let layered = false, wet = false, rocky = false, shored = false, dust = false;
+    let suspended=false,layered = false, wet = false, rocky = false, shored = false, dust = false;
     for (let j = 0; j < FINE; j++) {
       const d = j * FINE, a = o + j * n;
       s.h.set(A.h.subarray(a, a + FINE), d); s.m.set(A.m.subarray(a, a + FINE), d);
@@ -426,6 +432,7 @@ return class Grid {
         if (A.rock && A.rock[k] > 0) rocky = true;
         if (A.shore && A.shore[k]) shored = true;
         if (A.fresh?.[k]>0) dust = true;
+        if(A.sed?.[k]>0)suspended=true;
       }
     }
     const keep = (on, cur, src, T) => {
@@ -440,11 +447,13 @@ return class Grid {
     s.w = keep(wet, s.w, A.w, Float32Array);
     // Preserve the dynamic velocities in the same bounded LRU as depth.
     // Fluxes are recomputed. Ambient current is removed before eviction.
-    if(wet && A.ux && A.uz){
+    if((wet || suspended) && A.ux && A.uz){
       const prev=s.momentum;
       s.momentum={};
-      for(const key of ['ux','uz','vx','vz'])
+      for(const key of ['ux','uz','vx','vz','fx','fz'])
         s.momentum[key]=keep(true,prev?.[key],A[key],Float32Array);
+      if(suspended)for(const key of ['sed','sedMat','fine','fineMat'])
+        s.momentum[key]=keep(true,prev?.[key],A[key],A[key].constructor);
     }else s.momentum=null;
     s.rock = keep(rocky, s.rock, A.rock, Float32Array);
     s.shore = keep(shored, s.shore, A.shore, Uint8Array);
@@ -453,7 +462,7 @@ return class Grid {
     while (this.fine.size > MAX_FINE) {
       let drop = -1;
       for (const k of this.fine.keys()) {
-        if (!(this.isChunkActive && this.isChunkActive(k % NCX, (k / NCX) | 0))) { drop = k; break; }
+        if (!this.fine.get(k).momentum?.sed && !(this.isChunkActive && this.isChunkActive(k % NCX, (k / NCX) | 0))) { drop = k; break; }
       }
       if (drop < 0) break;
       this.fine.delete(drop);

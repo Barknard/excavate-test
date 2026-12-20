@@ -139,7 +139,7 @@ export class Input {
     this.carry = 0; this.carryMoist = 0; this.carryAt = null;
     // kind of ground on the shovel, and the kind the bucket pours (0 sand, 1 soil, 2 gravel, 3 clay, 6 rock); carryK:
     // how much of each kind the shovel holds (every kind, so the preserve's snow or a scoop of rock counts too)
-    this.carryMat = 0; this.bucketMat = 0; this.carryK = new Float64Array(GROUND.length);
+    this.carryMat = 0; this.bucketMat = 0; this.carryK = new Float64Array(GROUND.length);this.carryWater=new Float64Array(GROUND.length);
     this.load = this.makeLoad();
     // the hand: what it holds (a prop: extras.js toys and the preserve's logs and rocks, fell.js), where it is taking
     // it, how far it is lifted (0..1) and, while it is being set down, how far down (-1: not setting it down)
@@ -474,6 +474,8 @@ export class Input {
   beginAction(p) {
     p.mode = null;
     p.machine = this.machineAt(p.x, p.y);
+    // A short reverse can deliberately target ground under this rig.
+    if(this.machine?.backArmed && p.machine===this.machine)p.machine=null;
     if (p.machine) return;
     const w = this.worldAt(p.x, p.y);
     p.cur = w && this.sand.inside(w.x, w.z, 0.05) ? w : null;
@@ -657,6 +659,16 @@ export class Input {
     const quick = performance.now() - p.t0 < TAP_MS && !p.moved;
     if (p.mode === 'place') { this.hooks.place.letGo(p.x, p.y, !p.moved); this.hooks.wake(); this.updateCursor(null); return; }
     if (this.asleep) { if (quick && this.ptrs.size === 0) this.sleepyTap(); return; }
+    if(this.fleet?.environment?.pick && !p.moved && this.fleet.environment.tap(p.cur||this.worldAt(p.x,p.y))){
+      this.hooks.wake();return;
+    }
+    const crane=this.machine;
+    if(crane && crane.rigLock===crane)return;
+    if(crane && (crane.vehicleLift || !this.isMoveMode(crane)) && !p.moved && (p.machine || p.mode==='machine') &&
+        this.fleet.lifts?.choose(crane,p.machine,p.cur)){
+      this.hooks.wake();return;
+    }
+    if(crane?.vehicleLift && p.mode==='machine')return;
     if (p.machine) { if (!p.moved && !(performance.now() - p.t0 >= ASSIST_MS && this.assistPick(p.machine))) this.tapMachine(p.machine); return; }   // (crew hook: a long press assists)
     if (p.mode === 'push') { this.handUp(p, quick); return; }
     if (p.mode === 'road') { this.roadEnd(); return; }
@@ -813,7 +825,7 @@ export class Input {
         }
         m.backArmed=false;
         if(this.driver.m===m)this.driver.release();
-        if(m.goTo(targetW,{backIn:true})){
+        if(m.goTo(targetW,{backIn:true,face:p.moveFace})){
           this.dropLater(m);this.particles.tapPuff(targetW);
           this.audio.tock();this.hooks.commanded(m);this.hooks.wake();logOrder(m,'back trailer here');
         }
@@ -937,7 +949,7 @@ export class Input {
         if(vol<=0)continue;
         const fly=vol*.045*GROUND[k].delivery.ballistic*(1-mo.v*.75),keep=vol-fly;
         this.carryMoist=(this.carryMoist*this.carry+mo.v*keep)/(this.carry+keep);
-        this.carryKind(k,keep);
+        this.carryKind(k,keep,mo.v);
         this.carry+=keep;
         this.handHeap.sync(this.carry/this.capacity(),mo.v,k);
         if(fly>0)this.particles.spill({x:w.x,y:ground+.06,z:w.z},fly,mo.v,Math.ceil(6*vol/got),.46+r*.27,.72,0,0,k);
@@ -982,9 +994,9 @@ export class Input {
     for(const [k,vol] of this.carryK.entries()){
       if(vol<=0)continue;
       const fall=vol*GROUND[k].delivery.ballistic*.48;
-      this.sand.addMound(w.x,w.z,r*.95,vol-fall,this.carryMoist,k);
+      this.sand.addMound(w.x,w.z,r*.95,vol-fall,this.carryWater[k]/vol,k);
       if(fall>0)this.particles.drop({x:w.x,y:g+.58,z:w.z},fall,this.carryMoist,Math.ceil((14+r*7)*vol/this.carry),r*.82,k);
-      this.particles.pour({x:w.x,y:g+.5,z:w.z},g,Math.ceil(6*vol/this.carry),this.carryMoist,k);
+      this.particles.pour({x:w.x,y:g+.5,z:w.z},g,Math.ceil(6*vol/this.carry),this.carryWater[k]/vol,k);
     }
     this.handHeap.sync(0,0,0);
     this.carry = 0; this.carryAt = null; this.carryK.fill(0);
@@ -1447,15 +1459,17 @@ export class Input {
   }
 
   // count what went onto the shovel by kind; the load is whatever most of it is
-  carryKind(k, vol) {
+  carryKind(k, vol,wet=0) {
     const t = this.carryK;
-    if (this.carry <= 0) { t.fill(0); this.carryMat = k; }
+    if (this.carry <= 0) { t.fill(0);this.carryWater.fill(0); this.carryMat = k; }
+    this.carryWater[k]+=vol*wet;
     t[k] += vol;
     if (t[k] > t[this.carryMat]) this.carryMat = k;
   }
 
   pourSand(w, vol) {
     const r = this.brushR, g = this.sand.heightAt(w.x, w.z), k = this.bucketMat;
+    this.fleet?.supplies?.hand(k,vol);
     if (k===KIND.grass || k===KIND.asphaltemulsion) {
       this.sand.treat(w.x,w.z,r,k,vol); this.hooks.wake(); return;
     }
@@ -1474,7 +1488,7 @@ export class Input {
     // a bucket of damp sand turned upside down: a steep little tower that slumps a bit
     const r = this.brushR * 0.8, v = Math.PI * r * r * r * 1.4 / this.dx2, k = this.bucketMat;
     if (k===KIND.grass || k===KIND.asphaltemulsion) {
-      this.sand.treat(w.x,w.z,r,k,v); this.hooks.wake(); return;
+      this.fleet?.supplies?.hand(k,v);this.sand.treat(w.x,w.z,r,k,v); this.hooks.wake(); return;
     }
     // Slurry leaves a low broad pool. Only damp moulding sand gets a tamp.
     if (!GROUND[k].delivery.ballistic) {
@@ -1483,6 +1497,7 @@ export class Input {
     }
     // A quick tap of aggregate tips a loose load, with a real falling
     // fringe. Keep the same amount as the three-part mould used for sand.
+    this.fleet?.supplies?.hand(k,v);
     if(stoneKind(k)){
       const {moisture,ballistic}=GROUND[k].delivery;
       const fringe=v*ballistic*.16;
@@ -1505,6 +1520,7 @@ export class Input {
 
   pourWater(w, amount, splash) {
     const r = this.brushR;
+    this.fleet?.supplies?.hand('water',amount*(r/.8)**2*10);
     this.sand.addWater(w.x + (Math.random() - 0.5) * r * 0.3, w.z + (Math.random() - 0.5) * r * 0.3, Math.max(0.2, r * 0.55), amount * (r / 0.8) * (r / 0.8) * 10);
     const g = this.sand.surfaceAt ? this.sand.surfaceAt(w.x, w.z) : this.sand.heightAt(w.x, w.z);
     if (splash || Math.random() < 0.6) {

@@ -1,3 +1,5 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('extras');
 // Little things that make the sandbox feel alive. All calm: no score, no prizes, no reward sounds, nothing that
 // flashes. Each one is cheap enough for a 2019 iPad (a handful of small models, a few height samples a frame).
 //
@@ -24,7 +26,7 @@ const RIGHT = [Math.cos(AZ), -Math.sin(AZ)];             // on the ground, scree
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
-const rnd = (a, b) => a + Math.random() * (b - a);
+const rnd = (a, b) => a + simDice() * (b - a);
 
 // ------------------------------------------------------------------ models
 let M = null;
@@ -352,7 +354,7 @@ export class Extras {
     const obj = template('toy-' + k, spec.make);
     for (const c of obj.children) { c.castShadow = true; }
     this.show(obj, st !== 'buried');
-    const t = { k, spec, obj, x, z, y, yaw, st, t: 0, vy: 0, y0: y, bob: Math.random() * TAU, chk: Math.random() * 0.2, q: new THREE.Quaternion(), lid: obj.getObjectByName('lid') };
+    const t = { k, spec, obj, x, z, y, yaw, st, t: 0, vy: 0, y0: y, bob: simDice() * TAU, chk: simDice() * 0.2, q: new THREE.Quaternion(), lid: obj.getObjectByName('lid') };
     if (t.lid) t.lid.rotation.x = st === 'buried' ? 0 : -0.55;
     this.toys.push(t);
     this.placeToy(t);
@@ -368,7 +370,7 @@ export class Extras {
     const crane = this.fleet.find((m) => m.kind === 'crane'), cx = crane ? crane.root.position.x : ox, cz = crane ? crane.root.position.z : oz;
     PROP_SET.forEach((k, n) => {
       for (let tries = 0; tries < 80; tries++) {
-        const a = Math.random() * TAU, d = n < 4 ? rnd(4.5, 9) : rnd(6, 23);
+        const a = simDice() * TAU, d = n < 4 ? rnd(4.5, 9) : rnd(6, 23);
         const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
         if (s.far && Math.abs(x)<12 && z> -12 && z< -2) continue;
         if (Math.abs(x - bx) > lim || Math.abs(z - bz) > lim) continue;
@@ -376,7 +378,7 @@ export class Extras {
         if (this.fleet.some((m) => Math.hypot(m.root.position.x - x, m.root.position.z - z) < (m.radius || 2) + 2.2)) continue;
         if (s.sample(s.w, x, z) > 0.02) continue;
         taken.push([x, z]);
-        this.addToy(k, x, z, s.heightAt(x, z), Math.random() * TAU, 'out');
+        this.addToy(k, x, z, s.heightAt(x, z), simDice() * TAU, 'out');
         break;
       }
     });
@@ -431,7 +433,7 @@ export class Extras {
         const g = s.heightAt(x, z), y = g - spec.h - rnd(0.3, 0.75);
         if (y < 0.05) continue;
         taken.push([x, z]);
-        this.addToy(k, x, z, y, Math.random() * TAU, 'buried');
+        this.addToy(k, x, z, y, simDice() * TAU, 'buried');
         break;
       }
     }
@@ -555,7 +557,7 @@ export class Extras {
       const roots = this.castles.filter((c) => c.st === 'up' && !c.parent);
       if (roots.length >= 16) this.crumble(roots[0]);
     }
-    const c = this.addCastle(x, z, base, sc, parent ? parent.yaw : Math.random() * TAU, parent ? parent.level + 1 : 0, parent, true);
+    const c = this.addCastle(x, z, base, sc, parent ? parent.yaw : simDice() * TAU, parent ? parent.level + 1 : 0, parent, true);
     this.particles.trickle({ x, y: base + CASTLE_H * sc, z }, 4);
     this.soft(0.07, 520);
     return !!c;
@@ -617,7 +619,7 @@ export class Extras {
     for (const m of this.fleet) {
       let d = this.mud.get(m);
       const p = m.root.position;
-      if (!d) { d = { lvl: 0, x: p.x, z: p.z, sp: 0, spots: null, splats: [], shown: 0, chk: Math.random() * 0.2, acc: 0 }; this.mud.set(m, d); }
+      if (!d) { d = { lvl: 0, x: p.x, z: p.z, sp: 0, spots: null, splats: [], shown: 0, chk: simDice() * 0.2, acc: 0 }; this.mud.set(m, d); }
       d.acc += dt;
       if ((d.chk -= dt) <= 0) {
         d.chk = 0.2;
@@ -684,7 +686,7 @@ export class Extras {
     mesh.castShadow = false; mesh.receiveShadow = false;
     mesh.position.copy(spot.p).addScaledVector(spot.n, 0.01);
     mesh.quaternion.setFromUnitVectors(_z, spot.n);
-    mesh.rotateZ(Math.random() * TAU);
+    mesh.rotateZ(simDice() * TAU);
     const sz = rnd(0.09, 0.17);
     const size = new THREE.Vector3(sz * rnd(1, 1.5), sz, sz);
     mesh.visible = false; mesh.scale.set(0, 0, 0);
@@ -697,7 +699,7 @@ export class Extras {
     const N = 900;
     const seed = new Float32Array(N * 2 * 4);
     for (let i = 0; i < N; i++) {
-      const x = Math.random() * 2 - 1, z = Math.random() * 2 - 1, ph = Math.random();
+      const x = simDice() * 2 - 1, z = simDice() * 2 - 1, ph = simDice();
       for (let e = 0; e < 2; e++) seed.set([x, z, ph, e], (i * 2 + e) * 4);
     }
     const geo = new THREE.BufferGeometry();
@@ -778,7 +780,7 @@ export class Extras {
     for (let k = 0; k < 2; k++) {
       const c = crabModel();
       this.show(c.root, false);
-      this.crabs.push({ ...c, st: 'off', t: 0, x: 0, z: 0, y: 0, yaw: 0, dir: 1, speed: 0.7, life: 0, ph: Math.random() * TAU, snap: 0 });
+      this.crabs.push({ ...c, st: 'off', t: 0, x: 0, z: 0, y: 0, yaw: 0, dir: 1, speed: 0.7, life: 0, ph: simDice() * TAU, snap: 0 });
     }
     this.crabNext = rnd(14, 26);
     const w = workerModel();
@@ -789,7 +791,7 @@ export class Extras {
   soft(v, f) {   // a quiet "pff" of sand
     const a = this.audio;
     if (!a.ready) return;
-    a.burst(a.ctx.currentTime, 0.18, 'bandpass', f + Math.random() * 200, v, 1.1, 0);
+    a.burst(a.ctx.currentTime, 0.18, 'bandpass', f + simDice() * 200, v, 1.1, 0);
   }
 
   // a tap on the sand: toys hop, crabs hide, the gull flies off, the worker waves
@@ -846,7 +848,7 @@ export class Extras {
   gullFlyOff() {
     const g = this.gull;
     g.st = 'off'; g.t = 0; g.dur = 3.2;
-    const a = Math.random() * TAU;
+    const a = simDice() * TAU;
     g.a.copy(g.p);
     g.c.set(g.p.x + Math.sin(a) * 22, g.p.y + 13, g.p.z + Math.cos(a) * 22);
     g.b.set(g.p.x + Math.sin(a) * 4, g.p.y + 1.2, g.p.z + Math.cos(a) * 4);
@@ -858,7 +860,7 @@ export class Extras {
       if ((g.next -= dt) > 0) return false;
       const spot = this.pickGullSpot(v);
       if (!spot) { g.next = 10; return false; }
-      const a = Math.random() * TAU;
+      const a = simDice() * TAU;
       g.c.set(spot[0], s.heightAt(spot[0], spot[1]), spot[1]);
       g.a.set(spot[0] + Math.sin(a) * 22, g.c.y + 12, spot[1] + Math.cos(a) * 22);
       g.b.set(spot[0] + Math.sin(a) * 5, g.c.y + 3.5, spot[1] + Math.cos(a) * 5);
@@ -912,7 +914,7 @@ export class Extras {
         for (let tries = 0; tries < 25; tries++) {
           const x = v.x + rnd(-0.8, 0.8) * v.r, z = v.z + rnd(-0.8, 0.8) * v.r;
           if (!s.inside(x, z, 1) || s.sample(s.m, x, z) < 0.6 || s.sample(s.w, x, z) > 0.02 || this.clearance(x, z) < 4) continue;
-          c.x = x; c.z = z; c.y = s.heightAt(x, z); c.st = 'pop'; c.t = 0; c.yaw = Math.random() * TAU; c.dir = Math.random() < 0.5 ? -1 : 1;
+          c.x = x; c.z = z; c.y = s.heightAt(x, z); c.st = 'pop'; c.t = 0; c.yaw = simDice() * TAU; c.dir = simDice() < 0.5 ? -1 : 1;
           c.life = rnd(5, 9); c.speed = 0.7; this.show(c.root, true);
           this.particles.grains.chips(x, c.y, z, 5, 0.9, 1.1);
           break;
@@ -933,7 +935,7 @@ export class Extras {
         // scuttle sideways; run from machines; turn back before dry sand or water
         const clr = this.clearance(c.x, c.z, _dir);
         if (clr < 3) { c.yaw = Math.atan2(-_dir[1], _dir[0]); c.dir = 1; c.speed = 1.7; c.life = Math.min(c.life, 1.5); }
-        if (Math.random() < dt * 0.3) c.dir = -c.dir;
+        if (simDice() < dt * 0.3) c.dir = -c.dir;
         const sx = Math.cos(c.yaw) * c.dir, sz = -Math.sin(c.yaw) * c.dir;
         const nx = c.x + sx * c.speed * dt, nz = c.z + sz * c.speed * dt;
         if (!s.inside(nx, nz, 1) || s.sample(s.w, nx, nz) > 0.03 || (clr >= 3 && s.sample(s.m, nx, nz) < 0.4)) c.dir = -c.dir;

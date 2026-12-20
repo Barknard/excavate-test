@@ -1,3 +1,5 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('waterfx');
 // Water you can watch (Eddie's pick "W2"): white foam flecks carried along by the current, rings that
 // spread out where water pours in or a grain plops in, on top of the sparkles and lacy shore foam that the
 // water surface draws itself (terrain.js). Splashes come from particles.js.
@@ -192,17 +194,17 @@ export class WaterFx {
     this.fNext = (i + 1) % FALL_P;
     this.fAlive++;
     const i3 = i * 3, dx = this.sand.dx;
-    this.fPos[i3] = x + (Math.random() - 0.5) * dx;
+    this.fPos[i3] = x + (simDice() - 0.5) * dx;
     this.fPos[i3 + 1] = y + 0.02;
-    this.fPos[i3 + 2] = z + (Math.random() - 0.5) * dx;
+    this.fPos[i3 + 2] = z + (simDice() - 0.5) * dx;
     let hsp = Math.hypot(vx, vz) * WATER_PACE;
     const dirX = hsp > 1e-4 ? vx * WATER_PACE / hsp : 0;
     const dirZ = hsp > 1e-4 ? vz * WATER_PACE / hsp : 0;
-    hsp = Math.min(2.2, Math.max(0.45, hsp)) * (0.8 + Math.random() * 0.45);
-    this.fVel[i3] = dirX * hsp + (Math.random() - 0.5) * 0.28;
-    this.fVel[i3 + 1] = 0.12 + Math.random() * 0.3;
-    this.fVel[i3 + 2] = dirZ * hsp + (Math.random() - 0.5) * 0.28;
-    this.fSize[i] = 0.065 + Math.random() * 0.06;
+    hsp = Math.min(2.2, Math.max(0.45, hsp)) * (0.8 + simDice() * 0.45);
+    this.fVel[i3] = dirX * hsp + (simDice() - 0.5) * 0.28;
+    this.fVel[i3 + 1] = 0.12 + simDice() * 0.3;
+    this.fVel[i3 + 2] = dirZ * hsp + (simDice() - 0.5) * 0.28;
+    this.fSize[i] = 0.065 + simDice() * 0.06;
     const tFlight = Math.sqrt(2 * Math.max(0.22, dh) / G_ACCEL);
     this.fLife[i] = this.fMax[i] = Math.max(0.6, tFlight * 1.6);
     this.fAlpha[i] = 0.85;
@@ -217,7 +219,7 @@ export class WaterFx {
     this.nAlive++;
     this.pos[i * 3] = x; this.pos[i * 3 + 2] = z; this.pos[i * 3 + 1] = this.sand.surfaceAt(x, z) + 0.01;
     this.vel[i * 2] = vx; this.vel[i * 2 + 1] = vz;
-    this.size[i] = 0.017 + Math.random() ** 2 * 0.048;
+    this.size[i] = 0.017 + simDice() ** 2 * 0.048;
     this.life[i] = this.max[i] = life;
     this.alpha[i] = 0;
   }
@@ -241,12 +243,12 @@ export class WaterFx {
     if (s.pours.length) {
       if (this.pourClock > 0.18) {
         const L = s.pours.length;
-        this.ring(s.pours[L - 3], s.pours[L - 2], Math.max(0.12, s.pours[L - 1] * 0.5), 0.9 + Math.random() * 0.3, 1.0 + Math.random() * 0.3, 0.6);
+        this.ring(s.pours[L - 3], s.pours[L - 2], Math.max(0.12, s.pours[L - 1] * 0.5), 0.9 + simDice() * 0.3, 1.0 + simDice() * 0.3, 0.6);
         this.pourClock = 0;
         // fresh foam where the water lands
         for (let k = 0; k < 3; k++) {
-          const a = Math.random() * 6.283, sp = 0.15 + Math.random() * 0.25;
-          this.addFleck(s.pours[L - 3] + Math.cos(a) * 0.15, s.pours[L - 2] + Math.sin(a) * 0.15, Math.cos(a) * sp, Math.sin(a) * sp, 1 + Math.random() * 0.8);
+          const a = simDice() * 6.283, sp = 0.15 + simDice() * 0.25;
+          this.addFleck(s.pours[L - 3] + Math.cos(a) * 0.15, s.pours[L - 2] + Math.sin(a) * 0.15, Math.cos(a) * sp, Math.sin(a) * sp, 1 + simDice() * 0.8);
         }
       }
       s.pours.length = 0;
@@ -280,17 +282,17 @@ export class WaterFx {
           const surf = inBox ? s.surfaceAt(px, pz) : -999;
           if (py <= surf) {
             FP[i3 + 1] = surf + 0.02;
-            const ang = Math.random() * 6.283185;
-            const rSp = 0.55 + Math.random() * 1.15;
+            const ang = simDice() * 6.283185;
+            const rSp = 0.55 + simDice() * 1.15;
             FV[i3] = Math.cos(ang) * rSp;
-            FV[i3 + 1] = 0.85 + Math.random() * 1.25;
+            FV[i3 + 1] = 0.85 + simDice() * 1.25;
             FV[i3 + 2] = Math.sin(ang) * rSp;
             this.fState[i] = 2;
-            this.fLife[i] = this.fMax[i] = 0.28 + Math.random() * 0.22;
+            this.fLife[i] = this.fMax[i] = 0.28 + simDice() * 0.22;
             this.fSize[i] *= 1.15;
             this.fAlpha[i] = 0.9;
             if (this.fallRingClock > 0.14 && inBox && s.sample(s.w, px, pz) > 0.008) {
-              this.ring(px, pz, 0.12, 0.75 + Math.random() * 0.35, 0.85 + Math.random() * 0.3, 0.55);
+              this.ring(px, pz, 0.12, 0.75 + simDice() * 0.35, 0.85 + simDice() * 0.3, 0.55);
               this.fallRingClock = 0;
             }
           } else if (l <= 0) {
@@ -320,15 +322,15 @@ export class WaterFx {
       if (L) {
         let made = 0;
         for (let tries = 0; tries < 30 && made < 4; tries++) {
-          const b = list[(Math.random() * L) | 0];
-          const i = (b % nb) * BLOCK + ((Math.random() * BLOCK) | 0), j = ((b / nb) | 0) * BLOCK + ((Math.random() * BLOCK) | 0);
+          const b = list[(simDice() * L) | 0];
+          const i = (b % nb) * BLOCK + ((simDice() * BLOCK) | 0), j = ((b / nb) | 0) * BLOCK + ((simDice() * BLOCK) | 0);
           if (i >= n || j >= n) continue;
           const k = j * n + i, w = s.w[k];
           if (w < 0.006) continue;
           const sp = Math.hypot(s.vx[k], s.vz[k]) * WATER_PACE;
           const chance = Math.min(0.9, Math.max(0, (sp - 0.12) * 1.4)) + (w < 0.03 ? 0.06 : 0);
-          if (Math.random() >= chance) continue;
-          this.addFleck((i + Math.random()) * dx - H + (s.ox || 0), (j + Math.random()) * dx - H + (s.oz || 0), 0, 0, 1.0 + Math.random() * 1.2);
+          if (simDice() >= chance) continue;
+          this.addFleck((i + simDice()) * dx - H + (s.ox || 0), (j + simDice()) * dx - H + (s.oz || 0), 0, 0, 1.0 + simDice() * 1.2);
           made++;
         }
       }

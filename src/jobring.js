@@ -388,7 +388,7 @@ const WORK_META = {
     svg: wrap(`<rect x="6" y="34" width="52" height="10" rx="3" fill="#b9803f"/>
       <rect x="12" y="20" width="18" height="14" rx="2" fill="#e7c28a"/><rect x="34" y="22" width="18" height="12" rx="2" fill="#d9822a"/>
       <circle cx="18" cy="50" r="6.5" fill="#34383e"/><circle cx="46" cy="50" r="6.5" fill="#34383e"/>`) },
-  crane: { label: 'Hook', tip: 'Hook: tap or drag to pick up or set down', colors: ['#ffd89b', '#c97b18'],
+  crane: { label: 'Hook', tip: 'Hook a parked vehicle or loose object, then choose open ground or a truck deck', colors: ['#ffd89b', '#c97b18'],
     svg: wrap(`<path d="M32 4 L32 26" stroke-width="5"/><path d="M32 4 L32 26" stroke="#8f989f" stroke-width="2.2"/>
       <rect x="25" y="22" width="14" height="10" rx="3" fill="#f6b616"/>
       <path d="M32 32 L32 42 Q32 54 22 54 Q14 54 15 45" fill="none" stroke-width="7"/><path d="M32 32 L32 42 Q32 54 22 54 Q14 54 15 45" fill="none" stroke="#c3cad1" stroke-width="3.6"/>`) },

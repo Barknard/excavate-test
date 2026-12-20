@@ -1,3 +1,6 @@
+import {useWater} from './supplies.js';
+import {stream} from './framework/streams.js';
+const simDice=stream('buildjob');
 // Quick build with the real machines: the job. The plan (buildplan.js) shows on the sand as a soft ghost; then the
 // fleet builds it part by part, through the same orders a child gives them (shared Machine API, vehicles.js head):
 //   dig      the excavator and the backhoe dig the too-high cells (workArea); a dump truck they call over carries the
@@ -91,7 +94,7 @@ export class BuildWork {
     const H = this.host;
     if (this.J) this.drop();
     if (!RECIPES[id] || !area) return false;
-    const J = this.lay(id, { ...area, rot: area.rot | 0 }, (Math.random() * 2147483646 + 1) | 0, true);
+    const J = this.lay(id, { ...area, rot: area.rot | 0 }, (simDice() * 2147483646 + 1) | 0, true);
     if (!J) return false;
     this.J = J;
     J.wish = [area.x, area.z];   // where it was asked for (the preserve's window may first have to slide there)
@@ -670,7 +673,7 @@ export class BuildWork {
   inwardOrders(p, m) {
     const hl = this.J.P.sc.hill;
     if (!hl) return false;
-    const P = this.J.P, [hx, hz] = P.toWorld(hl.x, hl.z), passes = [], a0 = Math.random() * TAU;
+    const P = this.J.P, [hx, hz] = P.toWorld(hl.x, hl.z), passes = [], a0 = simDice() * TAU;
     for (let q = 0; q < 6; q++) {
       const a = a0 + q * TAU / 6 * (q % 2 ? 1 : 1) + (q % 2) * Math.PI;   // across and back, so it never drives far
       passes.push([[hx + Math.cos(a) * (hl.R + 0.4), hz + Math.sin(a) * (hl.R + 0.4)], [hx + Math.cos(a) * hl.R * 0.38, hz + Math.sin(a) * hl.R * 0.38]]);
@@ -720,7 +723,7 @@ export class BuildWork {
       if (fb && fb.deckSpot) {
         this.own(fb, p);
         for (const pr of J.props) {
-          const t = ex.addToy(pr.k, fb.root.position.x, fb.root.position.z, fb.root.position.y + 1.5, Math.random() * TAU, 'out');
+          const t = ex.addToy(pr.k, fb.root.position.x, fb.root.position.z, fb.root.position.y + 1.5, simDice() * TAU, 'out');
           J.toysMade.push(t); pr.toy = t;
           const q = fb.deckSpot(t);
           if (q) { t.x = q.x; t.y = q.y; t.z = q.z; t.obj.position.copy(q); }
@@ -740,7 +743,7 @@ export class BuildWork {
         for (const pr of J.props) {
           const [x, z] = crane ? this.besideCrane(crane, pr) : [pr.x, pr.z];
           const tx = sox + clamp(x - sox, -lim, lim), tz = soz + clamp(z - soz, -lim, lim);
-          const t = ex.addToy(pr.k, tx, tz, sand.heightAt(tx, tz) + 0.8, Math.random() * TAU, 'out');
+          const t = ex.addToy(pr.k, tx, tz, sand.heightAt(tx, tz) + 0.8, simDice() * TAU, 'out');
           J.toysMade.push(t); pr.toy = t;
         }
       }
@@ -783,7 +786,7 @@ export class BuildWork {
   besideCrane(cr, pr) {
     if (!cr) return [pr.x, pr.z];
     const c = cr.root.position; let ux = pr.x - c.x, uz = pr.z - c.z; const d = Math.hypot(ux, uz) || 1;
-    return [c.x + ux / d * 5.5 + (Math.random() - 0.5), c.z + uz / d * 5.5 + (Math.random() - 0.5)];
+    return [c.x + ux / d * 5.5 + (simDice() - 0.5), c.z + uz / d * 5.5 + (simDice() - 0.5)];
   }
   runTrees(p, dt) {
     p.tt -= dt;
@@ -805,6 +808,9 @@ export class BuildWork {
   layCell(c, how) {
     const J = this.J, P = J.P, s = this.host.sand, k = P.idx[c];
     J.painted[c] = 1;
+    // A blueprint is a target. Grading and rolling must never transmute
+    // the ground or reapply water after the crew has already left.
+    if(s.supplies)return;
     const g = how === 'under' ? P.u[c] : P.g[c];
     if (g >= 0) s.setGround(k, g, P.u[c], how === 'under' ? 0 : P.t[c]);
     if (P.m[c] >= 0) s.m[k] = Math.max(s.m[k], P.m[c] * 0.9);
@@ -852,8 +858,9 @@ export class BuildWork {
       if (!W.contains(P.x, P.z, late ? 7 : 5)) continue;
       let best = -1, bd = Infinity;
       for (const c of W.list) { const d = (W.cx(c) - P.x) ** 2 + (W.cz(c) - P.z) ** 2; if (d < bd) { bd = d; best = c; } }
-      if (best < 0) continue;
-      const rate = clamp(p.need / 25, 15, 90) * dt;
+      if (best < 0 || !sand.inside(W.cx(best),W.cz(best),.1)) continue;
+      const rate = useWater(m,clamp(p.need / 25, 15, 90)*dt);
+      if(!rate)continue;
       sand.addWater(W.cx(best), W.cz(best), 0.6, rate);
       p.added += rate;
     }

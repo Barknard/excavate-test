@@ -59,7 +59,7 @@ export class Worksites {
     const s = new Sand(FINE*size, CHUNK*size);
     s.ox = MAP_X0 + (cx+size/2)*CHUNK;
     s.oz = MAP_Z0 + (cz+size/2)*CHUNK;
-    s.bound = main.bound;
+    s.bound = main.bound;s.supplies=main.supplies;
     s.yTop = main.yTop;
     s.rock = new Float32Array(s.n*s.n);
     s.roughOff = main.roughOff;
@@ -74,6 +74,7 @@ export class Worksites {
       for(const key of ['store','flora','bound','yard','track','tx0','tz0','tnx','tnz','plants'])s.ground[key]=g[key];
     }
     s.layers.buried = main.layers.buried;
+    for(const name of ['deep','toe','mixes','armour'])s.layers[name]=main.layers[name];
     s.layers.pours = main.layers.pours;
     s.layers.films = main.layers.films;
     s.layers.lastUpdate = s.layers.seconds = main.layers.seconds;
@@ -92,7 +93,7 @@ export class Worksites {
       site.chunks.push({cx:cx+i,cz:cz+j,base});
       this.owners.set(id(cx+i,cz+j),site);
     }
-    s.resetWaterState();
+    s.resetWaterState(true);
     this.sites.add(site);
     return site;
   }
@@ -124,15 +125,11 @@ export class Worksites {
 
   close(site,incoming = []) {
     const s = site.sand;
-    // The main solver receives water velocity and sediment directly. Only
-    // dormant chunks need to settle suspended mass before going into storage.
+    // All owners transfer current and suspension intact.
     for (const c of site.chunks) {
       const slot = incoming.findIndex(([x,z]) => x===c.cx && z===c.cz);
       if (slot>=0) this.win.stage[slot].live = {s,base:c.base};
-      else for (let j=0; j<FINE; j++) {
-        const a = c.base + s.n*j;
-        for (let i=a; i<a+FINE; i++) if (s.sed[i]>0) s.settleAll(i);
-      }
+
     }
     for (const c of site.chunks) {
       this.win.store.saveFrom(c.cx,c.cz,s,s.n,c.base);

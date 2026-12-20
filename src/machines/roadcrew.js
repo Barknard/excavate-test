@@ -1,3 +1,6 @@
+import {processCut,withdraw} from '../supplies.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/roadcrew');
 import { emblem as fleetBadge } from '../detail.js';
 // Three strip tools. Share the roller's lane planner, reversing and contact
 // solver. Tools are sampled by distance so throughput is independent of FPS.
@@ -149,12 +152,10 @@ export class Reclaimer extends StripMachine {
   applyStrip(x,z) {
     const s=this.sand, g=s.materialAt(x,z);
     if([KIND.rock,KIND.redrock,KIND.snow,KIND.concrete,KIND.mud,KIND.peat,KIND.asphaltemulsion].includes(g)) return;
-    const got=s.cutBelow(x,z,.175,s.heightAt(x,z)-.075,.32,this.mo,{steep:true,bevel:0});
-    if(!got) return;
-    const mix=[KIND.asphalt,KIND.gravel,KIND.cobbles,KIND.crushedstone,KIND.rubble].includes(this.mo.mat);
-    if (mix) this.audio?.touch('gravel',x,z,.38);
-    s.addMound(x,z,.225,got,this.mo.v,mix?KIND.roadbase:this.mo.mat,true);
-    if(Math.random()<.07) this.particles?.dust({x,y:s.heightAt(x,z)+.04,z},1);
+    const {got,changed}=processCut(this,x,z,.175,.075,.32,'base');
+    if(!got)return;
+    if(changed)this.audio?.touch('gravel',x,z,.38);
+    if(simDice()<.07) this.particles?.dust({x,y:s.heightAt(x,z)+.04,z},1);
   }
 }
 
@@ -165,9 +166,9 @@ export class Spreader extends StripMachine {
   applyStrip(x,z) {
     const s=this.sand, g=s.materialAt(x,z);
     // Refill by driving the hopper across a gravel stockpile.
-    if((this.refilling || this.aggregate<CHIPS*.35) && this.aggregate<CHIPS && (g===KIND.gravel || g===KIND.crushedstone) && s.pack[s.cellAt(x,z)]<115) {
+    if((this.refilling || this.aggregate<CHIPS*.35) && this.aggregate<CHIPS && g===KIND.crushedstone && s.pack[s.cellAt(x,z)]<115) {
       this.refilling=true;
-      this.aggregate+=s.cutBelow(x,z,.20,s.heightAt(x,z)-.09,Math.min(.4,CHIPS-this.aggregate),this.mo);
+      this.aggregate+=withdraw(s,x,z,.2,KIND.crushedstone,Math.min(.4,CHIPS-this.aggregate),v=>v);
       return;
     }
     this.refilling=false;

@@ -1,3 +1,7 @@
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/backhoe');
+import { transferLoad, emptyAt, inventory, roomFor } from '../framework/cargo.js';
+import { GROUND } from '../materials.js';
 import { beginBite, collectBite } from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
@@ -406,7 +410,7 @@ export class Backhoe extends Machine {
         const parts=beginBite(this); let got = 0, mw = 0, gk = 0, km = 0;
         const mo = this.mo;
         // no more than the bucket fills by in a frame, nor than it still has room for (grains on their way count)
-        const room = Math.max(0, Math.min(this.capacity * fill - this.load - (this.incoming || 0), this.capacity * dt / BH_FILL_T));
+        const room = Math.max(0, Math.min(this.capacity * fill - inventory(this,GROUND).bulk - (this.incoming || 0), this.capacity * dt / BH_FILL_T));
         for (const q of [BH_TEETH, BH_CUT]) {
           const w = this.hbucket.localToWorld(this.t3.copy(q));
           if (!this.sand.inside(w.x, w.z, 0.3)) continue;
@@ -419,8 +423,8 @@ export class Backhoe extends Machine {
           const m = mw / got, t = this.hbucket.localToWorld(this.t3.copy(BH_TEETH)), tx = t.x, tz = t.z;
           const ty = Math.max(t.y, this.sand.heightAt(tx, tz)) + 0.04;
           const C = this.hbucket.localToWorld(this.t3.copy(BH_LOAD));
-          collectBite(this,parts,m,(amount,kind)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, BH_TOSS) : BH_TOSS), tx, ty, tz, C.x, C.y + 0.08, C.z, m, kind, this, 0.25, 0.2));
-          if (Math.random() < 0.3) this.particles.spray(this.hbucket.localToWorld(this.t3.copy(BH_TEETH)), 2, km);
+          collectBite(this,parts,m,(amount,kind,moisture)=>this.particles.grains.toss(amount * (this.particles.grains.share ? this.particles.grains.share(this, BH_TOSS) : BH_TOSS), tx, ty, tz, C.x, C.y + 0.08, C.z, moisture, kind, this, 0.25, 0.2));
+          if (simDice() < 0.3) this.particles.spray(this.hbucket.localToWorld(this.t3.copy(BH_TEETH)), 2, km);
         }
         // row 67: what the teeth could not take is not dragged through: the bucket rides up over it, no deeper in the
         // ground than a cut
@@ -447,8 +451,8 @@ export class Backhoe extends Machine {
         const truck = Dp.truck;
         if (truck && typeof truck.catchGrain !== 'function') {
           // a hauler without a bed that catches grains: straight in
-          const took = truck.canReceive() ? truck.receive(Math.min(want, this.load), this.loadMoist, this.loadMat) : 0;
-          this.load -= took; want -= took;
+          const took = truck.canReceive() ? transferLoad(this,truck,want) : 0;
+          want -= took;
         }
         // the load runs out over the lip as real grains: into the truck's bed (which catches them), else onto the ground
         if (want > 0) this.particles.grains.pourLoad(this, want, (wx + c.x) / 2, wy, (wz + c.z) / 2, (wx - c.x) * 0.8, -0.4, (wz - c.z) * 0.8, 0.2, truck && truck.catchGrain ? truck : null);
@@ -468,7 +472,7 @@ export class Backhoe extends Machine {
     return true;
   }
   takeGrain(vol, moist, mat) {
-    const a = Math.max(0, Math.min(vol, this.capacity - this.load));
+    const a = Math.max(0, Math.min(vol, roomFor(this,GROUND,this.capacity,mat,moist)));
     if (a <= 0) return 0;
     this.loadMoist = (this.loadMoist * this.load + moist * a) / (this.load + a);
     loadKind(this, mat >= 0 ? mat : this.loadMat, a, moist);
@@ -510,8 +514,7 @@ export class Backhoe extends Machine {
     if (this.load <= 0) return;
     this.root.updateMatrixWorld(true);
     const w = this.hbucket.localToWorld(this.t3.copy(BH_TEETH));
-    this.sand.addMound(clamp(w.x, -LIM - 1, LIM + 1), clamp(w.z, -LIM - 1, LIM + 1), 0.5, this.load, this.loadMoist, this.loadMat);
-    this.load = 0;
+    emptyAt(this,clamp(w.x, -LIM - 1, LIM + 1), clamp(w.z, -LIM - 1, LIM + 1), 0.5);
   }
   onSleep() { this.stab = 0; this.front = 0; }
   levelK() { return this.stab * 0.9; }   // row 97: its legs and front bucket down level it on a slope (machine.js)

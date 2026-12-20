@@ -1,3 +1,8 @@
+import {useWater} from '../supplies.js';
+import {discharge} from '../framework/cargo.js';
+import {warn} from '../framework/forces.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/mixer');
 import * as THREE from 'three';
 import { LoadHeap } from '../loadheap.js';
 import { GROUND, KIND } from '../materials.js';
@@ -25,7 +30,7 @@ const MIXER = {
 // What the drum pours, picked on the job ring (jobring.js). 'cement' is the drum's own mix poured fully wet, as it
 // always was (the default; a build job's pour is always this). sand, soil, gravel and clay pour the drum's load as that
 // kind of ground (the same volume, damp), stacking on top of whatever is there. water pours water from the truck's own
-// tank (the one added from nowhere, as the water truck's is) and leaves the drum's load as it is.
+// separate finite water tank. The solids drum retains any unused batch.
 // col: the band round the drum and the heap in its hopper for that pour (null: the plain drum)
 import { BATCHES } from '../pourpick.js';
 export const MIX_POURS = {
@@ -312,6 +317,7 @@ export class MixerTruck extends TruckBase {
   tagPours() { for (const o of this.orders) if (o.pour === undefined) o.pour = this.pourKind; }
   // ---------- teamwork: an empty drum calls a free wheel loader or skid steer to top it up ----------
   wantFill() {
+    if(this.fleet?.supplies)return;
     if (this.job || this.load >= this.capacity * 0.35) return;
     const p = this.root.position, h = recruit(this.fleet, p.x, p.z, BUCKETERS);
     if (!h) return;
@@ -339,36 +345,16 @@ export class MixerTruck extends TruckBase {
     if (s) { j.src = s; helpOrder(h, s.x, s.z, this); }
   }
 
-  // a drum load taken evenly and very thinly from a wide disc of sand around the truck (mass-conserving). avoid: a
-  // painted area (the shape it is pouring) it leaves alone, with a margin round it
-  selfLoad(vol, R = 3.4, avoid = null) {
-    const p = this.root.position, mo = this.mo;
-    const pts = [];
-    for (let x = -R; x <= R; x += 0.5) for (let z = -R; z <= R; z += 0.5) {
-      if (x * x + z * z > R * R || !this.sand.inside(p.x + x, p.z + z, 0.5)) continue;
-      if (avoid && avoid.contains(p.x + x, p.z + z, 0.9)) continue;
-      pts.push([p.x + x, p.z + z]);
-    }
-    if (!pts.length) return 0;
-    let got = 0, mw = 0;
-    const kv = GROUND.map(() => 0);   // how much of each kind of ground went in
-    for (let pass = 0; pass < 3 && got < vol - 0.01; pass++) {
-      const per = (vol - got) / pts.length;
-      for (const [x, z] of pts) {
-        const g = this.sand.cutBelow(x, z, 0.3, Math.max(0.03, this.ground(x, z) - 0.06), per, mo, {parts:kv});
-        got += g; mw += g * mo.v;
-      }
-    }
-    this.loadMoist = (this.loadMoist * this.load + mw) / Math.max(1e-6, this.load + got);
-    for(let k=0;k<kv.length;k++)if(kv[k]>0){loadKind(this,k,kv[k]);this.load+=kv[k];}
-    return got;
+  // Receiving a different pour recipe must not magically change the drum.
+  receive(v,wet,k){
+    const p=MIX_POURS[this.pourKind],wanted=p?.mat>=0?p.mat:KIND.concrete;
+    if(this.fleet?.supplies && (p?.water || k!==wanted))return 0;
+    return super.receive(v,wet,k);
   }
-
-
-  // ---------- pouring ----------
-  // A pour order's steps: wait for a friend's bucket if the drum is low and one is coming, then set-up after set-up
-  // (nextSetup) until every cell of the shape is poured. Each set-up: drive beside the shape, legs down, boom out,
-  // pour every cell the hose reaches, boom in, legs up.
+  selfLoad(vol,R=3.4,avoid=null,kind=KIND.concrete){
+    const p=this.root.position;
+    return this.fleet?.supplies?.load(this,kind,vol,{x:p.x,z:p.z,r:R,avoid})||0;
+  }
   plan(o) {
     const J = o.pump;
     if (!J) return [];
@@ -449,40 +435,35 @@ export class MixerTruck extends TruckBase {
         return 0.6;
       }
       this.hoseOn = true;
-      let amt = Math.min(J.per * dt / J.dwell, J.per - got);
-      // Eddie: "one continuous boom pour": the drum mixes more from the sand round the truck (never from the shape)
-      // while the hose keeps pouring, so the pour only stops if the drum runs dry before it can catch up
-      if (!P.water) {
-        // (a few times a second, not every frame: a scoop round the truck touches a lot of ground)
-        if ((this.load < MIX_CAP * 0.5 || s.mixing) && (s.mixDt = (s.mixDt || 0) + dt) >= 0.2) {
-          const g = this.selfLoad(MIX_CAP * 0.7 * s.mixDt / 3, 3.4, A);
-          s.dry = g > 1e-4 ? 0 : s.dry + s.mixDt;
-          s.mixDt = 0;
-          if (s.dry > 3 && this.load < amt) { for (const q of path) if (!J.done.has(q)) J.skip.add(q); }   // nothing left round here to mix
-        }
-        if (s.mixing || this.load < amt) {
-          // run dry: wait for a cell's worth (or what the rest of this set-up needs, if less), then pour on
-          let need = 0;
-          for (let q = s.i; q < path.length; q++) if (!J.done.has(path[q])) need += J.per - (J.got.get(path[q]) || 0);
-          if (this.load < Math.min(J.per * 1.5, need)) { s.mixing = true; this.drumSpeed = 3; this.hoseOn = false; return 0.85; }
-          s.mixing = false;
-        }
-        amt = Math.min(amt, this.load);
-      }
-      // the quarter of the cell this part goes on
-      // (on the shape's edge the parts go a little inward, so what slides off the layer's edge stays on the shape)
       const q = QUARTERS[Math.min(3, Math.floor((got / J.per) * 4))], n = A.n, on = A.on;
       const x = cx + q[0] * (on[q[0] < 0 ? c - 1 : c + 1] ? 1 : EDGE_IN), z = cz + q[1] * (on[q[1] < 0 ? c - n : c + n] ? 1 : EDGE_IN);
-      if (this.sand.inside(x, z, 0.1)) {
+      if(!this.sand.inside(x,z,.1)){
+        this.hoseOn=false;J.skip.add(c);s.i++;return .12;
+      }
+      let amt = Math.min(J.per * dt / J.dwell, J.per - got);
+      const requested=mat0>=0?mat0:KIND.concrete;
+      if(P.water)amt=useWater(this,amt);
+      else{
+        if(!(this.loadK?.[requested]>0) && (s.retry=(s.retry||0)-dt)<=0){
+          this.selfLoad(MIX_CAP,3.4,A,requested);s.retry=1.4;
+        }
+        amt=Math.min(amt,this.loadK?.[requested]||0);
+      }
+      if(!(amt>0)){
+        this.hoseOn=false;this.drumSpeed=.25;
+        if(!P.water)warn(this,'Need '+GROUND[requested].name+' · use Bins or load matching stock');
+        return .12;
+      }
+      {
         if (P.water) this.sand.addWater(x, z, 0.2, amt);
         else {
-          const mat = mat0 >= 0 ? mat0 : o.build ? this.loadMat : KIND.concrete;
-          this.sand.addMound(x, z, 0.2, amt, mat0 >= 0 ? P.moist : PUMP_WET, mat, true);
+          const mat=requested;
+          discharge(this,amt,(v,w,g)=>{this.sand.addMound(x,z,.2,v,w,g,true);},requested,true);
           // the layer settles as it lands (a pour sets, it is not a loose heap), so its edges keep the brushed shape
           if(mat===KIND.concrete)this.sand.packAt(x, z, 0.26, POUR_SET, 1);
           // and levels out over its cell as it comes (concrete finds its own level), so no peak is left to slide off
           if (mat===KIND.concrete && (s.flatDt = (s.flatDt || 0) + dt) >= 0.1) { this.sand.flattenRect(cx, cz, 1, 0, CELL * 0.5, CELL * 0.5, SCREED * Math.min(1, s.flatDt * 10)); s.flatDt = 0; }
-          this.load = Math.max(0, this.load - amt);
+
         }
       }
       J.got.set(c, got + amt);
@@ -504,13 +485,13 @@ export class MixerTruck extends TruckBase {
     const T = _v.set(0, -1, 0).applyMatrix4(M.matrixWorld);
     const g = this.sand.inside(x, z) ? this.ground(x, z) : T.y - 1;
     if (P.water) {
-      if (Math.random() < 0.8) this.particles.water(T, this._hp.set(0, -1.2, 0), 1);
-      if (Math.random() < dt * 4) this.particles.splash({ x, z }, 2);
+      if (simDice() < 0.8) this.particles.water(T, this._hp.set(0, -1.2, 0), 1);
+      if (simDice() < dt * 4) this.particles.splash({ x, z }, 2);
       return;
     }
     const kind=P.mat>=0 ? P.mat : material, wet=P.mat>=0 ? P.moist : PUMP_WET;
     this.particles.grains.queueHose(this,T,g,kind,wet,dt);
-    if(Math.random()<.6)this.particles.touch(GROUND[kind]?.name||'concrete',T.x,T.z,.2,wet>.3?'damp':'dry');
+    if(simDice()<.6)this.particles.touch(GROUND[kind]?.name||'concrete',T.x,T.z,.2,wet>.3?'damp':'dry');
   }
   // the stop sign or a drive (making way for a friend) while the boom is out: it folds up first
   update(dt, time) {

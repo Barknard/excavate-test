@@ -1,3 +1,4 @@
+import { roomFor, inventory } from '../framework/cargo.js';
 import * as THREE from 'three';
 import { BUCKETERS, YIELD } from '../team.js';
 import { GROUND } from '../materials.js';
@@ -88,16 +89,16 @@ export class TruckBase extends Machine {
   animateMore() {}
   // hauler API (dump truck and mixer)
   // (incoming: sand already on its way as grains thrown at the bed, grains.js)
-  canReceive() { return this.capacity > 0 && this.state === 'ready' && !this.parked && this.tilt < 0.02 && this.load + (this.incoming || 0) < this.capacity - 1; }
+  canReceive() { return this.capacity > 0 && this.state === 'ready' && !this.parked && this.tilt < 0.02 && inventory(this,GROUND).bulk + (this.incoming || 0) < this.capacity - 1; }
   bedWorld() {
     this.root.updateMatrixWorld(true);
     return this._bed.set(...this.spec.bed).applyMatrix4(this.root.matrixWorld);
   }
   receive(vol, moist = 0, mat = 0) {
-    const a = Math.max(0, Math.min(vol, this.capacity - this.load));
+    const a = Math.max(0, Math.min(vol, roomFor(this,GROUND,this.capacity,mat,moist)));
     if (a <= 0) return 0;
     this.loadMoist = (this.loadMoist * this.load + moist * a) / (this.load + a);
-    loadKind(this, mat >= 0 && mat < GROUND.length ? mat | 0 : 0, a);
+    loadKind(this, mat >= 0 && mat < GROUND.length ? mat | 0 : 0, a, moist);
     if (this.heap) this.heap.inboundWet = moist;
     this.load += a;
     this.idle = 0;
@@ -244,7 +245,8 @@ export class TruckBase extends Machine {
   // how full the bed gets before it drives off: about two goes of the friend filling it (a toddler should not wait long)
   fillAt() {
     const m = this.job && this.job.mate;
-    return m && this.job.kind === 'bring' ? clamp((YIELD[m.kind] || 40) * 2, 56, this.capacity * 0.7) : this.capacity * 0.9;
+    const factor=this.load>0?this.load/inventory(this,GROUND).bulk:1;
+    return factor*(m && this.job.kind === 'bring' ? clamp((YIELD[m.kind] || 40) * 2, 56, this.capacity * 0.7) : this.capacity * 0.9);
   }
   // a helper waits for this before each scoop: parked beside it and ready to take sand
   readyForLoad(h) { return this.atHelper === h && this.canReceive() && this.bedNear(h); }

@@ -1,3 +1,5 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('weather');
 // The weather over the site (Eddie: "lets add in an atmosphere layer. so far out zoom there are clouds sometimes and
 // sometimes rain that you see puddles up water and sometimes sunny parts that dry it up. evaporation cycle!"; and then
 // "rain should be more procedural and dynamic. not so scripted", "same for water overall", "when it rains, i can tell
@@ -58,8 +60,8 @@ import { season } from './season.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const rnd = (a, b) => a + Math.random() * (b - a);
-const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.732;   // about N(0, 1)
+const rnd = (a, b) => a + simDice() * (b - a);
+const gauss = () => (simDice() + simDice() + simDice() + simDice() - 2) * 1.732;   // about N(0, 1)
 
 // the air
 const H_COND = 0.5;            // clouds grow where the air is more humid than this, and thin and go where it is drier
@@ -130,7 +132,7 @@ export class Weather {
     // the air: a little dry to start with, so the first clouds take a few minutes to build (then it is up to the air)
     this.ha = rnd(0.5, 0.72); this.hum = rnd(0.4, 0.5);
     this.force = 'sunny'; this.ha = this.hum = FORCED.sunny;   // row 54: the default pick (dry air, no clouds)
-    const a = Math.random() * Math.PI * 2;
+    const a = simDice() * Math.PI * 2;
     this.wa = a; this.wv = 0; this.wind = [Math.cos(a), Math.sin(a)];
     this.windMean = preserve ? 0.9 : 0.4;   // world units a second
     this.windSpeed = this.windMean;
@@ -286,19 +288,19 @@ export class Weather {
     const vk = keepOn ? this.view() : null, ahead = KEEP_AHEAD * this.reach;
     const keep = keepOn && lift > 0.5 && (F === 'rain' ? this.breakT <= 0 && this.rainView() < 0.9
       : this.cover < KEEP_COVER || this.coverAt(vk.x - this.wind[0] * ahead, vk.z - this.wind[1] * ahead) < KEEP_COVER);
-    if (keep && Math.random() < KEEP_RATE * dt) {
+    if (keep && simDice() < KEEP_RATE * dt) {
       // a big one, upwind in line with the play (for a shower some nearly over it: it fades in slowly, so it never pops
       // up; for cloud, beyond the sky that comes over next)
       const v = vk, up = F === 'rain' ? rnd(0, 0.4) : rnd(0.15, 0.4), side = rnd(-0.12, 0.12);
       const cl = this.form(v.x - this.wind[0] * up * this.reach - this.wind[1] * side * this.reach,
         v.z - this.wind[1] * up * this.reach + this.wind[0] * side * this.reach, F === 'rain' ? rnd(0.45, 0.6) : rnd(0.25, 0.4));
       if (cl) { cl.R0 *= 1.3; cl.go = rnd(0.6, 0.8); }
-    } else if (Math.random() < rate * dt) {
-      const v = this.view(), u = Math.random();
+    } else if (simDice() < rate * dt) {
+      const v = this.view(), u = simDice();
       let x, z, near = null;
-      if (u < 0.45) { const grown = this.cl.filter((c) => c.on && c.q > 0.25); if (grown.length) near = grown[(Math.random() * grown.length) | 0]; }
+      if (u < 0.45) { const grown = this.cl.filter((c) => c.on && c.q > 0.25); if (grown.length) near = grown[(simDice() * grown.length) | 0]; }
       if (near) {
-        const a = Math.random() * Math.PI * 2, d = near.R * rnd(0.8, 1.6);
+        const a = simDice() * Math.PI * 2, d = near.R * rnd(0.8, 1.6);
         x = near.x + Math.cos(a) * d; z = near.z + Math.sin(a) * d;
       } else if (u < 0.8 || F === 'rain') {
         const up = F === 'rain' ? rnd(0, 0.5) : rnd(0.3, 1.2), side = rnd(-0.4, 0.4);
@@ -649,7 +651,7 @@ class Drift {
     const D = this.D = DRIFT[mode];
     this.mode = mode; this.t = 0; this.wx = 0; this.wz = 0; this.den = D.base;
     const N = D.n, seed = new Float32Array(N * 4);
-    for (let i = 0; i < N; i++) seed.set([Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random(), Math.random()], i * 4);
+    for (let i = 0; i < N; i++) seed.set([simDice() * 2 - 1, simDice() * 2 - 1, simDice(), simDice()], i * 4);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
     geo.setAttribute('seed', new THREE.BufferAttribute(seed, 4));

@@ -1,3 +1,7 @@
+import {forceState} from '../framework/forces.js';
+import {loadCentre} from '../framework/cargo.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/machine');
 import {seatWheel,surface} from '../support.js';
 import { payload } from '../framework/fleet.js';
 import { GROUND as materialTypes } from '../materials.js';
@@ -221,7 +225,8 @@ export class Machine {
     const dir = this.reversing ? -1 : 1;
     const climb = -Math.sin(R ? R.gp : this.pitch) * dir;
     H.traction(dt, climb, this.v);
-    this.grip = H.go; this.turnGrip = H.turnGo; this.slip = H.slip;
+    const q=forceState(this,dt,climb);
+    this.grip = H.go*q.slow; this.turnGrip = H.turnGo*Math.sqrt(q.slow); this.slip = Math.max(H.slip,q.slip);
     this.climb += (climb - this.climb) * Math.min(1, dt * 4);
     this.wet = Math.max(H.puddle, sand.inside(p.x, p.z) ? sand.sample(sand.m, p.x, p.z) : 0);
     areaFeel(this, dt);   // the preserve: mud slippery, snow slow, loose sand heavy going for heavy trucks (travel.js)
@@ -236,8 +241,8 @@ export class Machine {
     this.travel += spin;
     if (S.steer === 'track') this.trackMove(spin * 0.6, 0);
     const f = S.foot;
-    if (f && this.particles.spill && Math.random() < H.stall * dt * 6) {
-      const side = Math.random() < 0.5 ? 1 : -1, lz = -dir * f.l * 0.9, lx = side * f.w;
+    if (f && this.particles.spill && simDice() < H.stall * dt * 6) {
+      const side = simDice() < 0.5 ? 1 : -1, lz = -dir * f.l * 0.9, lx = side * f.w;
       const x = p.x + fx * lz + Math.cos(h) * lx, z = p.z + fz * lz - Math.sin(h) * lx;
       if (this.sand.inside(x, z, 0.2)) this.particles.spill({ x, y: this.ground(x, z) + 0.12, z }, 0, Math.max(0.15, this.wet), 3, 1.6, 2.2, -fx * dir, -fz * dir);
     }
@@ -315,7 +320,8 @@ export class Machine {
   // patch with the brush (workArea, or the job ring's choice for it). One move waits at a time (a newer tap replaces
   // it), and a move under way turns to the newer spot at once.
   goTo(world, opts = null) {
-    if (this.parked) return false;
+    if (this.parked || this.rigLock || this.vehicleLift || this.carrier) return false;
+    if(this.berth)this.fleet.mind.releaseBay(this);
     const T = this.fleet.travel;
     if (T && T.driving && T.driving(this)) T.stop(this);   // the preserve: a long drive under way ends here
     if (this.helping) letGo(this);   // the child's own order wins over helping a friend
@@ -564,11 +570,13 @@ export class Machine {
 
   plan() { return []; }
 
-  cancelOrders() { this.orders.length = 0; this.keepClear = null; if (this.helping) letGo(this); }
+  cancelOrders() {
+    if(this.berth)this.fleet.mind.releaseBay(this); this.orders.length = 0; this.keepClear = null; if (this.helping) letGo(this); }
   orderDone() {}
 
   // the stop sign: forget every order, finish nothing, tidy up (bucket down, arm in) and wait right here
   stopNow() {
+    if(this.berth)this.fleet.mind.releaseBay(this);
     this.cancelOrders(); this.parkWanted = false;
     if (this.state === 'asleep' || this.state === 'sleeping' || this.state === 'waking') return;
     this.dropLoad();
@@ -644,7 +652,7 @@ export class Machine {
         // getting no nearer the work (boxed in by machines standing round it): after a while stop trying, calmly
         const G = s.goalT || (s.goalT = s.rear ? { x: s.rear.x, z: s.rear.z } : { x: s.x, z: s.z });
         const gd = this.trailer && s.rear ? this.rearError(s.rear) : Math.hypot(this.root.position.x - G.x, this.root.position.z - G.z);
-        if (s.bestD === undefined || gd < s.bestD - 0.5) { s.bestD = gd; s.stall = 0; }
+        if (this.trailer && (s.route && this.v || s.search) || s.bestD === undefined || gd < s.bestD - 0.5) { s.bestD = gd; s.stall = 0; }
         else if ((s.stall = (s.stall || 0) + dt) > 25) s.done = true;
       }
       if (s.work && !s.detour) {
@@ -660,8 +668,9 @@ export class Machine {
       else load = r ? 0.6 : 0.35;
       // Never send an end dump on to the tipping animation after a
       // blocked or abandoned rear approach, even if the cab is close.
+      if (this.berth && (s.done || s.arrived))this.fleet.mind.releaseBay(this);
       if (this.trailer && s.rear && (s.done || s.arrived) &&
-          (this.rearError(s.rear)>.5 || Math.abs(wrapAngle(this.heading-this.towAngle))>.30)){
+          (!this.docked(s.rear))){
         s.done=true;s.arrived=false;
         if(s.backIn)this.backMessage='No clear approach · Allow more room';
       }
@@ -689,7 +698,8 @@ export class Machine {
     const dx = s.x - pos.x, dz = s.z - pos.z;
     const dist = Math.hypot(dx, dz);
     const tol = s.tol ?? (S.steer === 'wheel' ? 0.3 : 0.12);
-    const speed = (s.speed || S.speed) * (this.slow ?? 1) / (1 + 0.12 * payload(this, materialTypes, this.capacity));
+    const limit=(s.speed || S.speed) * (this.slow ?? 1) / (1 + 0.12 * payload(this, materialTypes, this.capacity));
+    const speed=this.forces && !s.leg && !s.pass ? Math.min(limit,Math.sqrt(.08+2*this.forces.brake*Math.max(0,dist-tol))) : limit;
     if (s.maxT === undefined) s.maxT = dist / Math.max(0.3, speed * 0.6) * 2.5 + 8;   // room for slow climbs
     this.v = 0; this.turn = 0;
     if (s.t > s.maxT || Math.abs(s.turned || 0) > 5.8) { s.done = true; return 0; }   // out of time, or going round in circles
@@ -1023,6 +1033,7 @@ export class Machine {
   }
   followRoute(dt, s, speed) {
     const pos = this.root.position;
+    if(!s.route && this.berth)this.fleet.mind.releaseBay(this);
     if (!s.route && s.search) {
       // still thinking it over (a long plan runs a slice per frame): stand still meanwhile
       const r = this.fleet?.mind?.plan(this,s) ?? s.search.next();
@@ -1036,7 +1047,7 @@ export class Machine {
       const goal = this.routeGoal(s);
       if (s.rear) {
         const r = s.rear;
-        if (this.rearError(r) < 0.45 && (!this.trailer || Math.abs(wrapAngle(this.heading-this.towAngle))<.30)) { s.arrived = true; return 0; }
+        if (this.trailer ? this.docked(r) : this.rearError(r)<.45) { s.arrived = true; return 0; }
       } else if (Math.hypot(pos.x - goal.x, pos.z - goal.z) < goal.tol && (goal.face === undefined || Math.abs(wrapAngle(goal.face - this.heading)) < 0.3)) {
         s.routeDone = true; return undefined;
       }
@@ -1047,25 +1058,44 @@ export class Machine {
       const out = this.takeRoute(s, r.value, speed);
       if (out !== 0 || !s.route) return out;
     }
+    if(this.trailer && s.rear && this.fleet.mind?.book && !this.fleet.mind.book(this,s,dt)){
+      s.t-=dt;s.stall=0;return 0;
+    }
     const rt = s.route, mv = rt[s.ri];
     if (!mv) {
+      if(this.berth)this.fleet.mind.releaseBay(this);
       s.route = null;
       if (s.rear) {
         const r = s.rear;
         const e = this.rearError(r);
-        if (e < 0.5 && (!this.trailer || Math.abs(wrapAngle(this.heading-this.towAngle))<.30)) { s.arrived = true; return 0; }
+        if (this.trailer ? this.docked(r) : e<.5) { s.arrived = true; return 0; }
         if ((s.routeTries || 0) >= 3) { if(this.trailer)s.done=true;else s.arrived=true;return 0; }
         return 0;   // not quite there (part of the way, or pushed off line): plan again from here
       }
       if (rt.found || (s.routeTries || 0) >= 3) s.routeDone = true;
       return s.routeDone ? undefined : 0;
     }
-    if(this.trailer && s.shiftUntil>s.t)return 0;
+    if(this.trailer && s.rear){
+      // Transfer steering lock while stopped at a tight steering reversal.
+      // Actual curvature and the front wheel pose must agree when rolling.
+      s.wheelTarget=mv.k;
+      if(s.shiftUntil>s.t)return 0;
+      if(s.ri!==s.steered && this.steerAxle!=null && Math.abs(mv.k-this.steerAxle)>.012){
+        s.driveRate=0;return 0;
+      }
+      s.steered=s.ri;
+    }else if(this.trailer && s.shiftUntil>s.t)return 0;
     const dir = Math.sign(mv.d), rem = Math.abs(mv.d) - s.rd;
     // ease off toward a change of direction or the end
     let runLeft = rem;
     for (let j = s.ri + 1; j < rt.length && Math.sign(rt[j].d) === dir; j++) runLeft += Math.abs(rt[j].d);
-    const requested = dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3);
+    let requested = dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3);
+    if(this.trailer && s.rear){
+      const next=rt[s.ri+1],slowFor=!next||Math.abs(next.k-mv.k)>.03||Math.sign(next.d)!==dir;
+      const launch=this.spec.backing.launch/(1+.10*(this.trailer.weight||0));
+      s.driveRate=Math.min((s.driveRate||0)+dt*launch,speed*(dir<0?.75:1),slowFor?.25+rem*2:Infinity);
+      requested=dt*s.driveRate;
+    }
     // Articulated rigs cap the distance after payload and grip reductions.
     const v = this.trailer ? requested : Math.min(rem,requested);
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
@@ -1073,7 +1103,7 @@ export class Machine {
     s.rd += this.trailer ? Math.abs(this.axleTravel) : Math.abs(moved)/Math.sqrt(1+((dir>0?this.spec.pivot||0:0)*mv.k)**2);
     if (s.rd >= Math.abs(mv.d) - 1e-4) {
       s.ri++; s.rd = 0;
-      if(this.trailer && rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)s.shiftUntil=s.t+.42;
+      if(this.trailer && rt[s.ri] && Math.sign(rt[s.ri].d)!==dir)s.shiftUntil=s.t+this.spec.backing.shift;
       // pushed off the plan (a bump, the edge, grip): plan again from here
       if (Math.hypot(pos.x - mv.x, pos.z - mv.z) > 0.45 || Math.abs(wrapAngle(mv.h - this.heading)) > 0.3 ||
           (this.trailer && Math.abs(wrapAngle(this.heading-this.towAngle-mv.bend))>.1)) s.route = null;
@@ -1089,9 +1119,10 @@ export class Machine {
     if (s.giveWay && len > 8) { s.route = null; s.done = true; return 0; }
     s.maxT = Math.max(s.maxT || 0, s.t + len / Math.max(0.3, speed * 0.45) + 8);
     if(this.trailer){
+      s.steered=-1;s.driveRate=0;s.initialPose={x:this.root.position.x,z:this.root.position.z,h:this.heading};
       const mass=this.trailer.weight||0;
       const duration=route.reduce((a,v)=>a+Math.abs(v.d)*(v.d<0?3.5:1.6),0);
-      s.maxT=Math.max(s.maxT,s.t+duration*(1+.095*mass)/Math.max(.3,speed)+10);
+      s.maxT=Math.max(s.maxT,s.t+duration*(1+.095*mass)/Math.max(.3,speed)+10+route.length*2.8);
     }
     if (s.rear && route.found) { const e = route[route.length - 1]; s.x = e.x; s.z = e.z; }
     return 0;
@@ -1113,7 +1144,7 @@ export class Machine {
       const dh = d * len * k / R, mh = this.heading + dh / 2;
       const nx = pos.x + Math.sin(mh) * d * len, nz = pos.z + Math.cos(mh) * d * len;
       if (this.collides(nx, nz, this.heading + dh, s.ignore)) continue;
-      const sc = Math.hypot(s.x - nx, s.z - nz) + (d < 0 ? 0.25 : 0) + Math.random() * 0.3;
+      const sc = Math.hypot(s.x - nx, s.z - nz) + (d < 0 ? 0.25 : 0) + simDice() * 0.3;
       if (sc < bs) { bs = sc; best = [d, k]; }
     }
     return best;
@@ -1167,7 +1198,7 @@ export class Machine {
       for (const [x, z] of pr.at) { zr = Math.min(zr, z); xr = Math.max(xr, Math.abs(x)); }
       this.rutLine = { z: zr, x: xr, r: pr.w * 0.5 };
     }
-    const L = this.rutLine, p = this.root.position, h = this.heading, depth = this.heft.rutDepth;
+    const L = this.rutLine, p = this.root.position, h = this.heading, depth = Math.min(.052,this.heft.rutDepth*(this.forces?.rut||1));
     const fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h) * L.x, rz = -Math.sin(h) * L.x;
     const cx = p.x + fx * L.z, cz = p.z + fz * L.z, o = this.rutAt || (this.rutAt = [0, 0, 0, 0, 0]);
     if (o[4] && depth >= 0.004) {
@@ -1181,6 +1212,7 @@ export class Machine {
   afterMove(dist, backing) {
     const S = this.spec, p = this.root.position, h = this.heading;
     const fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+    this.fleet?.environment?.traffic(this,dist);
     this.printAcc += dist;
     const pr = S.prints, H = this.heft;
     if (pr && this.terrain) {
@@ -1197,26 +1229,26 @@ export class Machine {
     this.pressAcc += dist;
     if (S.press && this.pressAcc > 0.12) {
       this.pressAcc = 0;
-      const ks = clamp(0.6 + 0.4 * H.press, 0.5, 1.4);   // a heavy machine presses harder
+      const ks = clamp(0.6 + 0.4 * (this.forces?.pressure||H.press), 0.5, 1.4);   // a heavy machine presses harder
       for (const [px, pz, hl, hw, st] of S.press) {
         const x = p.x + fx * pz + rx * px, z = p.z + fz * pz + rz * px;
-        if (this.sand.inside(x, z, 0.5)) this.sand.flattenRect(x, z, fx, fz, hl, hw, st * ks);
+        if (this.sand.inside(x, z, 0.5)) this.sand.flattenRect(x, z, fx, fz, hl, hw, st * ks * (this.forces?clamp(2*(pz>0?this.forces.front:this.forces.rear)/this.forces.kg,.45,1.55):1));
       }
     }
     if (this.heftSpec.ruts && pr) this.cutRuts(dist, pr);
     // spinning tyres or slipping tracks throw a spray of grit (dark wet clods off wet sand) back from the drive wheels
     const f = S.foot;
-    if (f && dist > 0 && this.slip > 0.15 && Math.random() < this.slip * dist * 30 && this.particles.spill) {
-      const back = this.v < 0 ? 1 : -1, side = Math.random() < 0.5 ? 1 : -1;
+    if (f && dist > 0 && this.slip > 0.15 && simDice() < this.slip * dist * 30 && this.particles.spill) {
+      const back = this.v < 0 ? 1 : -1, side = simDice() < 0.5 ? 1 : -1;
       const lz = back * f.l * 0.9, lx = side * f.w;
       const x = p.x + fx * lz + rx * lx, z = p.z + fz * lz + rz * lx;
       if (this.sand.inside(x, z, 0.2)) this.particles.spill({ x, y: this.ground(x, z) + 0.12, z }, 0, Math.max(0.15, this.wet), 2 + ((this.slip * 4) | 0), 1.2 + this.slip * 2, 2.2, fx * back, fz * back);
     }
     // through water: a bow wave, drops flying and sand stirred up (and no dust off wet ground)
     if (f && dist > 0 && wade(this.sand, this.particles, p.x, p.z, h, f.l, f.w, this.v < 0 ? -dist : dist, this)) return;
-    if (dist > 0 && Math.random() < dist * 9) {
+    if (dist > 0 && simDice() < dist * 9) {
       const d = S.dust || [[0, -1]];
-      const q = d[(Math.random() * d.length) | 0];
+      const q = d[(simDice() * d.length) | 0];
       const dz = this.v < 0 ? -q[1] : q[1];
       const x = p.x + fx * dz + rx * q[0], z = p.z + fz * dz + rz * q[0];
       this.particles.dust({ x, y: this.ground(x, z) + 0.05, z }, 1);
@@ -1286,7 +1318,7 @@ export class Machine {
         load = this.runSteps(dt);
         // the engine works harder uphill, spinning, and dragging through mud or soupy sand (row 106: the drag the
         // ground puts on its wheels or tracks, ride.js, so it lugs and puffs there too, strain.js)
-        if (Math.abs(this.v) > 0) load = Math.min(1, load + Math.max(0, this.climb) * 0.8 + this.slip * 0.3 + (this.heft ? this.heft.drag : 0) * DRAG_LOAD);
+        if (Math.abs(this.v) > 0) load = Math.min(1, load + (this.forces?.lug||0)*.35 + Math.max(0, this.climb) * 0.8 + this.slip * 0.3 + (this.heft ? this.heft.drag : 0) * DRAG_LOAD);
         break;
     }
     const running = this.state !== 'asleep' && this.state !== 'sleeping';
@@ -1309,8 +1341,8 @@ export class Machine {
 
     // a running diesel shivers; a big shake on start-up
     const sh = (running ? 0.005 : 0) + this.shake * 0.025;
-    this.body.position.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, 0);
-    this.body.rotation.z = (Math.random() - 0.5) * sh * 0.4;
+    this.body.position.set((simDice() - 0.5) * sh, (simDice() - 0.5) * sh, 0);
+    this.body.rotation.z = (simDice() - 0.5) * sh * 0.4;
     if (this.state !== 'waking') this.shake = Math.max(0, this.shake - dt * 1.5);
 
     // lamps and beacon
@@ -1318,7 +1350,7 @@ export class Machine {
     if (this.spec.alwaysLit) this.lights = 1;
     const beaconBusy = this.vlights.update(dt, time, running || this.spec.alwaysLit ? this.lights : 0);
 
-    if (running && this.state !== 'waking' && Math.random() < dt * (0.8 + this.rpm * 5)) this.puff(1, 0.1 + this.rpm * 0.12);
+    if (running && this.state !== 'waking' && simDice() < dt * (0.8 + this.rpm * 5)) this.puff(1, 0.1 + this.rpm * 0.12);
     // the load and the arms set the springs' pose; while the body still squats, dives or sloshes keep riding
     this.heftPose(dt);
     if (!this.v) this.heft.rest(dt);
@@ -1353,7 +1385,7 @@ export class Machine {
       }
       case 'watertruck': {
         // the tank empties as it sprays and fills back up while it waits
-        H.fill = clamp(H.fill + (this.state === 'working' ? -dt / 45 : this.state === 'ready' ? dt / 20 : 0), 0.2, 1);
+        H.fill = clamp((this.tank||0)/(this.tankCapacity||1),0,1);
         fr = H.fill;
         break;
       }
@@ -1388,6 +1420,10 @@ export class Machine {
         break;
       }
     }
+    if(this.load>0 && this.heap){
+      const c=loadCentre(this,materialTypes);
+      l+=c.z/this.heap.l;sd+=c.x/this.heap.w;
+    }
     shiftPose(H, S, fr, l, sd);
     if(this.transport)fr=Math.min(1.4,this.transport.weight/3.5);
     H.carry((this.heftSpec.load || 0) * fr);
@@ -1409,6 +1445,10 @@ export class Machine {
     return out;
   }
   // stand so the rear faces T, `reach` behind the centre (trucks, the backhoe): drive past, then back up to it
+  docked(r){
+    return this.rearError(r)<.35 && Math.abs(wrapAngle(this.heading-this.towAngle))<.21 &&
+      (r.face==null||Math.abs(wrapAngle(this.towAngle-r.face))<.09);
+  }
   rearError(r){
     const p=this.root.position,h=this.heading;
     if(this.trailer){

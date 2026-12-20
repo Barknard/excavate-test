@@ -1,3 +1,6 @@
+import {placeSmall} from '../framework/lifting.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/flatbed');
 import * as THREE from 'three';
 import * as D from '../detail.js';
 import * as FD from '../fleetdetail.js';
@@ -102,6 +105,7 @@ export class FlatbedTruck extends TruckBase {
   }
   update(dt, time) {
     const r = super.update(dt, time);
+    if(this.deckRider)placeSmall(this);
     if (r && this.cargo.length) this.placeCargo(Math.min(dt, 0.05));
     return r;
   }
@@ -118,6 +122,7 @@ export class FlatbedTruck extends TruckBase {
   depthOf(t) { return t.spec.floats ? Math.max(0.2, t.spec.h) : t.spec.r * 0.85; }
   // the next free place on the deck, front first (deck z of its middle), or null when the deck is full
   slotFor(t) {
+    if(this.deckRider || this.rigLock)return null;
     if (!t || this.cargo.length >= DECK_MAX || t.spec.r > 0.95) return null;
     const r = this.depthOf(t);
     let z = DECK_L - 0.14;
@@ -181,7 +186,7 @@ export class FlatbedTruck extends TruckBase {
       t.st = 'out'; t.on = null; t.hop = 0;
       t.vy = -0.4 - c.v * Math.sin(this.tilt);
       t.x -= fx * 0.3; t.z -= fz * 0.3;
-      t.yaw += (Math.random() - 0.5) * 0.5;
+      t.yaw += (simDice() - 0.5) * 0.5;
     }
     this.weigh();
   }
@@ -241,6 +246,7 @@ export class FlatbedTruck extends TruckBase {
     return out;
   }
   plan(o) {
+    if(this.deckRider)return [{k:"drive",x:o.x,z:o.z,tol:.6}];
     const go = () => this.cargo.length
       ? [...this.approachRear(o, 2.9, { must: false }), ...this.tipSteps()]
       : [{ k: 'drive', x: o.x, z: o.z, tol: 0.6 }];
@@ -253,6 +259,7 @@ export class FlatbedTruck extends TruckBase {
   planArea(reg) { const I = reg.info(); return [{ x: I.cx, z: I.cz }]; }
   // a tap on the truck itself, once it is picked and awake: the crane loads one more thing onto the deck
   tapOnMachine() {
+    if(this.deckRider){this.fleet.tell?.("Use a crane to lift the secured vehicle off the deck");return;}
     const ready = this.state === 'ready' && !this.parked && !this.orders.length;
     super.tapOnMachine();
     if (!ready) return;

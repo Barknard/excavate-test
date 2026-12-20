@@ -1,3 +1,6 @@
+import {processCut,convert} from '../supplies.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/rockbreaker');
 import { KIND } from '../materials.js';
 import * as THREE from 'three';
 import * as D from '../detail.js';
@@ -305,7 +308,7 @@ export class RockBreaker extends Machine {
     const st = s.far && s.far.store;
     return st && st.kindAt ? st.kindAt(x, z) : 0;
   }
-  rockGround(x, z) { const k = this.kindAt(x, z); return k === 6 || k === 7 || k === KIND.concrete || k === KIND.cobbles; }
+  rockGround(x, z) { const k = this.kindAt(x, z); return this.cutterMode==='crush'?convert(k,'crush')!==k:k===6 || k===7 || k===KIND.concrete || k===KIND.cobbles; }
   // a standing boulder (the preserve's flora, not yet a prop) within r of (x, z)
   boulderNear(x, z, r) {
     const P = propsOf(this), F = P && P.fell ? P.fell.flora : null, k = F && F.kinds ? F.kinds.boulder : null;
@@ -409,16 +412,21 @@ export class RockBreaker extends Machine {
     const sand = this.sand, mo = this.mo;
     if (!sand.inside(x, z, 0.3)) return;
     const g = sand.heightAt(x, z);
+    if(this.cutterMode==='crush'){
+      const result=processCut(this,x,z,.36,.11,4,'crush');
+      if(result.changed>0){this.audio?.touch?.('gravel',x,z,.62);this.particles.spray({x,y:g,z},2,KIND.crushedstone);}
+      return;
+    }
     const got = sand.cutBelow(x, z, 0.3, g - 0.05, 3, mo, {breaker:true});
     if (got > 0) sand.addMound(x, z, 0.55, got, mo.v, mo.mat === KIND.concrete ? KIND.rubble : 2);
     this.particles.spray({ x, y: g, z }, 4, 2);
-    if (this.terrain) this.terrain.stamp(x, z, this.heading + Math.random(), 0.16, 0.16, 0.2);
+    if (this.terrain) this.terrain.stamp(x, z, this.heading + simDice(), 0.16, 0.16, 0.2);
   }
 
   plan(o) {
     const rock = o.drop ? null : this.rockAt(o.x, o.z, 1.0);
     const y = () => (rock ? this.rockTop(rock) : this.ground(o.x, o.z));
-    const onRock = !rock && (o.ground || o.area) && this.rockGround(o.x, o.z);
+    const onRock = !rock && (o.ground || o.area || this.cutterMode==='crush') && this.rockGround(o.x, o.z);
     if (o.area && !rock && !onRock) return [];   // a painted rock already cracked (it broke up with the one before)
     const work = rock ? () => this.breakSteps(rock) : onRock ? () => this.rockSteps(o.x, o.z) : () => this.tampSteps(o.x, o.z);
     const steps = [];
@@ -441,7 +449,7 @@ export class RockBreaker extends Machine {
       if (i !== (s.i ?? -1) && i < n) {
         s.i = i;
         const p = at.call(this);
-        if (this.audio && this.audio.hammerTap) this.audio.hammerTap(0.8 + Math.random() * 0.3);
+        if (this.audio && this.audio.hammerTap) this.audio.hammerTap(0.8 + simDice() * 0.3);
         this.particles.tapPuff({ x: p.x, y: p.y, z: p.z });
         this.shake = Math.max(this.shake, 0.18);
         hit.call(this, p, i);
@@ -526,7 +534,7 @@ export class RockBreaker extends Machine {
     const got = sand.cutBelow(x, z, 0.26, g - (slab ? 0.13 : 0.012), 2.5, mo, { breaker:true });
     if (got > 0) sand.addMound(x, z, 0.5, got, mo.v, slab ? KIND.rubble : mo.mat);
     this.particles.spray({ x, y: g, z }, 3, got > 0 ? mo.mat : undefined);
-    if (this.terrain) this.terrain.stamp(x, z, this.heading + Math.random(), 0.16, 0.16, 0.2);
+    if (this.terrain) this.terrain.stamp(x, z, this.heading + simDice(), 0.16, 0.16, 0.2);
   }
   onStop() { this.bob = 0; this.kick = 0; this.steps.push(poseStep(0.9, () => this.rest())); }
   onSleep() { this.bob = 0; this.kick = 0; }

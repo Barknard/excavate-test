@@ -1,3 +1,4 @@
+import {supportLog,logResistance} from './subsoil.js';
 // The Nature Preserve, stage 3: everything gives way, gently. No fire, no explosions: soft falls and a puff of dust.
 //
 //  trees     a machine that pushes into a standing tree (its body, or a loader's, skid steer's or excavator's bucket
@@ -342,6 +343,7 @@ export class Destruction {
   // ---------------- once a frame ----------------
   update() {
     const fr = this.sand.frame;
+    if(!this.dragAt || fr-this.dragAt>=6){logResistance(this.sand,this.toys);this.dragAt=fr;}
     const dt = clamp((fr - this.sf) / 60, 0, 0.1);
     this.sf = fr; this.time += dt;
     this.props.key = -1;   // the shared list is made again when next asked (the sandbox's toys may have changed)
@@ -917,6 +919,9 @@ export class Destruction {
       nx = clamp((this.ground(t.x - d, t.z) - this.ground(t.x + d, t.z)) / (2 * d), -0.7, 0.7);
       nz = clamp((this.ground(t.x, t.z - d) - this.ground(t.x, t.z + d)) / (2 * d), -0.7, 0.7);
     }
+    if(t.bridge && !t.float){
+      nx=-t.endSlope*Math.cos(t.yaw);nz=t.endSlope*Math.sin(t.yaw);
+    }
     _q.setFromUnitVectors(UP, _n.set(nx, 1, nz).normalize()).multiply(_q2.setFromAxisAngle(UP, t.yaw));
     if (t.wob > 0) _q.multiply(_q2.setFromAxisAngle(_ax.set(1, 0, 0), Math.sin(t.wob * 40) * t.wob * 0.12));
     if (snap) o.quaternion.copy(_q); else o.quaternion.slerp(_q, 0.3);
@@ -947,14 +952,16 @@ export class Destruction {
         }
       }
       if (t.st !== 'out') { busy = true; continue; }
-      const g = this.ground(t.x, t.z), wd = t.spec.floats ? this.water(t.x, t.z) : 0, rest = g - t.sink;
+      const g=this.ground(t.x,t.z),wd=t.spec.floats?this.water(t.x,t.z):0;
+      const support=t.k==='log' && t.model!=='stump'?supportLog(s,t,g):g;
+      const rest=support-t.sink;
       if (t.k === 'tree' && g < t.plantG - 0.5 * Math.max(0.7, t.s)) {   // its ground dug out from under it: over it goes
         const d = 0.7, dx = this.ground(t.x - d, t.z) - this.ground(t.x + d, t.z), dz = this.ground(t.x, t.z - d) - this.ground(t.x, t.z + d);
         this.topple(t, dx, dz);
         busy = true;
         continue;
       }
-      t.float = t.spec.floats && wd > t.spec.floatD;
+      t.float = t.spec.floats && wd > t.spec.floatD+support-g;
       if (t.float) {
         const want = g + wd - t.spec.draft + Math.sin(this.time * 2 + t.x) * 0.012;
         t.y += (want - t.y) * Math.min(1, dt * 4); t.vy = 0;

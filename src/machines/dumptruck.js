@@ -1,3 +1,8 @@
+import {tipFailure,warn} from '../framework/forces.js';
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/dumptruck');
+import { inventory } from '../framework/cargo.js';
+import { GROUND } from '../materials.js';
 import * as THREE from 'three';
 import {Articulated,tractor} from './semi.js';
 import {HEIGHT,PIN} from '../transport.js';
@@ -338,7 +343,7 @@ export class DumpTruck extends TruckBase {
         H.poured(got);
       }
     }
-    H.sync(this.load, this.loadMoist || 0, this.loadMat | 0, this.tilt);
+    H.sync(inventory(this,GROUND).bulk, this.loadMoist || 0, this.loadMat | 0, this.tilt);
     H.draw();
   }
 
@@ -349,9 +354,13 @@ export class DumpTruck extends TruckBase {
     return [
       ...(o.pullOut ? [this.pullOut(2.4)] : []),
       ...this.approachRear(o,this.spec.tipReach??2.75),
+      { k:'call', fn(){
+        const message=tipFailure(this)||this.fleet?.mind?.tipZone?.(this);
+        if(message){warn(this,message);this.stopNow();}
+      }},
       { k: 'anim', dur: this.spec.RAISE_T, fn(k, dt) { if (!this.plantMap) plant(this, true); this.tilt = tipEase(k, this.spec.TIP_RAMP) * this.spec.TIP; this.pour(dt); this.work = 0.8; return 0.85; } },
       { k: 'anim', dur: 8, fn(k, dt, s) { this.pour(dt); if (s.t > 1.2 && this.load <= 0) s.t = s.dur; this.work = 0.6; return 0.7; } },
-      { k: 'anim', dur: this.spec.LOWER_T, fn(k, dt) { this.tilt = (1 - tipEase(k, this.spec.TIP_RAMP)) * this.spec.TIP; this.pour(dt, k > 0.4 ? 4 : 1.5); this.work = 0.6; if (k >= 1) plant(this, false); return 0.6; } },
+      { k: 'anim', dur: this.spec.LOWER_T, fn(k, dt) { this.tilt = (1 - tipEase(k, this.spec.TIP_RAMP)) * this.spec.TIP; this.pour(dt, k > 0.4 ? 4 : 1.5); this.work = 0.6; if (k >= 1){plant(this,false);this.fleet?.mind?.releaseBay?.(this);} return 0.6; } },
       this.straight(1.8),
     ];
   }
@@ -361,6 +370,11 @@ export class DumpTruck extends TruckBase {
   // (slide.js); as the bed comes down (boost) whatever is left runs out steadily as before.
   pour(dt, boost = 1) {
     if (this.load <= 0) { this.slide.rush = 0; return; }
+    if((this.tipCheck=(this.tipCheck||0)-dt)<=0){
+      this.tipCheck=.13;
+      const message=tipFailure(this);
+      if(message){warn(this,message);this.stopNow();return;}
+    }
     let want;
     if (boost > 1) {
       if (this.tilt < 0.3 && boost < 2) return;
@@ -373,15 +387,15 @@ export class DumpTruck extends TruckBase {
     // from the heap's tailgate end: where the sand still lies across it, as high as it stands (so each dump runs out its
     // own way and lays its own heap on the ground)
     const got = this.heap.pick(_hp);
-    const lx = got ? clamp(_hp.x, -0.8, 0.8) : (Math.random() - 0.5) * 1.5, ly = 1.02 + (got ? Math.min(0.4, _hp.h) : Math.random() * 0.3 * Math.min(1, this.load / (this.capacity * 0.4)));
+    const lx = got ? clamp(_hp.x, -0.8, 0.8) : (simDice() - 0.5) * 1.5, ly = 1.02 + (got ? Math.min(0.4, _hp.h) : simDice() * 0.3 * Math.min(1, this.load / (this.capacity * 0.4)));
     const T = this.deck?this.bed.localToWorld(new THREE.Vector3(lx,ly-.95,-.07)):this.local(lx,-2.12), sp = (0.7 + 0.9 * clamp(this.tilt, 0, 1)) * (1 + 0.4 * (this.slide.rush || 0));   // (a slab rushes out faster)
     const outlet=this.deck?T.y:this.root.position.y+ly;
     const out = G.pourLoad(this, want, T.x, outlet, T.z, -fx * sp, -0.3, -fz * sp, 0.22, null);
     if (!out) return;
     const P = this.deck?this.trailer.point(this.trailer.tail+.8):this.local(0,-2.7-this.tilt*.3);
     _w.set(T.x,outlet,T.z);
-    if (Math.random() < 0.5) this.particles.fines(_w, 1, this.loadMoist, this.loadMat);
-    if (this.loadMat !== 2 && this.loadMoist < 0.5 && Math.random() < dt * 6) { _w.set(P.x, this.ground(P.x, P.z) + 0.1, P.z); this.particles.dust(_w, 1); }
+    if (simDice() < 0.5) this.particles.fines(_w, 1, this.loadMoist, this.loadMat);
+    if (this.loadMat !== 2 && this.loadMoist < 0.5 && simDice() < dt * 6) { _w.set(P.x, this.ground(P.x, P.z) + 0.1, P.z); this.particles.dust(_w, 1); }
   }
   // Grains thrown at the bed (a digger's pour, grains.js): caught where they reach the heap in the bed (or the floor),
   // and their sand goes into the load, so the heap grows grain by grain. Not while the bed is up.
@@ -434,6 +448,7 @@ function endDump(name,color,short){
   const length=short?7.6:8.65,tail=length+.85,bogie=tail-(short?1.61:1.99);
   const height=.84,width=2.44;
   const spec={...DUMP,tipper:true,short,bedColor:color,look:'dumptruck-'+name,tray:'dumptruck-'+name,
+    backing:{ratio:short?.61:.56,slew:short?.54:.46,launch:short?.98:.84,shift:short?.52:.62},
     label:(short?'Blue':'Green')+' End Dump',speed:short?2.68:2.49,turnR:short?5.48:6.2,
     radius:short?2.7:3.35,halfSize:{x:1.25,y:2.7,z:short?2.35:2.81},
     boxOffset:{x:0,y:0,z:short?0:.46},discs:[[short?1.3:2.21,1.1],[.42,1.1],[PIN,1.15]],
@@ -449,7 +464,7 @@ function endDump(name,color,short){
       super(o);
       const host=this;
       this.trailer={tail,bogie,
-        get weight(){return host.load/host.capacity*spec.heft.load;},
+        get weight(){return inventory(host,GROUND).kg/((host.sand.dx||1/6)**2*1600*host.capacity)*spec.heft.load;},
         get locked(){return host.tilt>.01;},
         point(d,x=0,y=0){return host.deck.localToWorld(new THREE.Vector3(x,y,-d));}};
       this.align();

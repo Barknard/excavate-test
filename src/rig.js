@@ -84,3 +84,126 @@ export function reverseLock(k,actual,reference,L,R){
   const error=wrap(actual-reference);
   return clamp(k+(.5+1/L)*error,1/R);
 }
+
+// A single pull followed by two locks cannot reach a nearly lateral bay.
+// Solve a forward S and a backing S together. The residual is measured at
+// the trailer tail, final bend, optional trailer yaw and largest bend during
+// either leg. Unknowns are normalized lock fractions and reverse distance.
+// One trial at a time is passed back to the time-sliced collision planner.
+// For a requested bay heading, integrate from BOTH ends in forward
+// gear and match at the gear change. This keeps long reverse derivatives
+// conditioned. Reverse the goal half only after matching both pin poses.
+function arcPart(p,u,j,r,d,fine){
+  if(!d)return;
+  const n=Math.ceil(Math.abs(d)/(fine?.29:.74)),ds=d/n,dh=ds*u[j]/r;
+  for(let k=0;k<n;k++){
+    const a=p.h+dh*.5,dx=ds*Math.sin(a),dz=ds*Math.cos(a);
+    p.t+=trailerYaw(p.t,dx,dz,p.L);
+    p.x+=dx;p.z+=dz;p.h+=dh;
+    if(Math.abs(p.h-p.t)>Math.abs(p.peak))p.peak=p.h-p.t;
+  }
+}
+function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev){
+  const aim=face!=null,n=aim?6:4,slots=aim?6:4;
+  const u=Array(slots).fill(0);u.push(Math.max(2,pull+back)/L);
+  const d=aim?[pull*fwd*.72,pull*.28,pull*(1-fwd)*.72,0,0,0]:[pull*fwd,pull*(1-fwd),0,0];
+  const sample=(u,finish=false)=>{
+    const A={x:0,z:0,h:bend,t:0,peak:bend,L},r=L*u[slots];
+    if(aim){
+      d[3]=-r*rev*.72;d[4]=-r*.28;d[5]=-r*(1-rev)*.72;
+      const B={x:side+reach*Math.sin(face),z:-back+reach*(Math.cos(face)-1),h:face,t:face,peak:0,L};
+      for(let i=0;i<3;i++){
+        arcPart(A,u,i,R,d[i],finish);
+        arcPart(B,u,5-i,R,-d[5-i],finish);
+      }
+      return [A.x-B.x,A.z-B.z,L*wrap(A.h-B.h),L*wrap(A.t-B.t),
+        3*L*(A.peak-clamp(A.peak,Math.max(.92,Math.abs(bend)))),3*L*(B.peak-clamp(B.peak,.9))];
+    }
+    d[2]=-r*rev;d[3]=-r*(1-rev);
+    for(let j=0;j<4;j++)arcPart(A,u,j,R,d[j],finish);
+    return [A.x-reach*Math.sin(A.t)-side,A.z+back+reach*(1-Math.cos(A.t)),L*(A.h-A.t),
+      3*L*(A.peak-clamp(A.peak,Math.max(.89,Math.abs(bend))))];
+  };
+  for(let it=0;it<15;it++){
+    const p=sample(u,aim && it>4);
+    if(Math.hypot(...p)<(aim?.0005:.05) && Math.hypot(...sample(u,true))<(aim?.001:.11))
+      return d.map((v,i)=>[v,u[i]/R]);
+    // Damped least squares: solve (J J' + lambda I) y = -error,
+    // then project J' y onto the vehicle's steering limits.
+    const J=[];
+    for(let j=0;j<=slots;j++){
+      const prev=u[j];u[j]+=.0001;
+      const a=sample(u,aim && it>4);u[j]=prev;
+      for(let r=0;r<n;r++)a[r]=(a[r]-p[r])*1e4;
+      J.push(a);
+    }
+    const A=[];
+    for(let r=0;r<n;r++){
+      const v=[];
+      for(let c=0;c<n;c++){
+        let val=r===c?.17:0;
+        for(let j=0;j<=slots;j++)val+=J[j][r]*J[j][c];
+        v[c]=val;
+      }
+      v[n]=-p[r];A.push(v);
+    }
+    for(let r=0;r<n;r++){
+      const a=A[r],scale=a[r];
+      for(let c=r;c<=n;c++)a[c]/=scale;
+      for(let i=0;i<n;i++)if(i!==r){
+        const b=A[i],f=b[r];for(let c=r;c<=n;c++)b[c]-=f*a[c];
+      }
+    }
+    let step=0;
+    for(let j=0;j<=slots;j++){
+      let delta=0;
+      for(let r=0;r<n;r++)delta+=A[r][n]*J[j][r];
+      const v=u[j]+clamp(delta,.54);
+      const next=j===slots?Math.min(54/L,Math.max(2/L,v)):clamp(v,.98);
+      step+=Math.abs(next-u[j]);u[j]=next;
+    }
+    if(step<.00001)break;
+  }
+}
+export function* dockPaths(start,goal,rig,pivot,R,pre=false){
+  if(!goal.rear)return;
+  const {x,z,h,bend}=start,a=h-bend,L=rig.bogie;
+  const {x:X,z:Z,reach,face}=goal.rear;
+  const dx=X-x-pivot*Math.sin(h),dz=Z-z-pivot*Math.cos(h);
+  const side=dx*Math.cos(a)-dz*Math.sin(a),back=-dx*Math.sin(a)-dz*Math.cos(a)-reach-pivot;
+  if(back>36 || back < -34 || Math.abs(side)>33)return;
+  const min=Math.max(2,2-back,Math.abs(side)*.48);
+  for(let pull=min;pull<=Math.max(face==null?31:43,min+9);pull+=2.45){
+    for(const [f,r] of [[.52,.43],[.33,.56],[.67,.27],[.28,.32]]){
+      yield fitDock(L,R,bend,reach+pivot,side,back,face==null?null:wrap(face-a),pull,f,r);
+    }
+  }
+
+  // A short reverse before the set-up creates swing room when the nose
+  // would otherwise run out of yard. Propagate the trailer, never teleport.
+  if(!pre && face!=null){
+    for(const clear of [7,13,18]){
+      for(const turn of [0,.42,-.42]){
+      const k=clamp(Math.sin(bend)/L+(bend+turn*Math.sign(side))/clear,1/R),u={x:x+pivot*Math.sin(h),z:z+pivot*Math.cos(h),h,t:a,peak:bend,L};
+      arcPart(u,[k*R],0,R,-clear,true);
+      if(Math.abs(u.peak)>.99)continue;
+      const v={x:u.x-pivot*Math.sin(u.h),z:u.z-pivot*Math.cos(u.h),h:u.h,bend:u.h-u.t};
+      for(const path of dockPaths(v,goal,rig,pivot,R,true))yield path?[[-clear,k],...path]:null;
+      }
+    }
+  }
+}
+
+// Signed cross-track and heading errors at the trailer tandem. With a
+// reversing trailer a positive lateral error needs a positive trailer yaw,
+// created by a negative bend. The inner loop catches that bend at the pin.
+export function trackReverse(k,bend,ref,tow,L,R){
+  const yaw=wrap(tow.heading-ref.t);
+  const side=(tow.x-ref.x)*Math.cos(ref.t)-(tow.z-ref.z)*Math.sin(ref.t);
+  const correction=clamp(1.74*yaw-.70*side/Math.sqrt(L),.26);
+  return reverseLock(k,bend,wrap(ref.h-ref.t)+correction,L,R);
+}
+export function advanceReference(p,d,k){
+  const a=p.h+d*k*.5,dx=d*Math.sin(a),dz=d*Math.cos(a);
+  p.t+=trailerYaw(p.t,dx,dz,p.L);p.x+=dx;p.z+=dz;p.h+=d*k;
+}

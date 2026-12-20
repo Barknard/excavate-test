@@ -50,7 +50,7 @@ export class ParentPanel {
     el.id = 'parent';
     el.innerHTML = `<div class="card" role="dialog" aria-label="Grown-up settings">
       <h2>Grown-ups</h2>
-      <p class="sub">Settings save on this device. Tap outside to go back to the sandbox. On a keyboard, [ and ] change the tool size, arrow keys look around.</p>
+      <p class="sub">Each map resumes on this device. Tap outside to go back to the sandbox. On a keyboard, [ and ] change the tool size, arrow keys look around.</p>
       <div class="row"><div class="lbl">Play time before sunset</div><div class="seg" data-k="minutes">
         <button data-v="0">Off</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button></div></div>
       <div class="row"><div class="lbl">View</div><div class="seg" data-k="view">
@@ -74,6 +74,8 @@ export class ParentPanel {
         <p class="log" data-log></p>
         <div class="seg2"><button data-l="save">Save play log</button><button data-l="clear">Clear it</button></div></div>
       <div class="row">
+        <p class="log" data-site></p>
+        <button class="wide" data-a="newGame">New Game on this map</button>
         <button class="wide" data-a="newSession">Start a new play session (sunrise)</button>
         <button class="wide" data-a="smooth">Smooth all the sand flat again</button>
         <button class="wide done" data-a="close">Back to the sandbox</button>
@@ -98,6 +100,7 @@ export class ParentPanel {
     el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a;
       if (a === 'close') return this.close();
+      if(a==='newGame' && !b.dataset.sure){b.dataset.sure='1';b.textContent='Confirm · erase this site and start over';return;}
       if (a === 'smooth' && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to smooth the sand'; return; }
       this.actions[a]();
       this.close();
@@ -116,6 +119,9 @@ export class ParentPanel {
       seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     });
     const s = this.el.querySelector('[data-a="smooth"]');
+    const game=this.el.querySelector('[data-a="newGame"]');
+    delete game.dataset.sure;game.textContent='New Game on this map';
+    this.el.querySelector('[data-site]').textContent=this.actions.saveStatus?.()||'';
     delete s.dataset.sure; s.textContent = 'Smooth all the sand flat again';
     this.logLine(); this.logReset(); this.weatherRow(); this.seasonNote(); this.buildInfoLine();
   }

@@ -1,3 +1,6 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('grains');
+import { discharge } from './framework/cargo.js';
 // Big chunky sand grains (Eddie's pick "G2"): real little lumps of sand that fly off the shovel and the
 // bucket teeth, bounce once, land and pile up, then tumble a short way down the slope.
 //
@@ -145,7 +148,7 @@ export class Grains {
     this._s = new THREE.Vector3(); this._pos = new THREE.Vector3(); this._c = new THREE.Color();
   }
 
-  rnd(a) { return (Math.random() - 0.5) * a; }
+  rnd(a) { return (simDice() - 0.5) * a; }
 
   setFleet(fleet) { this.fleet = fleet || null; }
 
@@ -180,7 +183,7 @@ export class Grains {
       const i3 = i * 3, dx = P[i3] - cx, dz = P[i3 + 2] - cz, gr = this.r[i] * CR;
       const a = dx * fx + dz * fz, b = dx * rx + dz * rz;
       if (a < -0.7 || a > step + gr || b > halfW + gr || b < -halfW - gr) continue;
-      const na = step + gr + Math.random() * 0.06;
+      const na = step + gr + simDice() * 0.06;
       P[i3] = cx + fx * na + rx * b; P[i3 + 2] = cz + fz * na + rz * b;
       const vf = V[i3] * fx + V[i3 + 2] * fz;
       if (vf < sp) { V[i3] += (sp - vf) * fx; V[i3 + 2] += (sp - vf) * fz; }
@@ -312,13 +315,13 @@ export class Grains {
     this.st[i] = state;
     this.p[i3] = x; this.p[i3 + 1] = y; this.p[i3 + 2] = z;
     this.v[i3] = vx; this.v[i3 + 1] = vy; this.v[i3 + 2] = vz;
-    const a = this._a.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    const a = this._a.set(simDice() - 0.5, simDice() - 0.5, simDice() - 0.5).normalize();
     this.ax[i3] = a.x; this.ax[i3 + 1] = a.y; this.ax[i3 + 2] = a.z;
-    this.ang[i] = Math.random() * 6.283;
-    this.spin[i] = 4 + Math.random() * 8;
+    this.ang[i] = simDice() * 6.283;
+    this.spin[i] = 4 + simDice() * 8;
     this.r[i] = vol>0 ? r : r*.33; this.vol[i] = vol; this.moist[i] = moist;
     this.bounced[i] = 0;
-    this.t[i] = state === ROLL ? 0.5 + Math.random() * 0.6 : 3;
+    this.t[i] = state === ROLL ? 0.5 + simDice() * 0.6 : 3;
     this.gm[i] = g;
     this.rc[i] = -1;
     if (to && vol > 0 && state === FLY) this.aim(i, to);
@@ -347,7 +350,7 @@ export class Grains {
 
   // damp sand comes off in bigger clumps than dry sand. Eddie, Dec 15: "larger more visible particles": about one and
   // a half times the old size, and a third fewer of them (fling and drop), so the pool and the iPad's load stay the same
-  size(moist) { return (0.1 + Math.random() * 0.085) * (1 + Math.min(1, moist) * 0.45); }
+  size(moist) { return (0.1 + simDice() * 0.085) * (1 + Math.min(1, moist) * 0.45); }
 
   fling(x, y, z, vol, moist, n, speed = 2, up = 3, dirx = 0, dirz = 0, mat = -1, to = null) {
     n = Math.max(1, Math.round(n * FEWER));
@@ -355,9 +358,9 @@ export class Grains {
     for (let k = 0; k < n; k++) {
       let cx, cz;
       if (aimed) { const a = Math.atan2(dirz, dirx) + this.rnd(1.6); cx = Math.cos(a); cz = Math.sin(a); }
-      else { const a = Math.random() * 6.283; cx = Math.cos(a); cz = Math.sin(a); }
-      const sp = speed * (0.45 + Math.random() * 0.8);
-      this.spawn(x + this.rnd(0.2), y + 0.05 + Math.random() * 0.1, z + this.rnd(0.2), cx * sp, up * (0.55 + Math.random() * 0.6), cz * sp, this.size(moist), each, moist, FLY, mat, to);
+      else { const a = simDice() * 6.283; cx = Math.cos(a); cz = Math.sin(a); }
+      const sp = speed * (0.45 + simDice() * 0.8);
+      this.spawn(x + this.rnd(0.2), y + 0.05 + simDice() * 0.1, z + this.rnd(0.2), cx * sp, up * (0.55 + simDice() * 0.6), cz * sp, this.size(moist), each, moist, FLY, mat, to);
     }
   }
 
@@ -368,7 +371,7 @@ export class Grains {
     if(cohesive(mat))spread*=.31;
     for (let k = 0; k < n; k++) {
       // staggered heights, so a pour arrives as a stream rather than all at once
-      this.spawn(x + this.rnd(spread), y + Math.random() * 0.5, z + this.rnd(spread), this.rnd(drift), -0.3 - Math.random() * 0.8, this.rnd(drift), this.size(moist), each, moist, FLY, mat, to);
+      this.spawn(x + this.rnd(spread), y + simDice() * 0.5, z + this.rnd(spread), this.rnd(drift), -0.3 - simDice() * 0.8, this.rnd(drift), this.size(moist), each, moist, FLY, mat, to);
     }
   }
 
@@ -397,29 +400,10 @@ export class Grains {
     if (o._gOwe >= L - 1e-6 || L < GRAIN_VOL * 0.5) v = L;
     else { const n = Math.floor(o._gOwe / GRAIN_VOL); if (!n) return 0; v = n * GRAIN_VOL; }
     o._gOwe = Math.max(0, o._gOwe - v);
-    o.load = L - v > 1e-7 ? L - v : 0;
-    const tally=o.loadK, h=o.hheap||o.heap;
-    let left=v;
-    const emit=(amount,kind)=>this.stream(x,y,z,vx,vy,vz,amount,o.loadMoist||0,
-      Math.max(1,Math.round(amount/GRAIN_VOL)),jit,kind,to);
-    if(tally && h){
-      const lip=this.lipSample??={};
-      let kind=h.pick?.(lip) ? lip.kind : o.loadMat;
-      // Prefer what's at the lip. Never discharge more of a recipe than
-      // was received. The remainder may cross into the next layer.
-      while(left>1e-10){
-        if(!(tally[kind]>0))kind=o.loadMat;
-        if(!(tally[kind]>0))break;
-        const part=Math.min(left,tally[kind]);
-        tally[kind]-=part;left-=part;emit(part,kind);
-        let most=0;
-        for(let k=1;k<tally.length;k++)if(tally[k]>tally[most])most=k;
-        if(!tally[most])break;
-        o.loadMat=kind=most;
-      }
-    }
-    if(left>0)emit(left,o.loadMat??-1);
-    return v;
+    return discharge(o,v,(amount,wet,kind)=>{
+      this.stream(x,y,z,vx,vy,vz,amount,wet,
+        Math.max(1,Math.round(amount/GRAIN_VOL)),jit,kind,to);
+    });
   }
 
   // A scoop's grains: throw `vol` just cut from the ground at (x, y, z) as grains of about `each` (a frame's bite too
@@ -431,7 +415,7 @@ export class Grains {
     vol *= (.15 + .85*(GROUND[mat]?.delivery.ballistic ?? .4))*(1-.64*Math.min(1,moist));
     if (this.sand.sample(this.sand.w,x,z)>.02) return 0;
     T *= .78;
-    const n = Math.min(3, Math.floor(vol / each + Math.random()));   // on average vol / each grains
+    const n = Math.min(3, Math.floor(vol / each + simDice()));   // on average vol / each grains
     if (n < 1 || !(vol > 0)) return 0;
     const v = vol, vx = (tx - x) / T, vy = (ty - y) / T + 0.5 * GRAV * T, vz = (tz - z) / T;
     for (let k = 0; k < n; k++) this.spawn(x + this.rnd(.09), y + .015, z + this.rnd(.09), vx + this.rnd(.14), vy + this.rnd(.1), vz + this.rnd(.14), this.size(moist) * .46, v / n, moist, FLY, mat, to);
@@ -453,7 +437,7 @@ export class Grains {
     const PV = M.pv, o = by._spill || (by._spill = { v: 0 });
     (this.spillers || (this.spillers = new Set())).add(by);
     o.v += vol;
-    while (o.v >= PV && M.n < M.pushCap + 20) { M.add(x + this.rnd(0.15), s.heightAt(x, z) + 0.12 + Math.random() * 0.1, z + this.rnd(0.15), vx + this.rnd(0.2), 0.4, vz + this.rnd(0.2), PV, moist, mat, null, 0); o.v -= PV; }
+    while (o.v >= PV && M.n < M.pushCap + 20) { M.add(x + this.rnd(0.15), s.heightAt(x, z) + 0.12 + simDice() * 0.1, z + this.rnd(0.15), vx + this.rnd(0.2), 0.4, vz + this.rnd(0.2), PV, moist, mat, null, 0); o.v -= PV; }
     if (o.v > PV * 3) { s.addMound(x, z, 0.3, o.v - PV, moist, mat); o.v = PV; }   // (no room: the rest lies down)
     return vol;
   }
@@ -504,7 +488,7 @@ export class Grains {
     const wet = s.inside(x, z) || s.far ? s.sample(s.w, x, z) : 0;
     if (this.hybrid && wet <= 0.02) {
       // (the hybrid: it lies as a grain, its sand still in it, until it melts in: see update's PILE)
-      if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);
+      if (this.moist[i] < 0.45 && simDice() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);
       this.st[i] = PILE; this.still[i] = 0; this.age[i] = 0; this.p[i3 + 1] = g + this.r[i] * CR;
       return;
     }
@@ -514,14 +498,14 @@ export class Grains {
       this.st[i]=REST;this.t[i]=.035;this.p[i3+1]=g-.04;return;
     }
     if (wet > 0.02) {   // plop into the water: a small splash, then it sinks out of sight
-      if (Math.random() < 0.35) this.particles.splash({ x, y: g + wet, z }, 2);
+      if (simDice() < 0.35) this.particles.splash({ x, y: g + wet, z }, 2);
       if (this.particles.waterfx) this.particles.waterfx.ring(x, z, 0.06);
       this.st[i] = REST; this.t[i] = 0.25; this.p[i3 + 1] = g;
       return;
     }
-    if (this.moist[i] < 0.45 && Math.random() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);
+    if (this.moist[i] < 0.45 && simDice() < 0.06) this.particles.dust({ x, y: g, z }, 1, this.gm[i]);
     this.st[i] = ROLL;
-    this.t[i] = 0.2 + Math.random() * 0.4 + (1 - Math.min(1, this.moist[i] * 1.5)) * 0.3;   // dry grains roll further
+    this.t[i] = 0.2 + simDice() * 0.4 + (1 - Math.min(1, this.moist[i] * 1.5)) * 0.3;   // dry grains roll further
     this.p[i3 + 1] = g + this.r[i] * 0.7;
   }
 

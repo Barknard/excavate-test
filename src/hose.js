@@ -1,3 +1,5 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('hose');
 // The garden hose on a standpipe at one corner of the sandbox.
 // A tap turns the red wheel and water runs for a while, then the tap turns itself off.
 // Tap again while it runs and it turns off.
@@ -81,12 +83,12 @@ export class Hose {
       // flow eases in and out so the stream starts and stops gently
       const f = Math.min(1, (RUN - this.on) / 0.8, this.on / 1.5);
       this.audio.setHose(f);
-      this.particles.water(this.nozzle, this.spoutDir, Math.random() < f * dt * 60 ? 2 : 0);
+      this.particles.water(this.nozzle, this.spoutDir, simDice() < f * dt * 60 ? 2 : 0);
       const p = this.landing;
       if (!this.sand.inBounds || this.sand.inBounds(p.x, p.z)) {
-        const wx = p.x + (Math.random() - 0.5) * 0.3, wz = p.z + (Math.random() - 0.5) * 0.3;
-        if (!this.sand.inBounds || this.sand.inBounds(wx, wz)) this.sand.addWater(wx, wz, 0.35, FLOW * f * dt);
-        if (Math.random() < dt * 4 * f) this.particles.dust({ x: p.x, y: this.sand.surfaceAt(p.x, p.z) + 0.05, z: p.z }, 1);
+        const wx = p.x + (simDice() - 0.5) * 0.3, wz = p.z + (simDice() - 0.5) * 0.3;
+        if (!this.sand.inBounds || this.sand.inBounds(wx, wz)) {this.sand.supplies?.hand('water',FLOW*f*dt);this.sand.addWater(wx,wz,.35,FLOW*f*dt);}
+        if (simDice() < dt * 4 * f) this.particles.dust({ x: p.x, y: this.sand.surfaceAt(p.x, p.z) + 0.05, z: p.z }, 1);
       }
       if (this.on === 0 && before > 0) { this.spin = 1; this.audio.valve(); this.audio.setHose(0); }
       busy = true;

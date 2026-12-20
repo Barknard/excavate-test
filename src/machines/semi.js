@@ -1,6 +1,6 @@
 import {seatWheel,tread} from '../support.js';
 import { brand as fleetPlate, emblem } from '../detail.js';
-import {reverseLock,trailerYaw} from '../rig.js';
+import {reverseLock,trailerYaw,trackReverse,advanceReference} from '../rig.js';
 import * as T from 'three';
 import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
 import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marker, stack, lamp,
@@ -11,6 +11,7 @@ const sea=0x058487, ember=0xb93421;
 function profile(kind,label,short){
   return {...TRUCK_COMMON,kind,label,short,action:'transport',alwaysLit:true,
     speed:short?3.55:3.25,turnR:short?5.35:6.55,pivot:PIN,
+    backing:{ratio:short?.58:.52,slew:short?.51:.42,launch:short?1.15:.93,shift:short?.44:.59},
     voice:{kind:'diesel',pitch:short?.81:.69,gain:short?.47:.51},
     halfSize:{x:1.16,y:2.65,z:short?2.35:2.81},boxOffset:{x:0,y:0,z:short?0:.46},
     discs:[[short?1.35:2.24,1.05],[.58,1.08],[PIN,1.12]],radius:short?2.5:3.32};
@@ -131,7 +132,9 @@ export const Articulated=Base=>class extends Base {
   goTo(...a){this.backMessage="";return !this.trailer?.locked&&super.goTo(...a);}
   goPlan(p){
     if(!p.backIn)return super.goPlan(p);
-    return this.approachRear(p,this.trailer.tail-PIN,{backIn:true});
+    const approach=this.approachRear(p,this.trailer.tail-PIN,{backIn:true});
+    if(Number.isFinite(p.face))approach[0].rear.face=p.face;
+    return approach;
   }
   moveBy(d,dh,s,back){
     const t=this.trailer;
@@ -142,8 +145,11 @@ export const Articulated=Base=>class extends Base {
       if(mv?.d<0){
         // Reference bend advances with actual distance, including stops,
         // payload, terrain drag and the shared give-way speed limit.
-        if(!s.rd)s.reference=mv.bend0;
-        dh=d*reverseLock(mv.k,bend,s.reference,t.bogie,this.spec.turnR);
+        if(!s.rd){
+          const a=s.ri?s.route[s.ri-1]:s.initialPose;
+          s.reference={h:a.h,t:a.h-mv.bend0,L:t.bogie,x:a.x+PIN*Math.sin(a.h),z:a.z+PIN*Math.cos(a.h)};
+        }
+        dh=d*trackReverse(mv.k,bend,s.reference,this.tow,t.bogie,this.spec.turnR);
       }else{
         // Short unplanned moves (giving way or clearing an obstacle)
         // should unwind a bend instead of letting it grow on full lock.
@@ -152,7 +158,7 @@ export const Articulated=Base=>class extends Base {
       }
     }
     const curve=Math.min(1,Math.abs(dh/Math.max(.00001,Math.abs(d)))*this.spec.turnR);
-    let share=(d<0?.55:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
+    let share=(d<0?this.spec.backing.ratio:1)/(1+.095*t.weight+.26*Math.abs(bend)+.21*curve);
     if(mv && Math.sign(d)===Math.sign(mv.d)){
       const rem=Math.max(0,Math.abs(mv.d)-s.rd);
       share=Math.min(share,rem/Math.max(1e-9,Math.abs(d)*this.grip));
@@ -175,8 +181,7 @@ export const Articulated=Base=>class extends Base {
     const moved=super.moveBy(d*share,steer,s,back);
     if(moved){
       if(mv?.d<0 && d<0){
-        const delta=mv.k*this.axleTravel,mid=s.reference+delta/2;
-        s.reference+=delta-trailerYaw(0,this.axleTravel*Math.sin(mid),this.axleTravel*Math.cos(mid),t.bogie);
+        advanceReference(s.reference,this.axleTravel,mv.k);
       }
       for(const i of [2,3])rollPair(this.spins[i],this.axleTravel,this.turn,.44);
       for(let i=0;i<2;i++){
@@ -191,7 +196,8 @@ export const Articulated=Base=>class extends Base {
     this.animateMore(dt);
     const k=clamp(this.v && this.axleTravel ? this.turn/this.axleTravel : 0,-1/this.spec.turnR,1/this.spec.turnR),L=this.wFL.position.z-PIN;
     this.steerAxle??=0;
-    this.steerAxle+=clamp(k-this.steerAxle,-.69*dt,.69*dt);
+    const goal=this.drive?.wheelTarget??k,slew=this.spec.backing.slew;
+    this.steerAxle+=clamp(goal-this.steerAxle,-slew*dt,slew*dt);
     const steer=this.steerAxle;
     this.wFL.rotation.y=Math.atan2(L*steer,1-.88*steer);
     this.wFR.rotation.y=Math.atan2(L*steer,1+.88*steer);

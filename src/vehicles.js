@@ -144,7 +144,7 @@ function discsOverlap(a, ah, ax, az, b, bh, bx, bz, margin) {
 // One of each machine (of `kinds`; the four painted dump trucks are four kinds of their own here), scattered round the sandbox well apart from each other and from `around` (the
 // excavator), each facing its own random way. A fresh layout every time the game loads.
 export function createFleet({ sand, audio, particles, terrain, fleet = [], dotTexture, around = { x: 0, z: 0 }, kinds, random = Math.random, piles = [], bays = [] }) {
-  if (!kinds) kinds = newMachinesWanted() ? [...SANDBOX_MACHINES, ...NEW_MACHINES] : SANDBOX_MACHINES;
+  if (!kinds) kinds = newMachinesWanted() ? [...SANDBOX_MACHINES, ...NEW_MACHINES] : [...SANDBOX_MACHINES,RockBreaker];
   const H = sand.bound ?? sand.size / 2;
   const placed = [];
   // (patches: also keep off the ground patches; only the move off a patch asks this, see below)

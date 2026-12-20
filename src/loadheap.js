@@ -1,3 +1,6 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('loadheap');
+import { inventory } from './framework/cargo.js';
 // Row 78 (lane W): the sand in a bucket or a truck bed, drawn from what actually went into it.
 //
 // A load used to be one mesh scaled by how full it was, so every load looked the same. A LoadHeap is a small
@@ -72,7 +75,7 @@ export class LoadHeap {
     this.total = 0; this.hx = 0; this.hz = this.l / 2; this.hasHit = false;
     this.leanX = 0; this.leanZ = 0; this.pk = new Float32Array(4); this.sx = 0; this.sz = 0; this.owe = 0; this.gx0 = 0; this.gz0 = 0; this.gX = 0; this.gZ = 0;
     this.pv = 1; this.pr = 2.3; this.rk = 1; this.cf = 1; this.lv = 1; this.ea = 1; this.ec = 1; this.es = 0; this.nc = 1; this.co = new Float32Array(8); this.fr = 0; this.lph = 0; this.idle = 99; this.px = 0; this.pz = this.l / 2; this.ox = 0; this.oz = 0;
-    this.dirty = true; this.rng = o.seed || ((Math.imul(++SEEDS, 0x85ebca6b) ^ (Math.random() * 4294967296)) | 1);   // (its own dice, each game its own)
+    this.dirty = true; this.rng = o.seed || ((Math.imul(++SEEDS, 0x85ebca6b) ^ (simDice() * 4294967296)) | 1);   // (its own dice, each game its own)
     // the mesh: (nx+1) x (nz+1) corners
     // Close the exposed cut at the lip down to the shell. The perimeter
     // follows the curved floor, even when the bucket tips towards the camera.
@@ -628,7 +631,7 @@ export function stepBucket(m, H, dt) {
     } else { H.v0.copy(_bd); H.vOk++; }
     H.p0.copy(_bp);
   }
-  H.sync(m.load, m.loadMoist || 0, m.loadMat | 0);
+  H.sync(inventory(m,GROUND).bulk, m.loadMoist || 0, m.loadMat | 0);
   H.draw();
 }
 

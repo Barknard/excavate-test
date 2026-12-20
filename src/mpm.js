@@ -1,3 +1,5 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('mpm');
 // Row 67, Eddie's pick (Dec 16): sand that moves as one body, the grain board's method 7 (MLS-MPM, material points).
 // Behind ?grains=mpm while it is fitted into the iPad 2019 budget; off, nothing here runs.
 //
@@ -129,16 +131,16 @@ export class Mpm {
       if (this.n >= this.cap) { this.overflow++; break; }
       const i = this.n++, i3 = i * 3, i9 = i * 9, a = vol / k;
       // packed in a small clod round (x, y, z), so a stream lands as a body, not a spray (board: 3 x 3 clods)
-      const ox = k > 1 ? ((q % 3) - 1) * DX * 0.9 + (Math.random() - 0.5) * DX * 0.4 : 0;
+      const ox = k > 1 ? ((q % 3) - 1) * DX * 0.9 + (simDice() - 0.5) * DX * 0.4 : 0;
       const oy = k > 1 ? (Math.floor(q / 9) * DX * 0.9) : 0;
-      const oz = k > 1 ? ((Math.floor(q / 3) % 3) - 1) * DX * 0.9 + (Math.random() - 0.5) * DX * 0.4 : 0;
+      const oz = k > 1 ? ((Math.floor(q / 3) % 3) - 1) * DX * 0.9 + (simDice() - 0.5) * DX * 0.4 : 0;
       this.x[i3] = x + ox; this.x[i3 + 1] = y + oy; this.x[i3 + 2] = z + oz;
-      this.v[i3] = vx + (Math.random() - 0.5) * jit; this.v[i3 + 1] = vy + (Math.random() - 0.5) * jit; this.v[i3 + 2] = vz + (Math.random() - 0.5) * jit;
+      this.v[i3] = vx + (simDice() - 0.5) * jit; this.v[i3 + 1] = vy + (simDice() - 0.5) * jit; this.v[i3 + 2] = vz + (simDice() - 0.5) * jit;
       this.C.fill(0, i9, i9 + 9); this.F.fill(0, i9, i9 + 9); this.F[i9] = this.F[i9 + 4] = this.F[i9 + 8] = 1;
       this.T.fill(0, i * 6, i * 6 + 6);
       this.vol[i] = a; this.moist[i] = moist; this.mat[i] = m; this.al[i] = al;
-      this.still[i] = 0; this.age[i] = 0; this.rc[i] = ri; this.tint[i] = Math.random(); this.dn[i] = 0;
-      const u = Math.random() * 6.283, w = Math.random() * 2 - 1, r = Math.sqrt(1 - w * w), h = Math.random() * 3.14;
+      this.still[i] = 0; this.age[i] = 0; this.rc[i] = ri; this.tint[i] = simDice(); this.dn[i] = 0;
+      const u = simDice() * 6.283, w = simDice() * 2 - 1, r = Math.sqrt(1 - w * w), h = simDice() * 3.14;
       this.rot[i * 4] = r * Math.cos(u) * Math.sin(h); this.rot[i * 4 + 1] = w * Math.sin(h); this.rot[i * 4 + 2] = r * Math.sin(u) * Math.sin(h); this.rot[i * 4 + 3] = Math.cos(h);
       if (to) to.incoming = (to.incoming || 0) + a;
       put += a;
@@ -245,10 +247,10 @@ export class Mpm {
     this.owe += got; this.oweAge = 0;
     const o = this.oweP; o[0] = cx; o[1] = cz; o[2] = moist; o[3] = mat;
     while (this.owe >= PV && this.n < Math.min(PUSH_CAP + 40, this.cap)) {
-      const l = (Math.random() * 2 - 1) * halfW * 0.92, a = DX * (0.4 + Math.random() * 1.4);
+      const l = (simDice() * 2 - 1) * halfW * 0.92, a = DX * (0.4 + simDice() * 1.4);
       const x = cx + fx * a + rx * l, z = cz + fz * a + rz * l;
       if (!s.inside(x, z, 0.1)) break;
-      const y = Math.max(cutY, s.heightAt(x, z)) + DX * (0.5 + Math.random() * 0.8);
+      const y = Math.max(cutY, s.heightAt(x, z)) + DX * (0.5 + simDice() * 0.8);
       this.add(x, y, z, vx, 0, vz, PV, moist, mat, to, 0);
       this.owe -= PV; this.pushed++;
     }

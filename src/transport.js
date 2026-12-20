@@ -1,3 +1,5 @@
+import {grossKg,emptyKg} from './framework/forces.js';
+import {freeSlot,semiKg} from './framework/lifting.js';
 import {trailerYaw} from './rig.js';
 import {Vector3} from 'three';
 import {clamp,wrapAngle} from './machines/kit.js';
@@ -28,7 +30,7 @@ export class Transport {
   get tail(){return TAIL;}
   get mind(){return this.host.fleet.mind;}
   get locked(){return this.open||this.ramp>0||!!this.task||this.queue.length>0;}
-  get weight(){return this.riders.reduce((a,m)=>a+this.mind.profile(m).heft.mass,0);}
+  get weight(){return this.riders.reduce((a,m)=>a+this.mind.profile(m).heft.mass*grossKg(m)/emptyKg(m),0);}
   get stopped(){
     const m=this.host;
     return !m.drive && !m.target && !m.orders.length && !m.steps.length && Math.abs(m.v)<.001 &&
@@ -36,6 +38,10 @@ export class Transport {
   }
   get requested(){return this.riders.length+this.queue.length+(this.task&&!this.unloading?1:0);}
   fits(m){
+    const staged=[...this.riders,...this.queue];
+    if(this.task)staged.push(this.task.m);
+    if(this.host.rigLock || staged.reduce((sum,p)=>sum+grossKg(p),grossKg(m))>semiKg)return false;
+    if(this.riders.some((r,i)=>(r.deckSlot??i)!==i))return false;
     if(((!m.spec||!m.animate)&&m.kind!=='excavator') || m.trailer || m.kind==='crane' || m.cargo?.length ||
       m.load>.001 || m.incoming>0 || m.logs?.length || !this.mind.idle(m))return false;
     const p=this.mind.profile(m),b=p.size.box;
@@ -59,17 +65,22 @@ export class Transport {
     }
     return true;
   }
+  rampLane(){
+    const lane=[];
+    for(let d=TAIL+1;d<=STAGE+.5;d+=1){
+      const p=this.point(d);p.r=1.72;lane.push(p);
+    }
+    return lane;
+  }
   extend(){
     if(this.open)return true;
     if(!this.stopped){this.message='Stop before lowering the ramp';return false;}
-    const lane=[];
-    for(let d=TAIL+1;d<=STAGE+.5;d+=1){
-      const p=this.point(d);p.r=1.72;
+    const lane=this.rampLane();
+    for(const p of lane){
       const drop=p.y-this.host.sand.heightAt(p.x,p.z);
       if(!this.safe(p)||drop<.15||drop>2.06||!this.clear(p,1.36)){
         this.message='Find level ground with room behind';return false;
       }
-      lane.push(p);
     }
     const {run,drop}=this.contact();
     for(const side of [-1.18,0,1.18]){
@@ -98,11 +109,11 @@ export class Transport {
     this.open=this.unloading=false;
   }
   unload(){
-    if(this.task||this.queue.length||!this.riders.length||!this.extend())return false;
+    if(this.host.rigLock||this.task||this.queue.length||!this.riders.length||!this.extend())return false;
     this.unloading=true;this.message='';return true;
   }
   release(m){
-    this.mind.release(this.host,m);m.parked=false;m.carrier=null;m.parkWanted=false;m._body=null;m._feetF=-1;m._wc=null;
+    this.mind.release(this.host,m);m.parked=false;m.carrier=null;m.deckSlot=null;m.parkWanted=false;m._body=null;m._feetF=-1;m._wc=null;
     m.state='asleep';m.quiet=false;m.v=m.kappa=m.turn=0;m.voice?.stop();
     m.placeOnGround(1);m.root.updateMatrixWorld(true);m.wake(true);
   }
@@ -129,7 +140,7 @@ export class Transport {
       const exit=this.exit();
       if(!exit){this.unloading=false;this.message='Move equipment clear of the exit';return;}
       const m=this.riders.pop();
-      this.task={m,phase:'reverse',d:this.slot(m,this.riders.length),exit};
+      this.task={m,phase:'reverse',d:this.slot(m,m.deckSlot??this.riders.length),exit};
       m.voice?.start();
     }else if(this.queue.length){
       const m=this.queue.shift();
@@ -250,12 +261,12 @@ export class Transport {
         +(angle-Math.PI/2+.78)*ease(clamp((t-.5)/.5,0,1));
       if(h.tailLeaf)h.tailLeaf.rotation.x=-Math.PI*(1-ease(Math.min(1,t/.84)));
     }
-    for(let i=0;i<this.riders.length;i++)this.pose(this.riders[i],this.slot(this.riders[i],i));
+    for(let i=0;i<this.riders.length;i++)this.pose(this.riders[i],this.slot(this.riders[i],this.riders[i].deckSlot??i));
     if(this.ramp!==1)return;
     if(!this.task)this.start();
     const q=this.task;if(!q)return;
     if(q.phase==='approach'){this.tickApproach(q,dt);return;}
-    const m=q.m, reverse=q.phase==='reverse', end=reverse?q.exit.d:this.slot(m,this.riders.length);
+    const m=q.m, reverse=q.phase==='reverse', end=reverse?q.exit.d:this.slot(m,freeSlot(this));
     const speed=1.36*(reverse?q.profile.drive.reverse:q.profile.drive.speed);
     const v=clamp(q.d-end,-dt*Math.min(2.8,speed),dt*Math.min(2.8,speed));
     q.d-=v;
@@ -267,7 +278,7 @@ export class Transport {
     this.pose(m,q.d,x,yaw);this.roll(m,dt,v);
     if(Math.abs(end-q.d)>.001)return;
     if(reverse)this.release(m);
-    else {m.voice?.stop();m.v=0;this.riders.push(m);}
+    else {m.voice?.stop();m.v=0;m.deckSlot=freeSlot(this);this.riders.push(m);}
     this.task=null;
     if(this.finishOne || (reverse?!this.riders.length:!this.queue.length)){
       this.finishOne=false;this.stow();

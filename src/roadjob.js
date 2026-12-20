@@ -1,4 +1,6 @@
-import {KIND} from './materials.js';
+import {discharge} from './framework/cargo.js';
+import {forceState} from './framework/forces.js';
+import {KIND,GROUND} from './materials.js';
 import {inBank} from './biomes.js';
 import {sample,lengthOf} from './roadline.js';
 
@@ -78,7 +80,7 @@ export class RoadJob{
     }
     const crew=new Map();
     for(const kind of new Set(passes.map(p=>p[0]))){
-      const m=fleet.filter(m=>m.kind===kind && !m.load&&!m.incoming&&this.mind.idle(m))
+      const m=fleet.filter(m=>m.kind===kind && (!m.load||kind==="dumptruck"&&m.loadK?.[KIND.roadbase]>0)&&!m.incoming&&this.mind.idle(m))
         .sort((a,b)=>dist(a.root.position,pts[0])-dist(b.root.position,pts[0]))[0];
       if(!m)return fail('Need an idle '+kind+' for this road');
       crew.set(kind,m);
@@ -87,7 +89,7 @@ export class RoadJob{
     for(const m of crew.values())this.mind.reserve(this,m);
     // Average over 2 m to remove wheel ruts without flattening the hills.
     pts.forEach((p,i)=>{const a=pts.slice(Math.max(0,i-5),i+6);p.grade=a.reduce((t,x)=>t+x.y,0)/a.length;});
-    this.pts=pts;this.crew=crew;this.active=true;this.stage=0;
+    this.waiting=false;this.missing=null;this.pts=pts;this.crew=crew;this.active=true;this.stage=0;
     this.centre=pts[pts.length>>1];this.next();return true;
   }
   next(){
@@ -100,6 +102,7 @@ export class RoadJob{
     this.stuck=0;this.status();
   }
   status(){
+    if(this.waiting){this.tell('Need '+GROUND[this.missing].name+' · deliver near start or open Bins → Site supplies',this.stage);return;}
     const progress=this.i/this.pts.length;
     const label=this.mode==='return'?'Clearing lane':this.mode==='approach'?'Approaching':Math.floor(100*progress)+'%';
     this.tell((this.stage+1)+'/8 · '+this.pass[1]+' · '+label,this.stage+progress);
@@ -121,36 +124,80 @@ export class RoadJob{
     const pts=this.pts,s=this.s,p=pts[i],q=pts[i+1]||pts[i-1],m=this.m;
     const {cells,cx,cz,r}=roadCells(s,p,q);
     const [kind,,width,g,depth,pack]=this.pass;
-    let used=0;
-    for(const {k,d} of cells){
-      if(this.seen.has(k)||d>width/2)continue;
+    const todo=cells.filter(({k,d})=>!this.seen.has(k) && d<=width/2);
+    const need=todo.length*depth;
+    // A station commits atomically. A short load doesn't mark it visited.
+    if(depth && need>0){
+      const have=m.loadK?.[g]??0;
+      const loose=m.loadMat==null && !m.loadK?.some(Boolean);
+      if((loose?m.load:have)+1e-8<need)return false;
+      if(loose)m.load-=need;
+      else if(discharge(m,need,()=>{},g,true)<need-1e-7)return false;
+      if(this.fleet?.supplies)this.fleet.supplies.ledger.placed[g]+=need;
+    }
+    const windrow=new Float64Array(GROUND.length),water=new Float64Array(GROUND.length);
+    if(kind==='grader')for(const {k,d} of todo){
+      const y=Math.max(s.rock?.[k]??.05,p.grade+.035-.023*d);
+      const cut=s.h[k]-y;
+      if(cut>0){
+        const part=new Float64Array(GROUND.length);s.biteKinds(k,cut,part);
+        for(let j=0;j<part.length;j++)if(part[j]){windrow[j]+=part[j];water[j]+=part[j]*s.m[k];}
+        s.h[k]=y;s.lose(k,cut);
+      }
+    }
+    for(const {k,d} of todo){
       this.seen.add(k);
       if(kind==='grader'){
-        const y=Math.max(s.rock?.[k]??.05,p.grade+.035-.023*d);
-        const diff=y-s.h[k];s.h[k]=y;
-        if(diff<0)s.lose(k,-diff);else s.cover(k,g,diff);
+        let diff=p.grade+.035-.023*d-s.h[k];
+        for(let j=0;j<windrow.length && diff>0;j++)if(windrow[j]>0){
+          const fill=Math.min(windrow[j],diff),wet=water[j]/windrow[j];
+          s.h[k]+=fill;s.cover(k,j,fill);s.m[k]=wet;windrow[j]-=fill;water[j]-=wet*fill;diff-=fill;
+        }
         if(s.mat[k]===KIND.grass)s.setGround(k,KIND.soil);
       }else if(depth){
-        s.h[k]+=depth;s.cover(k,g,depth);used+=depth;
-        s.m[k]=g===KIND.asphalt?.01:.09;
+        s.h[k]+=depth;s.cover(k,g,depth);s.m[k]=this.courseWet??GROUND[g].delivery.moisture;
       }else if(this.stage>1){
-        // Densification shortens the lift while keeping the interface fixed.
         const course=passes[this.stage-1];
         if(s.mat[k]!==course[3])continue;
-        const settle=course[4]*.105*Math.max(0,1-s.pack[k]/255);
-        s.h[k]-=settle;
-        if(s.top[k]>0)s.top[k]=Math.max(.005,s.top[k]-settle);
+        // Lateral squeeze is swept to the shoulder. Packing also changes
+        // bearing and expansion without deleting solids from the site.
+        const squeeze=Math.min(s.mobileDepth(k),course[4]*.105*Math.max(0,1-s.pack[k]/255));
+        if(squeeze>0){
+          windrow[course[3]]+=squeeze;water[course[3]]+=squeeze*s.m[k];
+          s.h[k]-=squeeze;s.lose(k,squeeze);
+        }
       }
       s.pack[k]=pack;
+      this.fleet?.environment?.roadCell(s,k,this.stage);
     }
-    if(used){
-      m.load=Math.max(0,m.load-used);m.loadK[g]=m.load;
+    const dx=q.x-p.x,dz=q.z-p.z,len=Math.hypot(dx,dz)||1;
+    for(let j=0;j<windrow.length;j++)if(windrow[j]>0){
+      const side=i%2?1:-1,off=side*3.29;
+      const x=p.x+dz*off/len,z=p.z-dx*off/len;
+      if(s.inside(x,z,.3))s.addMound(x,z,.19,windrow[j],water[j]/windrow[j],j,true);
+      else s.addMound(p.x,p.z,.22,windrow[j],water[j]/windrow[j],j,true);
     }
     s.wakeCells(cx-r,cz-r,cx+r,cz+r);
+    return true;
   }
 
+  refill(manual=false){
+    if(!this.active || !this.pass[4] || !this.m)return 0;
+    const m=this.m,g=this.pass[3],v=(this.pts.length-this.i)*.2*this.pass[2]*this.pass[4]/this.s.dx**2;
+    const got=this.fleet.supplies?.loadRoad(this,g,Math.max(0,v*1.12+10-(m.loadK?.[g]||0)),manual)||0;
+    if(got>0){this.waiting=false;this.missing=null;this.courseWet=m.loadMoist;this.status();}
+    return got;
+  }
+  pauseSupply(){
+    this.waiting=true;this.missing=this.pass[3];this.retry=0;this.m.work=0;this.m.v=0;
+    this.m.tilt=0;this.m.animateMore(.016);this.m.voice?.setWork(0);this.status();
+  }
   tick(dt,time){
     if(!this.active)return false;
+    if(this.waiting){
+      if((this.retry-=dt)<=0){this.retry=1.5;this.refill();}
+      return true;
+    }
     dt*=this.speed;
     const m=this.m,profile=this.mind.profile(m).drive;
     if(this.find){
@@ -160,7 +207,7 @@ export class RoadJob{
       // Return over the reserved path. Reload at the supply point on long lifts.
       this.track=[this.home,...result.value];
       this.cursor=1;
-      this.depart();
+      this.depart();if(this.waiting)return true;
     }
     const pos=m.root.position;
     const returning=this.mode==='return',work=this.mode==='work',path=work?this.pts:this.track;
@@ -168,7 +215,8 @@ export class RoadJob{
     const want=d<.008?m.heading:Math.atan2(goal.x-pos.x,goal.z-pos.z)+(returning?Math.PI:0);
     const error=wrap(want-m.heading),rate=profile.spinsInPlace?1.56:1.12;
     const turn=Math.max(-rate*dt,Math.min(rate*dt,error));
-    const speed=Math.min(work?1.8:3.3,profile.speed*(work?1:1.65));
+    const forces=forceState(m,dt,-Math.sin(m.ride?.gp||0));
+    const speed=forces.slow*Math.min(work?1.8:3.3,profile.speed*(work?1:1.65));
     const step=Math.min(d,dt*speed*Math.max(0,Math.cos(error)));
     const dx=d?(goal.x-pos.x)*step/d:0,dz=d?(goal.z-pos.z)*step/d:0;
     if(!this.mind.clearStep(m,pos.x+dx,pos.z+dz)){
@@ -189,9 +237,12 @@ export class RoadJob{
     m.animate(dt,time);m.voice?.setWork(m.work);
     if(d-step>.008)return true;
     if(work){
-      if(this.cursor===this.i){this.work(this.i++);this.status();}
+      if(this.cursor===this.i){
+        if(!this.work(this.i)){this.pauseSupply();return true;}
+        ++this.i;this.status();
+      }
       this.cursor++;
-      if(this.cursor>=this.pts.length || (this.pass[4] && m.load<12 && this.i===this.cursor)){
+      if(this.cursor>=this.pts.length || (this.pass[4] && m.load<12 && this.i===this.cursor && this.i>this.beganAt)){
         this.track.push(...this.pts.slice(1,this.cursor));
         if(this.track.length===2 && this.cursor<2)this.track[1]=this.pts[0];
         this.cursor=this.track.length-2;this.mode='return';this.status();
@@ -205,7 +256,13 @@ export class RoadJob{
         if(this.i<this.pts.length){
           this.track.length=this.approachLength;this.cursor=1;this.mode='approach';this.depart();
         }else{
-          if(m.kind==='dumptruck'){m.load=0;m.loadK.fill(0);m.tilt=0;m.animateMore(.016);}
+          if(m.kind==='dumptruck'){
+            m.tilt=0;m.animateMore(.016);
+            // Unused product goes to a physical pile by the staging point.
+            const a=this.pts[0],b=this.pts[1],d=Math.hypot(b.x-a.x,b.z-a.z)||1;
+            const x=a.x+(b.z-a.z)*6/d,z=a.z-(b.x-a.x)*6/d;
+            if(this.s.inside(x,z,.6))discharge(m,m.load,(v,w,k)=>{this.s.addMound(x,z,.52,v,w,k);});
+          }
           this.stage++;this.next();
         }
       }
@@ -214,12 +271,12 @@ export class RoadJob{
   }
   depart(){
     const m=this.m;
-    this.approachLength=this.track.length;
+    this.beganAt=this.i;this.approachLength=this.track.length;
     m.state='working';m.voice?.start();m.lights=1;
     if(this.pass[4]){
-      const [,,,g,depth]=this.pass;
-      const volume=(this.pts.length-this.i)*.2*this.pass[2]*depth/this.s.dx**2;
-      m.receive(Math.min(m.capacity-m.load,volume*1.08+12),g===KIND.asphalt?.01:.09,g);
+      this.refill();
+      this.courseWet=m.loadMoist;
+      if(!(m.loadK?.[this.pass[3]]>=Math.min(12,this.pass[4]*this.pass[2]*.28/this.s.dx**2))){this.pauseSupply();return;}
     }
     this.status();
   }

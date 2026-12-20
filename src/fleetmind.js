@@ -1,3 +1,4 @@
+import {crosses,intersect,dockLane} from './framework/lanes.js';
 // One dispatcher on the fleet clock. Shared profiles, access lanes and
 // reservations live here. Machine drivers still own steering and tool work.
 import {profileOf} from './machines/profile.js';
@@ -38,7 +39,7 @@ export class FleetMind {
   }
   profile(m){return profileOf(m);}
   idle(m){
-    return isFree(m) && !m.fixed && !m.hand && !m.drive && !m.steps?.length &&
+    return !m.vehicleLift && !m.rigLock && isFree(m) && !m.fixed && !m.hand && !m.drive && !m.steps?.length &&
       !m.pendingArea && !this.fleet.travel?.driving(m) && !this.assignments.has(m);
   }
   reserve(owner,m){
@@ -54,25 +55,47 @@ export class FleetMind {
     return true;
   }
   // A reservation only excludes new arrivals. Always let a vehicle exit.
-  admits(m,x,z){
+  admits(m,x,z,h){
     for(const [owner,points] of this.lanes){
-      if(owner===m || m.assignedTo===owner)continue;
-      const p=m.root.position;
-      for(const a of points){
-        const r=a.r+(m.halfSize?.x||1);
-        const d=(x-a.x)**2+(z-a.z)**2;
-        if(d<r*r && d<(p.x-a.x)**2+(p.z-a.z)**2)return false;
-      }
+      if(owner===m || m.assignedTo===owner || m.rigLock===owner)continue;
+      if(crosses(points,m,x,z,h))return false;
     }
     return true;
   }
   claim(owner,points){
-    for(const [other,lane] of this.lanes)if(other!==owner)
-      for(const p of points)for(const q of lane)
-        if(Math.hypot(p.x-q.x,p.z-q.z)<p.r+q.r)return false;
+    for(const [other,lane] of this.lanes)
+      if(other!==owner && owner?.assignedTo!==other && intersect(points,lane))return false;
     this.lanes.set(owner,points);return true;
   }
-  // Use the same discs for rechecking moving traffic as for planning.
+  releaseBay(m){
+    if(m.berth && this.lanes.get(m)===m.berth)this.lanes.delete(m);
+    m.berth=null;
+  }
+  book(m,s,dt){
+    if(s.booked===s.route && m.berth)return true;
+    if(s.retry>0){s.retry-=dt;return false;}
+    if(s.preview!==s.route){
+      s.sweep=dockLane(m,s.route);s.preview=s.route;
+      this.releaseBay(m);
+    }
+    if(this.claim(m,s.sweep)){
+      m.berth=s.sweep;s.booked=s.route;s.queuedFor=0;s.yielding=false;
+      return true;
+    }
+    s.retry=.36;s.queuedFor=(s.queuedFor||0)+.36;
+    if(!s.yielding)this.fleet.tell?.('Waiting for another crew to clear the trailer path',m);
+    s.yielding=true;
+    if(s.queuedFor>65){s.done=true;this.fleet.tell?.('Trailer path still reserved. Choose another approach.',m);}
+    return false;
+  }
+  tipZone(m){
+    const a=m.towAngle??m.heading,fx=Math.sin(a),fz=Math.cos(a);
+    const p=m.trailer?m.trailer.point(m.trailer.tail+.87):m.local(0,-3.05);
+    const points=[-.52,.46,1.45].map(d=>({x:p.x-d*fx,z:p.z-d*fz,r:1.17}));
+    for(const q of points)if(!this.clearStep(m,q.x,q.z,q.r))return 'Clear vehicles from behind the tailgate';
+    if(!this.claim(m,points))return 'Another crew has the discharge area';
+    m.berth=points;return '';
+  }
   clearStep(m,x,z,r=this.profile(m).size.box.hx){
     for(const o of this.fleet){
       if(o===m||o.carrier)continue;
@@ -83,6 +106,7 @@ export class FleetMind {
         const dx=x-q.x-d*sn-u*cs,dz=z-q.z-d*cs+u*sn;
         const dist2=dx*dx+dz*dz;
         if(dist2<(w+r-.04)**2){
+          if(!m)return false;
           // Another dispatched vehicle can cross while we wait. If it
           // enters our clearance buffer, allow only separating motion.
           const p=m.root.position;

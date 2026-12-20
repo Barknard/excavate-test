@@ -179,3 +179,67 @@ test('a sloped road tilts the tube while the hubs roll independently of cab vibr
   for(const hub of axle.children)assert.ok(Math.abs(hub.rotation.x+.5)<.002);
   assert.equal(axle.rotation.x,0);
 });
+
+const {crosses,dockLane,intersect}=await import('../src/framework/lanes.js');
+for(const spec of specs)test(spec.label+' clears a sideways bay with a specified heading and reserves the swept trailer',()=>{
+  const m=driven(spec,.2),reach=m.trailer.tail-PIN;
+  m.root.position.z=10;m.tow=null;m.sync();
+  const p=m.trailer.point(m.trailer.tail),rear={x:p.x+10,z:p.z,reach,face:0};
+  const rt=planRoute(m,{rear,tol:.32},{lim:30});
+  assert.ok(rt?.found);
+  const points=dockLane(m,rt);
+  assert.ok(intersect(points,[{x:rear.x,z:rear.z,r:.55}]));
+  assert.ok(intersect(points,[{x:0,z:10,r:.25}]));
+  assert.ok(!intersect(points,[{x:27,z:-12,r:.5}]));
+  const lane=[{x:p.x,z:p.z-1.3,r:1}];
+  assert.ok(crosses(lane,m,0,9,m.heading));
+  assert.ok(!crosses(lane,m,0,10.5,m.heading));
+  const step={k:'drive',t:0,rev:true,must:true,x:0,z:10,rear};
+  m.takeRoute(step,rt,spec.speed);
+  for(let i=0;i<6000 && !step.arrived && !step.done;i++){
+    step.t+=m.dt;m.grip=.82+.15*Math.cos(i/60);m.driveStep(m.dt,step);m.sync();
+  }
+  assert.ok(step.arrived);assert.ok(m.rearError(rear)<.12);
+  assert.ok(Math.abs(m.towAngle)<.01 && Math.abs(m.heading)<.02);
+});
+test('crossing rigs queue, release, and do not leave a phantom reservation',async()=>{
+  const {FleetMind}=await import('../src/fleetmind.js');
+  const a=driven(specs[0]),b=driven(specs[1]),mind=new FleetMind([a,b]);
+  const route=[{d:-7,k:0}];route.found=true;
+  const s={route},t={route};
+  assert.ok(mind.book(a,s,.05));assert.ok(!mind.book(b,t,.05));assert.ok(t.yielding);
+  mind.releaseBay(a);t.retry=0;assert.ok(mind.book(b,t,.05));mind.releaseBay(b);
+  assert.equal(mind.lanes.size,0);
+});
+
+test('all four drivers catch a small hitch and axle disturbance while reversing',()=>{
+  for(const spec of specs){
+    const m=driven(spec),p=m.trailer.point(m.trailer.tail);
+    const rear={x:p.x,z:p.z-19,reach:m.trailer.tail-PIN,face:0};
+    const rt=planRoute(m,{rear,tol:.32},{lim:45});
+    assert.ok(rt?.found);
+    const step={k:'drive',t:0,rev:true,must:true,x:0,z:0,rear};
+    m.takeRoute(step,rt,spec.speed);
+    let perturbed=false;
+    for(let i=0;i<6000&&!step.arrived&&!step.done;i++){
+      step.t+=m.dt;m.driveStep(m.dt,step);m.sync();
+      if(!perturbed&&m.root.position.z< -1.8){
+        m.root.position.x+=.12;m.heading+=.022;m.sync();perturbed=true;
+      }
+    }
+    assert.ok(perturbed && step.arrived,spec.label+' did not recover');
+    assert.ok(m.rearError(rear)<.32,spec.label+' missed by '+m.rearError(rear));
+    assert.ok(Math.abs(m.towAngle)<.08);
+  }
+});
+
+test('pointing straight back never sends the cab forward first',()=>{
+  for(const spec of specs){
+    const m=driven(spec),p=m.trailer.point(m.trailer.tail);
+    for(const d of [1.3,7,19]){
+      const rear={x:p.x+.01,z:p.z-d,reach:m.trailer.tail-PIN,face:.01};
+      const path=planRoute(m,{rear,tol:.32},{lim:60});
+      assert.ok(path.found && path.length===1 && path[0].d<0 && path[0].k===0,spec.label);
+    }
+  }
+});

@@ -1,3 +1,5 @@
+import {stream} from './framework/streams.js';
+const simDice=stream('crew');
 // The site crew: four little workers in hard hats and hi-vis vests who stroll about the sandbox while the machines
 // work. One carries a clipboard (and jots notes while he watches), one has a walkie-talkie he raises to his ear when the
 // machines chat on the radio nearby (and he answers the crane), one carries a traffic cone and one a shovel.
@@ -36,7 +38,7 @@ function winBounds(s, m) {
   const hb = s.bound - m;
   return [Math.max(-hb, ox - hw), Math.min(hb, ox + hw), Math.max(-hb, oz - hw), Math.min(hb, oz + hw)];
 }
-const rnd = (a, b) => a + Math.random() * (b - a);
+const rnd = (a, b) => a + simDice() * (b - a);
 const WALK = 1.05;           // strolling speed, units a second
 const SIDESTEP = 2.4;        // stepping out of a machine's way
 const KEEP = 2.6;            // how far from a machine's edge they like to stand
@@ -281,14 +283,14 @@ export class Crew {
     const watchy = { clip: 0.75, walkie: 0.55, cone: 0.35, shovel: 0.45 }[p.role];
     for (let t = 0; t < 8; t++) {
       let x, z, look = null;
-      if (busy.length && Math.random() < watchy) {
-        look = busy[(Math.random() * busy.length) | 0];
+      if (busy.length && simDice() < watchy) {
+        look = busy[(simDice() * busy.length) | 0];
         const mp = look.root.position;
         let a = Math.atan2(p.x - mp.x, p.z - mp.z) + rnd(-0.9, 0.9);
         if (t > 3) a = rnd(0, TAU);
         const r = (look.radius || 2) + KEEP + rnd(1, 2.5);
         x = mp.x + Math.sin(a) * r; z = mp.z + Math.cos(a) * r;
-      } else if (Math.random() < 0.35 && (Math.abs(v.x - bx) + v.r > bLim || Math.abs(v.z - bz) + v.r > bLim)) {
+      } else if (simDice() < 0.35 && (Math.abs(v.x - bx) + v.r > bLim || Math.abs(v.z - bz) + v.r > bLim)) {
         // along the edge of the sandbox that is on screen
         const alongX = Math.abs(v.z - bz) + v.r > bLim;
         const e = alongX ? bz + Math.sign((v.z - bz) || 1) * (bLim - 0.4) : bx + Math.sign((v.x - bx) || 1) * (bLim - 0.4);

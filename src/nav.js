@@ -2,7 +2,7 @@
 // picks the way a driver would: pull forward, back up on the right lock, three-point turn, reverse into a spot.
 // The moves copy Machine.moveBy (articulated carriers pivot at the drive axles in both gears),
 // so a planned route replays on the sand the way it was planned.
-import { backingPaths, trailerYaw } from './rig.js';
+import { backingPaths, dockPaths, trailerYaw } from './rig.js';
 import { feet, obstacleDiscs, overlapAt } from './contact.js';
 import { moverOf } from './ground.js';
 import { onFresh, freshCells } from './machines/pump.js';   // (row 48) concrete still setting
@@ -202,7 +202,7 @@ export function* routeSearch(m, goal, opts = {}) {
     if (rear) {
       if (dir > 0 || run < minRun - 1e-6) return false;
       if(rig){
-        if(Math.abs(bend)>.29)return false;
+        if(Math.abs(bend)>.20 || (rear.face!=null && Math.abs(wrap(h-bend-rear.face))>.085))return false;
         const px=x+pivot*Math.sin(h),pz=z+pivot*Math.cos(h);
         return Math.hypot(px-(reach+pivot)*Math.sin(h-bend)-gx,pz-(reach+pivot)*Math.cos(h-bend)-gz)<tol;
       }
@@ -358,7 +358,16 @@ export function* routeSearch(m, goal, opts = {}) {
   let until=opts.sliceMs ? clock()+opts.sliceMs : Infinity;
   const maxExp = opts.maxExp || (goalTaken ? TAKEN_EXP : MAX_EXP);
   if(rig && face===undefined && !goalTaken){
-    for(const path of backingPaths(start,goal,rig,pivot,R)){
+    // A lined-up trailer needs no swing room or gear change. Try a
+    // collision-checked straight reverse first, even on a drag-to-aim.
+    if(rear && tailDistance>.1 && Math.abs(start.bend)<.003){
+      const direct=tryArc(start,-tailDistance,0);
+      if(direct && heur(direct.x,direct.z,direct.h,direct.bend)<.09)found=direct;
+    }
+    for(const paths of [backingPaths,dockPaths]){
+    if(found)break;
+    if(paths===backingPaths && rear?.face!=null)continue;
+    for(const path of paths(start,goal,rig,pivot,R)){
       if(opts.sliceMs && clock()>=until){yield null;until=clock()+opts.sliceMs;}
       if(!path)continue;
       let n=start;
@@ -368,6 +377,8 @@ export function* routeSearch(m, goal, opts = {}) {
         if(!n)break;
       }
       if(n && atGoal(n.x,n.z,n.h,n.dir,n.run,n.bend)){found=n;break;}
+    }
+    if(found)break;
     }
   }
   while (!found && open.size && exp < maxExp) {

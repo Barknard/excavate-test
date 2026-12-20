@@ -1,3 +1,9 @@
+import {Supplies,sitePanel} from './supplies.js';
+import {Environment} from './environment.js';
+import {Lifts} from './lifts.js';
+import {openStore} from './site-store.js';
+import {capture,restore} from './site.js';
+import { resetStreams } from './framework/streams.js';
 // Excavate: wires the sand, the machines, the hand tools, the light and the touch handling together.
 import * as THREE from 'three';
 import { Sand, BED } from './sim.js';
@@ -68,7 +74,10 @@ const newRandSeed = () => {
   }
   return 1 + Math.floor(Math.random() * 2147483000);
 };
-const SEED = URL_SEED || newRandSeed();
+const checkpoints=openStore(PRESERVE?'preserve':'sandbox',new URLSearchParams(location.search).has('seed'));
+let prior=await checkpoints.load();
+const SEED = URL_SEED || prior?.seed || newRandSeed();
+resetStreams(SEED);
 const H = SIZE / 2;
 let parkingSeed=SEED;
 function parkingRandom() {
@@ -99,7 +108,7 @@ const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 260);
 
 const sand = new Sand(N, SIZE);
 trackRegions(sand);   // painted areas lie over the sand where it is (the preserve's window moves)
-// every visit starts with a fresh sandbox (Eddie, Dec 14): nothing of the last game's sand is kept, only the grown-up settings
+// Retire pre-site preferences without touching the versioned checkpoints.
 if (store.data.sand || store.data.extras) { store.data.sand = null; store.data.extras = null; store.save(); }
 const savedSand = false;
 if (!savedSand) { sand.roughSeed(SEED); sand.fill(DEPTH, SEED); }   // the soft and hard patches follow the seed too
@@ -121,7 +130,7 @@ await phase(.19,'Preparing water flow');
   probe.addWater(0,0,1.4,24);
   for(let i=0;i<18;i++)probe.step(1/60);
 }
-const regionSeed=PRESERVE?preserveSeed():0;
+const regionSeed=PRESERVE?SEED:0;
 const prepared=PRESERVE?await ChunkStore.prepare(regionSeed,p=>
   phase(.2+p*.51,p<.4?'Mapping the valley':p<.73?'Mapping rock layers':'Setting shorelines and soil'),
   !/[?&]classic=1(&|$)/.test(location.search)):null;
@@ -150,7 +159,7 @@ buildBadge.id = 'build-badge';
 buildBadge.style.cssText = 'position:fixed;top:14px;right:198px;z-index:6;pointer-events:none;padding:3px 8px;border-radius:999px;background:rgba(42,33,24,0.8);color:#fff8ec;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;backdrop-filter:blur(4px);';
 document.body.appendChild(buildBadge);
 function updateBadge() {
-  buildBadge.textContent = `${BUILD}.11 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
+  buildBadge.textContent = `${BUILD}.0 · ${PRESERVE?'Preserve':'Sandbox'} · #${activeSeed}`;
   if (typeof window !== 'undefined' && window.excavate) window.excavate.seed = activeSeed;
 }
 updateBadge();
@@ -241,6 +250,7 @@ liftNote.style.cssText='position:fixed;top:81px;left:50%;transform:translateX(-5
 liftNote.hidden=true;document.body.appendChild(liftNote);
 let liftTimer;
 atlas.note=msg=>{clearTimeout(liftTimer);liftNote.textContent=msg;liftNote.hidden=false;liftTimer=setTimeout(()=>liftNote.hidden=true,4100);};
+fleet.tell=(msg,m)=>atlas.note((m?.label?m.label+' · ':'')+msg);
 crane.props = extras;   // the rocks, sticks and toys it can hook on to
 if (preserve) preserve.addDestruction({ scene, extras, particles, audio });   // the preserve: trees tip into logs, rocks crack (fell.js)
 // quick build: a picked scene (lake, road, hill, ...) is laid out in front of the camera and the fleet builds it (build.js)
@@ -248,6 +258,8 @@ const builder = new Builder({ sand, extras, fleet, audio, depth: DEPTH, camera, 
 scene.add(builder.group);
 import {RoadJob} from './roadjob.js';
 const road=new RoadJob(sand,fleet);
+const supplies=new Supplies(sand,fleet);
+const lifts=fleet.lifts=new Lifts(fleet,scene);
 builder.road=({pts})=>{
   if(builder.work.active || preserve?.win.busy){road.tell('Wait for the current work to finish');return false;}
   return road.start(pts);
@@ -370,6 +382,9 @@ function buildSelBox(m) {
 }
 const stopSign = new StopSign({ camera, canvas, onDone() { audio.tock(); select(null); }, onStop(m) {
   builder.release(m, false);   // a machine building a scene stops building it (the build goes on without it)
+  if(fleet.environment?.stop(m)){wakeRender();return;}
+  if(m.vehicleLift){lifts.stop(m);wakeRender();return;}
+  if(m.rigLock){atlas.note('Vehicle reserved for a lift');return;}
   if(m.transport?.locked)m.transport.stow();
   m.stopNow();
   if (input.machine === m) marker.cancel();
@@ -640,7 +655,10 @@ function updateCamera(dt) {
 
 // ---------------- what the finger does: a hand tool or a machine ----------------
 function select(s, keepView = true) {
-  if(s===atlas)atlas.note(atlas.held?'Tap the landing spot':'Atlas 8 · Move to open ground, then choose Hook');
+  if(s?.rigLock)s=s.rigLock;
+  if(s?.vehicleLift)atlas.note('Choose an open landing or a deck · Stop returns the vehicle');
+  else if(s===crane)atlas.note('Hook · choose a parked machine, log or rock');
+  else if(s===atlas)atlas.note(atlas.held?'Tap the landing spot':'Atlas 8 · Move to open ground, then choose Hook');
   if(s?.assignedTo===road){road.tell('Stop the road project to take over this machine',road.stage);return;}
   if(s?.assignedTo)s=s.assignedTo;
   if(s==='road'&&!started){started=true;daylight.start();}
@@ -678,17 +696,26 @@ function commanded(m) { builder.release(m, true); if(m.kind==='pickup' && input.
 // ---------------- session and saving ----------------
 let started = false, dirtySave = false, saveClock = 0;
 let lastAmbientDraw=0,waterClock = 0;   // one ripple phase for the overview and fine surface
-function saveNow() {
-  store.save();   // settings only; the sand starts fresh on every visit
-  dirtySave = false;
+let session=null,lastSaved=-1;
+function saveNow(urgent=true) {
+  store.save();
+  if(!session || !checkpoints.available || (!urgent && checkpoints.pending))return;
+  if(!dirtySave && lastSaved===world.tick)return;
+  dirtySave=false;lastSaved=world.tick;
+  return checkpoints.save(()=>capture(session),urgent);
+}
+async function newGame(){
+  if(!await checkpoints.clear()){atlas.note('Could not clear this site. Your checkpoint is protected.');return;}
+  const url=new URL(location.href);url.searchParams.set('skip','1');
+  location.replace(url.href);
 }
 
 function endOfDay() {
   if(road.active)road.stop();
-  if(atlas.anchored)atlas.stopNow();
+  if(atlas.anchored && !atlas.vehicleLift)atlas.stopNow();
   // the digger settles down right where it is and goes to sleep; taps only get a soft hush now
   // every machine settles down right where it is and goes to sleep; taps only get a soft hush now
-  for (const m of fleet) { if(m.assignedTo)continue; m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
+  for (const m of fleet) { if(m.assignedTo || m.vehicleLift || m.rigLock)continue; m.home = { x: m.root.position.x, z: m.root.position.z, heading: m.heading }; m.park(); }
   marker.cancel();
   hose.stop();
   input.putDownAll();   // the shovel's load and what the hand holds go down where they are (no sand is lost)
@@ -705,6 +732,7 @@ if (!preserve) HomeTaps.button();
 
 // fresh sand raked nearly level: no holes, piles, water or orders. The machines stay where they are.
 function resetSandbox() {
+  if(lifts.jobs.size||fleet.environment?.jobs){atlas.note('Finish the lift before smoothing the yard');return;}
   for (const m of fleet) m.cancelOrders();
   input.carry = 0; input.carryAt = null;
   marker.cancel();
@@ -712,11 +740,11 @@ function resetSandbox() {
   while (wellCollars.children.length) wellCollars.remove(wellCollars.children[0]);
   sand.userSprings.length = 0;
   particles.clear();
-  if (preserve) { preserve.reset(); world.reset(preserve.seed); }
+  if (preserve) { preserve.reset(); world.reset(preserve.seed);resetStreams(preserve.seed); }
   else {
     const newSeed = URL_SEED || newRandSeed();
     activeSeed = newSeed;
-    world.reset(newSeed);
+    world.reset(newSeed);resetStreams(newSeed);
     sand.roughSeed(newSeed);
     sand.fill(DEPTH, newSeed, true);
     seedSandboxYard(newSeed);fleet.depot=sandboxDepot();
@@ -755,6 +783,8 @@ const panel = new ParentPanel(store, {
     audio.setVolume(store.data.volume);
   },
   smooth() { resetSandbox(); },
+  newGame,
+  saveStatus:()=>checkpoints.status,
   opened() { wakeRender(); },
   closed() { wakeRender(); },
 });
@@ -890,18 +920,28 @@ world.use('ground', step => {
   return busy;
 })
   .use('worksites', step => preserve?.win.sites.step(step), 2)
+  .use('travel',dt=>preserve?.moveFleet(dt))
   .use('road',(dt,t)=>road.tick(dt,t))
   .use('fleet', (step, clock) => {
     let active = false;
     for (const machine of fleet) {
-      const moving = machine.assignedTo ? true : machine.update(step, clock);
+      const moving = machine.assignedTo || machine.rigLock || machine.vehicleLift ? true : machine.update(step, clock);
       machine.root.userData.busy = !!moving;
       active = moving || active;
     }
     return active;
   })
+  .use('vehicle lifts',dt=>lifts.update(dt))
+  .use('drainage',dt=>environment.update(dt),3)
   .use('hose', step => hose.update(step))
-  .use('weather', step => weather.update(step), 2);
+  .use('weather', step => weather.update(step), 2)
+  .use('grains',dt=>particles.grains.update(dt))
+  .use('waterfx',dt=>particles.waterfx.update(dt))
+  .use('loose props',(dt,t)=>extras.update(dt,t),2)
+  .use('construction',dt=>builder.update(dt),2)
+  .use('work crews',(dt,t)=>crew.update(dt,t),2)
+  .use('dispatch',dt=>{foreman.update(dt);return false;},3)
+  .use('vegetation',dt=>nursery?.meadow.update(dt),3);
 let awakeClock = 0;
 // A boom can reach into view with its chassis outside the work radius.
 // Test the container itself, including the long side of a perspective view.
@@ -922,11 +962,13 @@ function frameBody(now) {
   if (panel.isOpen && quiet > 30) { playlog.tick(dt, false); return; }
 
   const dtSim = Math.min(dt, world.dt * world.maxSteps);
-  time += dtSim;
+  const startTick=world.tick;
   fleet.mind.beginFrame();
   let busy;
   try { busy=world.advance(dtSim,8); }
   finally { fleet.mind.scheduled=false; }
+  time=world.tick*world.dt;
+  const played=(world.tick-startTick)*world.dt;
   if(cam.view!=='whole')loadView.setFromProjectionMatrix(
     loadProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   for(const m of fleet){
@@ -945,7 +987,7 @@ function frameBody(now) {
   }
   // Keep the same graded parcels in flight throughout a zoom.
   particles.grains.close=cam.view!=='whole';
-  busy = particles.update(dt) || busy;
+  busy = particles.updatePoints(dt) || busy;
   if (scenery.group.visible) busy = scenery.update(dt) || busy;   // hidden in the preserve: no work for it
 
   if (sand.userSprings.length) {
@@ -967,18 +1009,13 @@ function frameBody(now) {
     }
   }
   refreshDepot(dt);
-  nursery?.meadow.update(dt);
-  busy = input.update(dt, time) || busy;
+  busy = input.update(played, time) || busy;
   busy = updateCamera(dt) || busy;
-  busy = daylight.update(dt) || busy;
-  busy = extras.update(dt, time) || busy;
+  busy = daylight.update(played) || busy;
 
-  busy = builder.update(dt) || busy;
-  busy = teams.update(dt) || busy;   // teams (teamup.js): rings follow their machines, flags pop in
-  busy = crew.update(dt, time) || busy;
+  busy = teams.update(played) || busy;   // teams (teamup.js): rings follow their machines, flags pop in
   ambience.update(dt);   // the place's own quiet sounds (never keeps the picture drawing)
   radio.update(dt);   // never keeps the picture drawing by itself
-  foreman.update(dt);   // a look round the site four times a second (it never keeps the picture drawing either)
   busy = sand.busy() || busy;
   busy = updateRing() || busy;
   busy = marker.update(input.machine || excavator, fleet) || busy;
@@ -1023,7 +1060,7 @@ function frameBody(now) {
   }
 
   saveClock += dt;
-  if (saveClock > 20) { saveClock = 0; if (dirtySave) saveNow(); }
+  if (saveClock >= 10 && !checkpoints.pending) { saveClock=0; if(started || dirtySave || prior || lastSaved>=0 || road.active || builder.busy || environment.storm || environment.jobs)saveNow(false); }
 
   // when nothing at all is moving, stop drawing to save the battery
   quiet = busy ? 0 : quiet + 1;
@@ -1090,7 +1127,21 @@ await phase(.91,'Preparing materials');
 await Promise.race([bedMaps,new Promise(done=>setTimeout(done,4500))]);
 playlog.attach({ renderer, fleet, mode: preserve ? 'preserve' : 'sandbox', seed: preserve ? preserve.seed : undefined });
 // Settle the initial area before play. Future edits use the regular fixed step.
-for(let i=0;i<4;i++){
+session={sand,fleet,world,preserve,particles,cam,input,road,extras,builder,weather,daylight,get seed(){return activeSeed;},extensions:[lifts,supplies]};
+const environment=fleet.environment=session.environment=new Environment(session,scene);
+session.extensions.push(environment);
+session.changed=()=>{dirtySave=true;wakeRender();};
+sitePanel(session);
+checkpoints.onError=msg=>atlas.note(msg);
+if(prior){
+  await phase(.92,'Restoring your site');
+  try{restore(session,prior);layoutCamera();lastSaved=world.tick;dirtySave=true;}
+  catch(error){
+    checkpoints.available=false;checkpoints.status='Checkpoint protected · restore failed';
+    console.error(error);atlas.note(checkpoints.status);
+  }
+  prior=null;
+}else for(let i=0;i<4;i++){
   await phase(.92+i*.01,'Settling loose material');
   sand.settle();
 }
@@ -1110,12 +1161,13 @@ if(renderer.compileAsync){
 }
 window.__loadStep?.(1,'Ready');
 document.body.classList.add('ready');
+if(checkpoints.recovered || (!checkpoints.isolated && !checkpoints.available))atlas.note(checkpoints.status);
 requestAnimationFrame((t) => { last = t; frame(t); });
 
 // offline play when installed from the real website (not inside a preview frame)
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search.includes('offlineTest=1')) && window.top === window && !/claude/.test(location.hostname)) {
-    navigator.serviceWorker.register('./sw.js?release=204',{updateViaCache:'none'}).catch(() => {});
+    navigator.serviceWorker.register('./sw.js?release=205',{updateViaCache:'none'}).catch(() => {});
   }
 } catch (e) { /* fine without it */ }
 
@@ -1126,4 +1178,4 @@ import {invite} from './lesson.js';
 invite({audio,toolbar,input,canvas,camera,cam,fleet,jobRing,layoutCamera,setGround,select});
 
 // for testing from the console
-window.excavate = { accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state
+window.excavate = { environment, supplies, lifts, checkpoints, saveNow, road, session, panel, accelerator, world, quality, camera, ambience, sand, excavator, fleet, select, toolbar, selBox, daylight, cam, audio, store, input, marker, terrain, scatter, scenery, particles, goodnight, extras, fullScreen, crane, crew, radio, builder, buildArea, preserve, weather, teams, playlog, hose, jobRing, stopSign, build: BUILD, seed: activeSeed, updateBadge };   // weather hook: excavate.weather.set('rain') forces a state

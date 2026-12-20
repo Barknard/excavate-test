@@ -113,6 +113,8 @@ export class Trencher extends CompactCrawler {
   }
   animate(dt) {
     if(this.spin)this.moveChain(dt*this.spin*P.chainSpeed);
+    this.chainContact=Math.max(0,(this.chainContact||0)-dt);
+    this.voice?.machinery?.('chain',this.spin*(this.chainContact?.86:.16),.68+.37*this.spin-.1*(1-(this.slow||1)));
   }
   cut(dt) {
     this.tick+=dt;
@@ -126,7 +128,8 @@ export class Trencher extends CompactCrawler {
     this.spin=.71+.29*this.slow;
     this.work=1.06-.36*this.slow;
     while(this.tick>=P.interval-1e-8){
-      this.volume+=chainBite(s,tip,this.chute,P.interval,P);
+      const v=chainBite(s,tip,this.chute,P.interval,P);
+      if(v>.0001)this.chainContact=.17;this.volume+=v;
       this.tick-=P.interval;
     }
   }

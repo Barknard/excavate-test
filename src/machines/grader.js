@@ -1,3 +1,5 @@
+import {stream} from '../framework/streams.js';
+const simDice=stream('machines/grader');
 import {beginBite} from '../materials.js';
 import * as THREE from 'three';
 import * as FD from '../fleetdetail.js';
@@ -229,10 +231,10 @@ export class MotorGrader extends Machine {
       const G0 = this.particles.grains, [ofx, ofz] = this.fwd();
       const took = !mixed && G0 && G0.spill ? G0.spill(this, W.x, W.z, avail, moist, km, sd * ofz * 0.8 + ofx * 0.3, -sd * ofx * 0.8 + ofz * 0.3) : 0;
       if (took < avail) this.sand.returnCut(clamp(W.x, -LIM - 1, LIM + 1), clamp(W.z, -LIM - 1, LIM + 1), 0.32, (avail-took)/got, moist,true,parts);
-      if (Math.random() < 0.3) { _w.set(W.x, this.ground(W.x, W.z) + 0.25, W.z); this.particles.trickle(_w, 1, km); }
+      if (simDice() < 0.3) { _w.set(W.x, this.ground(W.x, W.z) + 0.25, W.z); this.particles.trickle(_w, 1, km); }
       // grains rolling off the blade's trailing end onto the windrow
       const G = this.particles.grains;
-      if (G && Math.random() < Math.min(0.6, avail * 0.08)) { const [fx, fz] = this.fwd(); G.roll(W.x, W.z, sd * fz * 0.6 + fx * 0.2, -sd * fx * 0.6 + fz * 0.2, moist, km); }
+      if (G && simDice() < Math.min(0.6, avail * 0.08)) { const [fx, fz] = this.fwd(); G.roll(W.x, W.z, sd * fz * 0.6 + fx * 0.2, -sd * fx * 0.6 + fz * 0.2, moist, km); }
     }
     this.work = clamp(0.3 + got / 12, 0.3, 1);
     return 0.7 + 0.3 * clamp(got / Math.max(dt, 1e-3) / 15, 0, 1);   // engine load: how fast the blade takes ground (row 101: a full cut lugs it)
