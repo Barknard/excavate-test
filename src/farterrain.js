@@ -102,7 +102,22 @@ return class MeshGrid {
     this.wdep.needsUpdate = true; this.wpos.needsUpdate = true;
   }
 
-  // Match the actual two triangles of each water quad, including signed shore depth.
+  // Sample the triangles used on the opposite side of the fine window.
+  // Skirts can hide a dry crack but cannot join transparent surfaces.
+  boundary(sl,i,j,out){
+    const c=sl.cz*NCX+sl.cx;
+    const x=i*CN/FINE,z=j*CN/FINE,q=Math.min(CN-1,x|0),r=Math.min(CN-1,z|0);
+    const u=x-q,v=z-r,flip=u+v>1;
+    const a=r*P+q,b=a+1,d=a+P,e=flip?d+1:a;
+    const f=flip?u+v-1:1-u-v,g=flip?1-v:u,h=flip?1-u:v;
+    const p=c*CV,y=this.pos.array,base=c*CG,D=this.wdep.array,F=this.wflow.array;
+    out.y=f*y[(p+e)*3+1]+g*y[(p+b)*3+1]+h*y[(p+d)*3+1];
+    out.d=f*D[base+e]+g*D[base+b]+h*D[base+d];
+    out.vx=f*F[2*(base+e)]+g*F[2*(base+b)]+h*F[2*(base+d)];
+    out.vz=f*F[2*(base+e)+1]+g*F[2*(base+b)+1]+h*F[2*(base+d)+1];
+    return out;
+  }
+
   capture(sl,time,x=sl.cx,z=sl.cz){
     const c=z*NCX+x, base=c*CG, A=sl.source.array, H=this.wpos.array, D=this.wdep.array,F=this.wflow.array;
     sl.arrived.array.fill(time+.0001);
@@ -150,6 +165,15 @@ return class MeshGrid {
       col[v * 3] = M[cell] / 255; col[v * 3 + 1] = y < 0.06 ? 1 - y / 0.06 : 0; col[v * 3 + 2] = grainAt(q * 4, r * 4);
       ga[v * 4] = g === 1 ? 255 : 0; ga[v * 4 + 1] = g === 2 ? 255 : 0; ga[v * 4 + 2] = g === 3 ? 255 : 0; ga[v * 4 + 3] = S.P ? S.P[cell] : g === 2 ? 190 : 128;
       g2[v * 4] = g === 4 ? 255 : 0; g2[v * 4 + 1] = g === 5 ? 255 : 0; g2[v * 4 + 2] = g === 6 ? 255 : 0; g2[v * 4 + 3] = g === 7 ? 255 : 0;
+      if(S.runoff && y>70 && q>0 && r>0 && q<LX && r<LZ){
+        // A lattice corner borders four cells. One high snow cell should
+        // not make an entire triangular face white on a distant cliff.
+        const snow=((K[cell]===4)+(K[cell-1]===4)+(K[cell-LX]===4)+(K[cell-1-LX]===4))*.25;
+        if(g===4||g===6 && snow>0){
+          g2[v*4]=Math.round(255*snow);g2[v*4+2]=255-g2[v*4];
+          col[v*3]=Math.max(col[v*3],Math.min(1,S.runoff.depth[k]*15));
+        }
+      }
       g3[v * 4] = g === 8 ? 255 : 0;
       g4[v * 4 + 2] = kind > 10 ? kind : 0;
       g4[v * 4] = g === 9 ? 255 : 0; g4[v * 4 + 1] = g === 10 ? 255 : 0;
@@ -192,16 +216,16 @@ return class MeshGrid {
         const qq = q + dq, rr = r + dr;
         if (qq >= 0 && rr >= 0 && qq < LX && rr < LZ && Wm[rr * LX + qq]) { wet = true; break; }
       }
-      const k=r*W+q,depth=S.runoff?.depth[k]||0;
+      const k=r*W+q,current=S.runoff?.knot(k,this.sampleFlow??={}),depth=current?.d||0;
       let ws=WS?WS[k]:WATER;
       if(S.runoff){
-        if(depth>.004){ws=H[k]+depth;wet=true;}
+        if(depth>.004){ws=Math.max(wet?ws:0,H[k]+depth);wet=true;}
         else if(!wet)ws=H[k]-.04;
         const flow=this.wflow.array,v=(base+b*P+a)*2;
-        flow[v]=S.current.axes[2*k]*WATER_PACE;
-        flow[v+1]=S.current.axes[2*k+1]*WATER_PACE;
+        flow[v]=current.x*WATER_PACE;
+        flow[v+1]=current.z*WATER_PACE;
       }
-      d[base + b * P + a] = wet ? ws - H[r * W + q] : -0.2;
+      d[base + b * P + a] = wet ? ws - H[r * W + q] : S.runoff?-.04:-.2;
       wp[(base + b * P + a) * 3 + 1] = ws;
       if (wet) any = true;
     }
@@ -233,8 +257,8 @@ return class MeshGrid {
         if(Math.abs(x-view.x)>view.r+70||Math.abs(z-view.z)>view.r+70)continue;
         S.runoff.dirty.delete(c);
         this.buildChunk(c);
-        for(const [a,k] of [[this.wpos,3],[this.wdep,1],[this.wflow,2],[this.pos,3],[this.nrm,3],[this.gmat3,4]]){
-          const size=(a===this.pos||a===this.nrm||a===this.gmat3?CV:CG)*k;
+        for(const [a,k] of [[this.wpos,3],[this.wdep,1],[this.wflow,2],[this.pos,3],[this.nrm,3],[this.col,3],[this.gmat2,4],[this.gmat3,4]]){
+          const size=(a===this.pos||a===this.nrm||a===this.col||a===this.gmat2||a===this.gmat3?CV:CG)*k;
           a.addUpdateRange(c*size,size);
           a.needsUpdate=true;
         }

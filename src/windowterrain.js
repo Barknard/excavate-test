@@ -17,7 +17,7 @@ import { GROUND as profiles } from './materials.js';
 import * as THREE from 'three';
 import { Sand, WATER_PACE } from './sim.js';
 import { Terrain, earthEdge, bendField, roughFrom, digByte, G_SED } from './terrain.js';
-import { CHUNK, FINE, MAP_X0, MAP_Z0 } from './chunks.js';
+import { central, CHUNK, FINE, MAP_X0, MAP_Z0 } from './chunks.js';
 
 const SLOTS = 4, V = FINE + 1, GV = V * V, SK = 4 * V, NV = GV + SK;
 const SKIRT = 3;            // how far the skirts hang down
@@ -204,6 +204,14 @@ export class WindowTerrain {
       }
       this.grid[k] = sl;
     }
+    // Refresh both the former border (now interior) and its replacement.
+    // The regular dirty queue time-slices these bands during a fast pan.
+    const nB=this.sand.nb;
+    for(let j=0;j<nB;j++)for(let a=0;a<nB;a++){
+      const k=ax==='x'?a:j;
+      if((d>0?k:nB-1-k)<2 || (d>0?nB-1-k:k)>=8 && (d>0?nB-1-k:k)<10)
+        this.sand.dirty[j*nB+a]=1;
+    }
     // the chunk now on the far edge still shows the edge of the chunk that left beyond it: it reads its own last
     // cells there instead (on the near edge the new chunk's build refreshes its neighbour)
     if (d < 0) {
@@ -301,7 +309,7 @@ export class WindowTerrain {
       cavity = earthEdge(s,k,n,(hl+hr+hu+hd-4*hk)*160/s.dx);
       nx = hl - hr; ny = 2 * s.dx; nz = hd - hu;
       const l = Math.sqrt(nx * nx + ny * ny + nz * nz); nx /= l; ny /= l; nz /= l;
-      mo = s.m[k]; fl = hk < 0.06 ? 1 - hk / 0.06 : 0; q = profiles[s.mat[k]].texture; pk = s.pack ? s.pack[k] : 128;
+      mo = Math.max(s.m[k],share?Math.min(1,wk*15):0); fl = hk < 0.06 ? 1 - hk / 0.06 : 0; q = profiles[s.mat[k]].texture; pk = s.pack ? s.pack[k] : 128;
       rough = roughFrom(this.bend, n, i, j);
     }
     const X1 = i >> 7, A1 = i & 127, X2 = A1 === 0 && i > 0 ? X1 - 1 : i === n - 1 ? X1 : -1;
@@ -312,6 +320,13 @@ export class WindowTerrain {
       for (let xx = 0; xx < 2; xx++) {
         const X = xx ? X2 : X1; if (X < 0) continue;
         const a = xx ? FINE : A1, sl = this.grid[Z * SLOTS + X], v = b * V + a;
+        const border=Math.min(i,j,n-1-i,n-1-j);
+        let far=null,weight=0;
+        if(border<24 && this.far?.boundary && !central(sl.cx,sl.cz)){
+          far=this.far.boundary(sl,a,b,this.farPoint??={});
+          const t=1-border/24;
+          weight=t*t*(3-2*t);
+        }
         if (!waterOnly) {
           if (!xx && !zz) {
             const ph = sl.prevH[v];
@@ -319,7 +334,7 @@ export class WindowTerrain {
             else if (ph < 0) sl.prevH[v] = hk;
           }
           const pos = sl.pos.array, nrm = sl.nrm.array, col = sl.col.array, ga = sl.gmat.array, g2 = sl.gmat2.array;
-          pos[v * 3 + 1] = hk;
+          pos[v * 3 + 1] = far?hk+(far.y-hk)*weight:hk;
           nrm[v * 3] = nx; nrm[v * 3 + 1] = ny; nrm[v * 3 + 2] = nz;
           col[v * 3] = mo; col[v * 3 + 1] = fl;
           const v4 = v * 4;
@@ -336,6 +351,13 @@ export class WindowTerrain {
         sl.wpos.array[v * 3 + 1] = wy; sl.wdep.array[v] = wdv;
         if (wetv) sl.wet = true;   // this chunk has water to draw (it stays drawn until the chunk is built again)
         sl.wflow.array[v * 2] = fx; sl.wflow.array[v * 2 + 1] = fz;
+        if(far){
+          const dep=wdv+(far.d-wdv)*weight;
+          sl.wpos.array[v*3+1]=wy+(far.y+far.d-wy)*weight;
+          sl.wdep.array[v]=dep;
+          sl.wflow.array[v*2]=fx+(far.vx-fx)*weight;sl.wflow.array[v*2+1]=fz+(far.vz-fz)*weight;
+          if(dep>.004)sl.wet=true;
+        }
         const ws = sl.wsed.array, w4 = v * 4;
         ws[w4] = sr; ws[w4 + 1] = sg; ws[w4 + 2] = sb; ws[w4 + 3] = sa;
         if (b < sl.w0) sl.w0 = b; if (b > sl.w1) sl.w1 = b; sl.wrows[b] = 1;
