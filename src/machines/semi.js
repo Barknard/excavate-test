@@ -1,3 +1,4 @@
+import {hitchAtPose} from '../framework/chassis.js';
 import {motionProfiles} from '../framework/vehicle-profiles.js';
 import {seatWheel,tread} from '../support.js';
 import { brand as fleetPlate, emblem } from '../detail.js';
@@ -7,7 +8,7 @@ import * as T from 'three';
 import { TruckBase, TRUCK_COMMON, truckWheels } from './truckbase.js';
 import { CB, HEFT, BK, DK, WH, ST, CH, AMB, LR, box, rbox, rod, mats, cab, marker, cyl, tube, lamp,
   lampMarker, tailMarkers, axle, clamp, wrapAngle } from './kit.js';
-import { DECK, TAIL, PIN, BOGIE, HEIGHT, RUN, followHitch, Transport } from '../transport.js';
+import { DECK, TAIL, PIN, BOGIE, HEIGHT, RUN, Transport } from '../transport.js';
 
 const sea=0x058487, ember=0xb93421;
 function profile(kind,label){
@@ -162,7 +163,7 @@ export const Articulated=Base=>class extends Base {
     if(n>left)super.puff(n-left,size);
   }
   collides(x,z,h){
-    const state=followHitch(this.tow,{x:x+PIN*Math.sin(h),z:z+PIN*Math.cos(h)},h,this.trailer.bogie);
+    const state=hitchAtPose(this.tow,x,z,h,this.spec.motion);
     const limit=this.sand.bound-1.52;
     const tail=this.trailer.tail-this.trailer.bogie;
     if(Math.abs(state.x-tail*Math.sin(state.heading))>limit||Math.abs(state.z-tail*Math.cos(state.heading))>limit)return true;
@@ -268,14 +269,16 @@ export const Articulated=Base=>class extends Base {
     this.root.updateMatrixWorld(true);
     // Use the simulation pivot in plan view. Decouple diesel shake,
     // chassis roll and squat from the path of the kingpin.
-    const p=this.root.position,pin=this.deck.getWorldPosition(point);
-    pin.x=p.x+PIN*Math.sin(this.heading);pin.z=p.z+PIN*Math.cos(this.heading);
-    const state=followHitch(this.tow,pin,this.heading,this.trailer.bogie);
+    const p=this.root.position;
+    const state=hitchAtPose(this.tow,p.x,p.z,this.heading,this.spec.motion);
+    // Height belongs to the suspension. The moving model cannot change
+    // the trailer yaw, position or rolling distance in plan view.
+    const pinY=this.deck.getWorldPosition(point).y;
     const yaw=this.tow && Math.hypot(state.px-this.tow.px,state.pz-this.tow.pz)<3?
       wrapAngle(state.heading-this.tow.heading):0;
     this.towAngle=state.heading;this.tow=state;this._feetF=-1;
     const rear=this.sand.heightAt(state.x,state.z)+HEIGHT;
-    const pitch=clamp(Math.atan2(rear-pin.y,this.trailer.bogie),-.29,.29);
+    const pitch=clamp(Math.atan2(rear-pinY,this.trailer.bogie),-.29,.29);
     this.deck.parent.getWorldQuaternion(this.deck.quaternion).invert().multiply(orientation.setFromEuler(rot.set(pitch,state.heading,0,'YXZ')));
     this.deck.updateMatrixWorld(true);
     const pr=this.spec.prints,roll=state.travel/Math.cos(pitch);

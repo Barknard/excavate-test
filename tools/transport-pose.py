@@ -25,7 +25,15 @@ with sync_playwright() as p:
   page.wait_for_timeout(1800)
   page.evaluate("()=>{window.rigs=excavate.fleet.filter(m=>m.transport);excavate.cam.follow=null}")
   page.evaluate("""async()=>{
-    const {advanceChassis,hitchAtPose}=await import('./src/framework/chassis.js');
+    // Independent pre-extraction reference, retained after the cutover.
+    const {followHitch}=await import('./src/transport.js');
+    function advanceChassis(x,z,h,d,turn,pin){
+      const mid=h+.5*turn,heading=h+turn;
+      return {x:x+Math.sin(h)*pin+Math.sin(mid)*d-Math.sin(heading)*pin,
+        z:z+Math.cos(h)*pin+Math.cos(mid)*d-Math.cos(heading)*pin,heading};
+    }
+    const hitchAtPose=(prev,x,z,h,spec)=>followHitch(prev,{
+      x:x+spec.pin*Math.sin(h),z:z+spec.pin*Math.cos(h)},h,spec.bogie);
     window.shadow=[];
     for(const m of rigs){
       const v={kind:m.kind,error:0,pin:0,samples:0,idleDrift:0,pitch:0,turn:0,back:0,forward:0,loaded:0};

@@ -1,4 +1,5 @@
 import {Vector3} from 'three';
+import {captureManeuver,restoreManeuver} from './framework/maneuver.js';
 import {schema} from './site-store.js';
 import {streamState,resetStreams} from './framework/streams.js';
 
@@ -30,7 +31,7 @@ function saveFleet(fleet,preserve){
     const trip=preserve?.travel.recs.get(m);
     return {kind:m.kind,pos:m.root.position.toArray(),heading:m.heading||0,
       tow:take(m.tow,"px pz x z heading travel"),state:plain(m,vehicle.split(" ").filter(k=>Object.hasOwn(m,k)).join(" ")),awake:m.state!=='asleep',home:take(m.home,'x z heading'),
-      jobs:[m.target,...m.orders||[]].map(order).filter(Boolean),
+      maneuver:captureManeuver(m),jobs:[m.target,...m.orders||[]].map(order).filter(Boolean),
       drop:order(m.dropAt),autoDrop:order(m.autoDrop),trip:trip?.mode==='trip'?take(trip,'x z face finishLocal'):null,
       job:m.job?.kind?{...plain(m.job,'kind tries remaining loads next'),src:order(m.job.src),mate:id(m.job.mate)}:null,
       helping:id(m.helping),dumpZone:m.dumpZone?.map?.(order).filter(Boolean),
@@ -81,7 +82,9 @@ function restoreFleet(fleet,rows,preserve){
     const m=fleet[i];if(m.assignedTo)continue;
     if(r.trip)preserve?.travel.go(m,r.trip.x,r.trip.z,{kid:true,face:r.trip.face,finishLocal:r.trip.finishLocal});
     else if(r.jobs.length && m.orders){
-      m.orders.push(...r.jobs.map(target));m.wake?.(true);
+      const jobs=r.jobs.map(target);m.wake?.(true);
+      if(restoreManeuver(m,r.maneuver,jobs[0]))jobs.shift();
+      m.orders.push(...jobs);
     }
   }
 }

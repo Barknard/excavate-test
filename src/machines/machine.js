@@ -1,3 +1,4 @@
+import {advanceChassis} from '../framework/chassis.js';
 import {forceState} from '../framework/forces.js';
 import {loadCentre} from '../framework/cargo.js';
 import {stream} from '../framework/streams.js';
@@ -938,12 +939,12 @@ export class Machine {
     }
     d *= k; dh *= k;
     const pos = this.root.position;
-    const nh = this.heading + dh;
-    // the rear axle follows its own track (no swinging out of the tail); crawlers and articulated machines pivot mid-way
-    const pz = d > 0 || this.trailer ? this.spec.pivot || 0 : 0, mh = this.heading + dh / 2;   // (backing pivots mid-way: it keeps the steering simple)
-    let nx = pos.x + Math.sin(this.heading) * pz + Math.sin(mh) * d - Math.sin(nh) * pz;
-    let nz = pos.z + Math.cos(this.heading) * pz + Math.cos(mh) * d - Math.cos(nh) * pz;
-    [nx, nz] = this.clampXZ(nx, nz);
+    // All articulation stays at the fifth wheel in either gear. Rigid
+    // machines retain the original centre pivot when reversing.
+    const pivot=d>0 || this.trailer ? this.spec.pivot || 0 : 0;
+    const next=advanceChassis(pos.x,pos.z,this.heading,d,dh,pivot,this._proposal??={});
+    const nh=next.heading;
+    const [nx,nz]=this.clampXZ(next.x,next.z);
     this.lastTry = d;
     if (this.collides(nx, nz, nh)) {
       // stopped by something: a soft bump if it came in at a fair speed (contact.js), then the blocked logic takes over

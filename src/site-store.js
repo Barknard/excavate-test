@@ -86,7 +86,7 @@ export function openStore(map,isolated=false){
   };
   async function write(build,task){
     if(!store.available || (store.quota && task==='save'))return false;
-    store.pending=true;
+    store.pending=true;store.onStatus?.();
     try{
       const record=build();
       if(!validateSite(record,map))throw Error('Invalid site state');
@@ -102,6 +102,7 @@ export function openStore(map,isolated=false){
         const q=queued;queued=null;
         write(q.build,'save').then(q.resolve);
       }
+      if(!store.pending)store.onStatus?.();
     }
   }
   store.save=(build,urgent=false)=>{

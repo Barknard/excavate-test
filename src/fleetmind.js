@@ -85,7 +85,8 @@ export class FleetMind {
     if(s.booked===s.route && m.berth)return true;
     if(s.retry>0){s.retry-=dt;return false;}
     if(s.preview!==s.route){
-      s.sweep=dockLane(m,s.route);s.preview=s.route;
+      s.sweep=dockLane(m,s.resumeRoute===s.route?s.remaining:s.route);s.preview=s.route;
+      s.remaining=s.resumeRoute=null;
       this.releaseBay(m);
     }
     if(this.claim(m,s.sweep)){

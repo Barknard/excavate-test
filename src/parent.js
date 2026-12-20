@@ -115,6 +115,15 @@ export class ParentPanel {
     if (bi) bi.textContent = this.actions && this.actions.buildInfo ? this.actions.buildInfo() : '';
   }
 
+  refreshStorage() {
+    const storage=this.actions.storage?.();
+    const retry=this.el.querySelector('[data-a="retrySave"]'),backup=this.el.querySelector('[data-a="exportSite"]');
+    retry.hidden=!storage?.quota;
+    backup.hidden=!storage?.available;
+    retry.disabled=backup.disabled=!!storage?.pending;
+    this.el.querySelector('[data-site]').textContent=this.actions.saveStatus?.()||'';
+  }
+
   refresh() {
     this.el.querySelectorAll('.seg').forEach((seg) => {
       const v = String(this.store.data[seg.dataset.k]);
@@ -122,13 +131,8 @@ export class ParentPanel {
     });
     const s = this.el.querySelector('[data-a="smooth"]');
     const game=this.el.querySelector('[data-a="newGame"]');
-    const storage=this.actions.storage?.();
-    const retry=this.el.querySelector('[data-a="retrySave"]'),backup=this.el.querySelector('[data-a="exportSite"]');
-    retry.hidden=!storage?.quota;
-    backup.hidden=!storage?.available;
-    retry.disabled=backup.disabled=!!storage?.pending;
+    this.refreshStorage();
     delete game.dataset.sure;game.textContent='New Game on this map';
-    this.el.querySelector('[data-site]').textContent=this.actions.saveStatus?.()||'';
     delete s.dataset.sure; s.textContent = 'Smooth all the sand flat again';
     this.logLine(); this.logReset(); this.weatherRow(); this.seasonNote(); this.buildInfoLine();
   }
