@@ -91,7 +91,7 @@ function arcPart(p,u,j,r,d,fine){
     if(Math.abs(p.h-p.t)>Math.abs(p.peak))p.peak=p.h-p.t;
   }
 }
-function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92){
+function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92,controls=null){
   const aim=face!=null,n=aim?6:4,slots=aim?6:4;
   const u=Array(slots).fill(0);u.push(Math.max(2,forward?forward-pull:pull+back)/L);
   const d=aim?[pull*fwd*.72,pull*.28,pull*(1-fwd)*.72,0,0,0]:[pull*fwd,pull*(1-fwd),0,0];
@@ -101,8 +101,8 @@ function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92)
       d[3]=-r*rev*.72;d[4]=-r*.28;d[5]=-r*(1-rev)*.72;
       const B={x:side+reach*Math.sin(face),z:-back+reach*(Math.cos(face)-1),h:face,t:face,peak:0,L};
       for(let i=0;i<3;i++){
-        arcPart(A,u,i,R,d[i],finish);
-        arcPart(B,u,5-i,R,-d[5-i],finish);
+        arcPart(A,u,controls?controls[i]:i,R,d[i],finish);
+        arcPart(B,u,controls?controls[5-i]:5-i,R,-d[5-i],finish);
       }
       return [A.x-B.x,A.z-B.z,L*wrap(A.h-B.h),L*wrap(A.t-B.t),
         3*L*(A.peak-clamp(A.peak,Math.max(limit,Math.abs(bend)))),3*L*(B.peak-clamp(B.peak,limit-.02))];
@@ -115,7 +115,7 @@ function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92)
   for(let it=0;it<15;it++){
     const p=sample(u,aim && it>4);
     if(Math.hypot(...p)<(aim?.0005:.05) && Math.hypot(...sample(u,true))<(aim?.001:.11))
-      return d.map((v,i)=>[v,u[i]/R]);
+      return controls?coalesce(d,u,R,controls):d.map((v,i)=>[v,u[i]/R]);
     // Damped least squares: solve (J J' + lambda I) y = -error,
     // then project J' y onto the vehicle's steering limits.
     const J=[];
@@ -129,7 +129,7 @@ function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92)
     for(let r=0;r<n;r++){
       const v=[];
       for(let c=0;c<n;c++){
-        let val=r===c?.17:0;
+        let val=r===c?(controls&&it>=3?.0001:.17):0;
         for(let j=0;j<=slots;j++)val+=J[j][r]*J[j][c];
         v[c]=val;
       }
@@ -153,6 +153,45 @@ function fitDock(L,R,bend,reach,side,back,face,pull,fwd,rev,forward=0,limit=.92)
     if(step<.00001)break;
   }
 }
+function coalesce(d,u,R,indices){
+  const path=[];
+  for(let i=0;i<d.length;i++){
+    if(!d[i])continue;
+    const k=u[indices[i]]/R,last=path[path.length-1];
+    if(last&&last[1]===k&&last[0]*d[i]>0)last[0]+=d[i];
+    else path.push([d[i],k]);
+  }
+  return path;
+}
+// Fit the two trailer poses together. Tying adjacent lock fractions removes
+// unnecessary stops for steering. The ordinary swept-body replay must still
+// approve each candidate, including the reverse-only one.
+function* closeDock(L,R,bend,reach,side,back,yaw){
+  const min=Math.max(0,2-back);
+  const estimate=Math.cbrt(32*Math.abs(side)*L*R)-back;
+  const first=Math.max(1,min,Math.floor(estimate)-1.5);
+  const setups=[
+    [.60,.50,[0,1,1,3,4,5]],
+    [.33,.56,[0,0,1,3,3,5]],
+    [.52,.43,[0,1,1,3,3,5]],
+    [.41,.50,[0,0,0,3,4,5]],
+    // Near a blocked nose the extra steering phase can shorten the pull-up.
+    [.67,.27,[0,1,2,3,4,5]]
+  ];
+  if(min===0){
+    for(const split of [.48,.36,.6])
+      yield fitDock(L,R,bend,reach,side,back,yaw,0,.5,split,0,.92,setups[0][2]);
+  }
+  for(let pull=first;pull<=Math.min(14,first+6);pull+=1){
+    const trials=[];
+    for(const [a,b,pattern] of setups){
+      const path=fitDock(L,R,bend,reach,side,back,yaw,pull,a,b,0,.92,pattern);
+      if(path)trials.push(path);else yield null;
+    }
+    yield* trials.sort((a,b)=>driveCost(a,R)-driveCost(b,R));
+  }
+}
+
 export function* dockPaths(start,goal,rig,pivot,R,pre=false){
   if(!goal.rear)return;
   const {x,z,h,bend}=start,a=h-bend,L=rig.bogie;
@@ -168,6 +207,10 @@ export function* dockPaths(start,goal,rig,pivot,R,pre=false){
     if(run>5)for(const split of [.52,.33,.7])for(const f of [.42,.65]){
       yield fitDock(L,R,bend,reach+pivot,side,back,yaw,run*split,f,.48,run);
     }
+  }
+  if(!pre&&!goal.rear.cab&&face!=null&&back>=-1&&back<=23&&Math.abs(side)<=3.25&&
+      Math.abs(bend)<.25&&Math.abs(wrap(face-a))<.2){
+    yield* closeDock(L,R,bend,reach+pivot,side,back,wrap(face-a));
   }
   const min=Math.max(2,2-back,Math.abs(side)*.48);
   if(!pre && goal.rear.cab && Math.hypot(side,back)<12){

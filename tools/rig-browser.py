@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-import sys
+import sys,json,subprocess
 # python tools/rig-browser.py . [face] [loaded] from the repo root.
 # A controlled bare yard keeps parked props out of the precision test.
 # Run local source to include real contacts, steering, suspension and jobs.
@@ -23,6 +23,10 @@ with sync_playwright() as p:
  page=ctx.new_page()
  page.on('pageerror',lambda e:errors.append(str(e)[:300]))
  page.on('console',lambda m:errors.append(m.text[:400]) if m.type=='error' else None)
+ if 'reference' in sys.argv:
+  for path in ['src/rig.js','src/machines/machine.js','src/machines/semi.js','src/nav.js']:
+   data=subprocess.check_output(['git','show','d433524:'+path])
+   page.route('**/'+path+'*',lambda route,request,body=data:route.fulfill(status=200,body=body,content_type='application/javascript'))
  def load(valley,flags='&seed=123'):
   page.goto(base+'index.html?skip=1&season=summer'+flags+('&preserve=1&grow=1&haulers=1&depot=1' if valley else ''),wait_until='domcontentloaded')
   if not valley:page.locator('#pickSandbox').click(timeout=30000)
@@ -60,7 +64,7 @@ with sync_playwright() as p:
         }
         const a=m.trailer.point(m.trailer.tail),target={x:a.x+(profile==='pairs'&&i%2?-side:side),z:a.z-dist};
         const rt=planRoute(m,{rear:{...target,face:arg.aim?0:undefined,reach:m.trailer.tail-m.spec.pivot},tol:.32},{lim:s.bound-1.52});
-        return {target,m,plan:!!rt?.found,moves:rt?.length,flips:0,dir:0,peak:0,ms:0,tries:0,lateral:0,rub:0,wobble:0};
+        return {target,m,plan:!!rt?.found,moves:rt?.length,flips:0,dir:0,peak:0,ms:0,tries:0,lateral:0,rub:0,wobble:0,reverse:0,forward:0,stopped:0};
       });
       for(const j of jobs)j.accept=j.m.goTo(j.target,{backIn:true,face:arg.aim?0:undefined});
       for(let n=0;n<7500;n++){
@@ -71,6 +75,9 @@ with sync_playwright() as p:
           m.update(1/60,frames/60);
           if(!j.end){
             if(Math.abs(m.v)>.00001){if(j.dir && j.dir!==Math.sign(m.v))j.flips++;j.dir=Math.sign(m.v);}
+            if(Math.abs(m.v)>.00001){
+              if(m.v<0)j.reverse+=Math.abs(m.axleTravel);else j.forward+=Math.abs(m.axleTravel);
+            }else j.stopped++;
             j.peak=Math.max(j.peak,Math.abs(wrap(m.heading-m.towAngle)));
             j.tries=Math.max(j.tries,m.steps[0]?.routeTries||0);
             const a=h+wrap(m.tow.heading-h)*.5;
@@ -83,14 +90,14 @@ with sync_playwright() as p:
         F.mind.scheduled=false;
         if(!moving)break;
       }
-      for(const {m,target,plan,moves,flips,peak,tries,end,lateral,accept} of jobs){
+      for(const {m,target,plan,moves,flips,peak,tries,end,lateral,accept,forward,reverse,stopped} of jobs){
         const err=m.rearError({...target,reach:m.trailer.tail-m.spec.pivot}),bendFinal=Math.abs(wrap(m.heading-m.towAngle));
         const ok=(!arg.aim||Math.abs(wrap(m.towAngle))<.09)&&err<.35 && bendFinal<.3 && flips<=3;
-        rows.push({map:!!p,name:m.spec.label,profile,side,dist,bend,plan,moves,accept,ok,err:rnd(err),final:rnd(bendFinal),peak:rnd(peak),flips,tries,secs:rnd(end/60),lateral:rnd(lateral),status:m.backMessage});
+        rows.push({map:!!p,name:m.spec.label,profile,side,dist,bend,plan,moves,accept,ok,err:rnd(err),final:rnd(bendFinal),peak:rnd(peak),flips,tries,secs:rnd(end/60),forward:rnd(forward),reverse:rnd(reverse),stopped:rnd(stopped/60),lateral:rnd(lateral),status:m.backMessage});
       }
     };
     for(const m of rigs){
-      for(const [side,dist,bend] of [[0,8,0],[3,7,0],[-3,10,.28],[5,7,-.4],[7,4,0],[6,1,0],[-4,5,.75],[0,12,-.92],[9,14,0],[10,18,-.3],[-7,1,.25],[1,2,0],[2,0,.55],[12,2,.1],[10,0,.2],[14,14,.2]])test([m],side,dist,bend,'single');
+      for(const [side,dist,bend] of [[.65,7,0],[-.65,7,0],[.1,9,0],[.45,16,0],[0,8,0],[3,7,0],[-3,10,.28],[5,7,-.4],[7,4,0],[6,1,0],[-4,5,.75],[0,12,-.92],[9,14,0],[10,18,-.3],[-7,1,.25],[1,2,0],[2,0,.55],[12,2,.1],[10,0,.2],[14,14,.2]])test([m],side,dist,bend,'single');
     }
     for(const t of [[0,8,0],[2,10,.12],[-2,8,-.28]])test(rigs,...t,'pairs');
     // Crossing, occupied at the same instant if neither yields. Test the real
@@ -120,6 +127,9 @@ with sync_playwright() as p:
     }
     F.splice(0,F.length,...all);return rows;""",dict(aim='face' in sys.argv,loaded='loaded' in sys.argv))
 
+   if '--out' in sys.argv:
+    with open(sys.argv[sys.argv.index('--out')+1]+('-preserve.json' if valley else '-sandbox.json'),'w',encoding='utf8') as target:
+     json.dump(cases,target)
    for name in sorted(set(row['name'] for row in cases)):
     r=[row for row in cases if row['name']==name]
     print(valley,name,len(r),'planned',sum(q['plan'] for q in r),'finished',sum(q['ok'] for q in r),'worst slip',max(q['lateral'] for q in r),'failed offsets',[(q['side'],q['dist']) for q in r if not q['ok']])

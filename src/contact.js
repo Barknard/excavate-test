@@ -24,6 +24,7 @@
 //                              touched once apart, so nothing jitters and the picture can go quiet.
 //   obstacleDiscs(m, out)      every other footprint circle and fixed obstacle, flat [x, z, r, ...] (for route planning)
 // Cheap enough for eleven machines on a 2019 iPad: every pair is first tested by bounding circles.
+import {approachPose} from './framework/chassis.js';
 import { HITCH } from './framework/hitch.js';
 import { trailerYaw } from './rig.js';
 import { jolt } from './ride.js';
@@ -663,12 +664,15 @@ function ahead(m, dir, kap) {
   if (!near) for (const o of props(m.fleet)) { const op = o.root.position, e = R + (o.ext || 1); if (Math.abs(op.x - p.x) < e && Math.abs(op.z - p.z) < e) { near = true; break; } }
   if (!near) return null;
   const base = overlapAt(m, p.x, p.z, h, 0.12);
-  for (const s of [0.45, 0.9, 1.5, LOOK]) {
-    const dh = kap * s * dir, mh = h + dh / 2;
-    const pivot=m.trailer?m.spec.pivot:0;
-    const q = overlapAt(m, p.x + Math.sin(mh)*s*dir + pivot*(Math.sin(h)-Math.sin(h+dh)),
-      p.z + Math.cos(mh)*s*dir + pivot*(Math.cos(h)-Math.cos(h+dh)), h + dh, 0.12);
-    if (q > base + 0.02 && hit.who) return { who: hit.who, dist: s };
+  const pivot=(dir>0||m.trailer)?m.spec?.pivot||0:0;
+  const route=m.kf>0&&m.esc?null:m.drive;
+  const sample=m._approachPose??={};
+  for (const look of [0.45, 0.9, 1.5, LOOK]) {
+    const a=approachPose(p.x,p.z,h,pivot,dir,kap,route,look,sample);
+    if(a.distance<=0)break;
+    const q=overlapAt(m,a.x,a.z,a.heading,.12);
+    if(q>base+.02 && hit.who)return {who:hit.who,dist:a.distance};
+    if(a.distance<look)break;
   }
   return null;
 }

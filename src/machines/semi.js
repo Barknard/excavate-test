@@ -215,6 +215,23 @@ export const Articulated=Base=>class extends Base {
     share/=1+Math.max(0,Math.abs(bend)-1.06)*1.45;
     if(mv && Math.sign(d)===Math.sign(mv.d)){
       const rem=Math.max(0,Math.abs(mv.d)-s.rd);
+      if(s.rear && this.dt>0){
+        const gear=Math.sign(d);
+        // Brake to rest for a direction change or a steering change that
+        // must be made while stationary. Carry speed across smooth joins.
+        let stopping=rem;
+        for(let i=s.ri+1;i<s.route.length;i++){
+          const step=s.route[i];
+          if(Math.sign(step.d)!==gear||Math.abs(step.k-s.route[i-1].k)>.012)break;
+          stopping+=Math.abs(step.d);
+        }
+        const launch=this.spec.backing.launch/(1+.10*t.weight);
+        const limit=share*Math.abs(d)/this.dt;
+        const brake=Math.min(this.forces?.brake??1.6,launch*1.55);
+        const safe=Math.sqrt(2*brake*stopping);
+        const v=Math.min(limit,(s.driveRate||0)+launch*this.dt,safe);
+        share=v*this.dt/Math.max(Math.abs(d),1e-9);
+      }
       share=Math.min(share,rem/Math.max(1e-9,Math.abs(d)*this.grip));
     }
     this.axleTravel=0;
@@ -233,6 +250,8 @@ export const Articulated=Base=>class extends Base {
       this.v=this.turn=0;this.blockT+=this.dt;return 0;
     }
     const moved=super.moveBy(d*share,steer,s,back);
+    if(mv && s.rear && this.dt>0)s.driveRate=moved?
+      Math.abs(this.axleTravel)/(this.dt*Math.max(.05,this.grip)):0;
     if(moved){
       if(mv?.d<0 && d<0){
         advanceReference(s.reference,this.axleTravel,mv.k);

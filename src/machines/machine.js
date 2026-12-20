@@ -1136,7 +1136,7 @@ export class Machine {
       // Transfer steering lock while stopped at a tight steering reversal.
       // Actual curvature and the front wheel pose must agree when rolling.
       s.wheelTarget=mv.k;
-      if(s.shiftUntil>s.t)return 0;
+      if(s.shiftUntil>s.t){s.driveRate=0;return 0;}
       if(s.ri!==s.steered && this.steerAxle!=null && Math.abs(mv.k-this.steerAxle)>.012){
         s.driveRate=0;return 0;
       }
@@ -1147,12 +1147,9 @@ export class Machine {
     let runLeft = rem;
     for (let j = s.ri + 1; j < rt.length && Math.sign(rt[j].d) === dir; j++) runLeft += Math.abs(rt[j].d);
     let requested = dt * Math.min(speed * (dir < 0 ? 0.75 : 1), 0.3 + runLeft * 1.3);
-    if(this.trailer && s.rear){
-      const next=rt[s.ri+1],slowFor=!next||Math.abs(next.k-mv.k)>.03||Math.sign(next.d)!==dir;
-      const launch=this.spec.backing.launch/(1+.10*(this.trailer.weight||0));
-      s.driveRate=Math.min((s.driveRate||0)+dt*launch,speed*(dir<0?.75:1),slowFor?.25+rem*2:Infinity);
-      requested=dt*s.driveRate;
-    }
+    // A rig has its own reverse ratio, acceleration and axle stopping
+    // distance. Feed the speed limit to it once, without a second gear cut.
+    if(this.trailer && s.rear)requested=dt*speed;
     // Articulated rigs cap the distance after payload and grip reductions.
     const v = this.trailer ? requested : Math.min(rem,requested);
     const moved = this.moveBy(dir * v, dir * v * mv.k, s, dir < 0);
