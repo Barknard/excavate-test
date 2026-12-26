@@ -1,6 +1,6 @@
 // Keeps Excavate playable offline once it has been opened from the website.
 const PREFIX = self.location.pathname.startsWith('/excavate/') ? 'excavate-v' : 'excavate-test-';
-const CACHE = PREFIX+'216-loader-coordination';
+const CACHE = PREFIX+'216-loader-coordination-premiere';
 const FILES = [
   './sounds/f-hoist.mp3', './sounds/f-chain.mp3',
   './src/crossings.js',
@@ -18,7 +18,7 @@ const FILES = [
   './src/site.js',
   './src/subsoil.js',
   './src/supplies.js',
-  './media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/framework/obstruction.js','./src/framework/maneuver.js','./src/framework/chassis.js','./src/framework/vehicle-profiles.js','./src/framework/hitch.js','./src/rig.js','./src/machines/atlas.js','./src/workzone.js','./src/dispatch.js','./src/framework/schedule.js','./src/fieldorders.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './manifest.webmanifest', './vendor/three.min.js',
+  './media/steep-ridge.jpg','./src/livery.js','./src/machines/trencher.js','./src/machines/crawler.js','./src/trenching.js','./src/framework/obstruction.js','./src/framework/maneuver.js','./src/framework/chassis.js','./src/framework/vehicle-profiles.js','./src/framework/hitch.js','./src/rig.js','./src/machines/atlas.js','./src/workzone.js','./src/dispatch.js','./src/framework/schedule.js','./src/fieldorders.js','./src/roadjob.js','./src/fleetmind.js','./src/machines/semi.js','./src/transport.js','./src/transportpanel.js','./', './index.html', './play.html', './film/poster.jpg', './film/english.vtt', './manifest.webmanifest', './vendor/three.min.js',
   './src/framework/terrain-index.js','./src/framework/flow.wasm','./src/framework/flow.js','./src/framework/terrain.wasm', './src/framework/kernel.js',
   './src/framework/world.js', './src/framework/earth.js', './src/framework/quality.js', './src/framework/fleet.js', './src/palette.js',
   './src/strata.js',
@@ -118,18 +118,28 @@ self.addEventListener('fetch', (e) => {
   // the cached game entry when a player visits it from the level menu.
   const trailer = new URL('./trailer/', self.location.href).pathname;
   if (url.pathname.startsWith(trailer) || url.pathname === trailer.slice(0,-1)) return;
+  // Never cache the film or let a navigation to it replace a playable page.
+  if (url.pathname === new URL('./film/excavate.mp4', self.location).pathname) return;
   const entry = e.request.mode === 'navigate' || url.pathname.endsWith('/sw.js');
   if (!entry && !url.search) {
     e.respondWith(caches.open(CACHE).then(async c => (await c.match(e.request)) || fetch(e.request)));
     return;
   }
-  // Navigation checks the network and keeps a single fallback for all seeds.
-  e.respondWith(fetch(e.request,{cache:"no-cache"}).then((r) => {
-    const copy = r.clone();
-    if (r.ok && e.request.mode === 'navigate') caches.open(CACHE).then((c) => c.put('./index.html', copy));
-    return r;
-  }).catch(async () => {
+  // A map link is served by the original browser game, even offline.
+  // Keep its HTML separate from the trailer and never cache video bytes.
+  const root = new URL('./', self.location).pathname;
+  const page = url.pathname === root+'play.html' ? './play.html'
+    : url.pathname === root || url.pathname === root+'index.html' ? './index.html' : null;
+  e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    return (await cache.match(e.request,{ignoreSearch:true})) || (e.request.mode === 'navigate' ? cache.match('./index.html') : Response.error());
-  }));
+    try {
+      const response = await fetch(e.request, {cache:'no-cache'});
+      if (page && response.ok && e.request.mode === 'navigate') {
+        await cache.put(page, response.clone()).catch(() => {});
+      }
+      return response;
+    } catch {
+      return (await cache.match(page || e.request, {ignoreSearch:true})) || Response.error();
+    }
+  })());
 });
