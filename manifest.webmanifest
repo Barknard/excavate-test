@@ -2,7 +2,7 @@
   "name": "Excavate",
   "short_name": "Excavate",
   "id": "./",
-  "start_url": "./play.html",
+  "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "any",

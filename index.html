@@ -1,23 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Excavate · Test site · Steep Ridge Contracting</title>
-<meta name="description" content="Dig, load and haul your own road through the valley. Watch the Windows gameplay trailer and play the original browser edition of Excavate.">
+<meta name="description" content="Dig, load and haul your own road through the valley. Watch the extended gameplay trailer for Excavate, a construction sandbox in development for Windows.">
 <meta name="theme-color" content="#151714">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="canonical" href="https://barknard.github.io/excavate-test/">
 <meta property="og:title" content="Excavate · Test site · Steep Ridge Contracting">
-<meta property="og:description" content="Dig, load and haul your own road through the valley. Watch the Windows gameplay trailer and play the original browser edition of Excavate.">
+<meta property="og:description" content="Dig, load and haul your own road through the valley. Watch the extended gameplay trailer for Excavate, a construction sandbox in development for Windows.">
 <meta property="og:url" content="https://barknard.github.io/excavate-test/">
 <meta property="og:image" content="https://barknard.github.io/excavate-test/film/poster.jpg">
 <meta property="og:image:alt" content="An articulated loader digs into a bank of red rock below the Excavate logo.">
 <meta name='robots' content='noindex'>
-<script>
-// Existing map and saved testing links still enter this site's own game.
-const params = new URLSearchParams(location.search);
-const game = [...params.keys()].some(k => !/^(utm_.*|gclid|fbclid|ref|v|t|trailer|watch|source|share|si|mc_cid|mc_eid)$/i.test(k));
-const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches ||
-                  matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement;
-if (game || installed) location.replace('play.html' + location.search + location.hash);
-</script>
+
 <style>
 *{box-sizing:border-box}body{margin:0;color:#f3f1e9;background:#151714;font:16px/1.5 'Segoe UI',Arial,sans-serif}
 main{max-width:1570px;margin:auto;padding:2.2rem 4.1vw}
@@ -59,8 +52,8 @@ header nav{gap:.3rem}.meta nav{gap:.9rem}.meta .time{width:100%}}
 </style></head><body><main>
 <header>
   <div class="mark">EXCAVATE</div>
-  <nav aria-label="Play"><span class="head">Test site</span>
-  <a class="primary" href="play.html">Play in browser ↗</a></nav>
+  <nav aria-label="Trailer controls"><span class="head">Test site</span>
+  <a class="primary" href="#film" id="watch">▶&nbsp; Watch trailer</a></nav>
 </header>
 <h1>Extended gameplay trailer</h1>
 <div class="wrap"><figure>
@@ -88,19 +81,26 @@ header nav{gap:.3rem}.meta nav{gap:.9rem}.meta .time{width:100%}}
 <button data-start="130"><time>02:10</time>Last run before dark</button>
 </aside></div>
 <footer>
-<section><h2>Windows edition</h2>
-<p>Cut into the bank, haul gravel up the hill and grade a road. When a fire breaks out, drive the response crew to the scene.</p>
-<p>This trailer shows the Windows game in development. Some sequences are sped up.</p>
+<section><h2>From the pit to the road</h2>
+<p>Dig into the bank, load the trucks and grade a road through the valley. When a fire breaks out, bring the crew back up the same hill.</p>
 </section>
-<section><h2>Browser edition · Build 20.3.4</h2>
-<p>Try the earlier browser game. Start in the sandbox or take a fleet to the Nature Preserve.</p>
-<nav aria-label="Choose a map"><a href="play.html?skip=1">Sandbox ↗</a>
-<a href="play.html?preserve=1&amp;skip=1&amp;grow=1&amp;depot=1&amp;haulers=1">Nature Preserve ↗</a></nav>
+<section><h2>Coming to Windows</h2>
+<p>Excavate is moving to Unity. The browser edition has retired. Watch this space for the Windows playtest.</p>
+<p>Captured in game. Some sequences are sped up.</p>
 </section>
 </footer>
 </main><script>
 const film=document.getElementById('film'),notice=document.getElementById('notice'),scenes=[...document.querySelectorAll('button')];
-const fallback=()=>notice.textContent='The trailer needs a connection. You can still try the browser game.';
+const watch=document.getElementById('watch');
+watch.addEventListener('click', (event) => {
+  event.preventDefault();
+  if(film.ended)film.currentTime=0;
+  film.scrollIntoView({block:'center'});
+  film.focus({preventScroll:true});
+  film.play().catch(() => { notice.textContent='Use the play button in the video to start.'; });
+});
+film.addEventListener('playing',()=>{ notice.textContent=''; });
+const fallback=()=>notice.textContent='The trailer needs a connection. Try opening the video directly.';
 film.addEventListener('error',fallback);
 if (film.error) fallback();
 function mark(){
