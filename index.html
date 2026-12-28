@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Excavate · Test site · Steep Ridge Contracting</title>
-  <meta name="description" content="Dig, haul and build your own road through Steep Ridge. Watch the Aurora trailer and download the Excavate playtest for Windows.">
+  <meta name="description" content="Dig, haul and build your own road through Steep Ridge. Watch the gameplay trailer and download the Excavate playtest for Windows.">
   <meta name="theme-color" content="#16161b">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="canonical" href="https://barknard.github.io/excavate-test/">
   <meta property="og:title" content="Excavate · Test site · Steep Ridge Contracting">
-  <meta property="og:description" content="Watch the Aurora trailer and download the Windows playtest of Excavate, an earthmoving sandbox.">
+  <meta property="og:description" content="Watch the gameplay trailer and download the Windows playtest of Excavate, an earthmoving sandbox.">
   <meta property="og:url" content="https://barknard.github.io/excavate-test/">
   <meta property="og:image" content="https://barknard.github.io/excavate-test/film/yard-3cfcb58c.jpg">
   <meta property="og:image:alt" content="The gold Excavate logo above the equipment yard at dusk.">
@@ -51,6 +51,7 @@
     .play:hover { color: #211a0e }
     .btn:active { transform: translateY(2px) }
     .action small { font-size: .86rem; font-weight: 500; text-shadow: 0 1px 4px black }
+    .long { display: inline-block; margin-top: 1.1rem; font-weight: 650; text-shadow: 0 1px 4px black }
     .stripe { height: 7px; background: repeating-linear-gradient(-60deg,#f9b927 0 14px,#1f1e1a 14px 28px) }
     .story { padding-block: clamp(34px,4.5vw,75px); display: grid; grid-template-columns: minmax(0,1.55fr) minmax(290px,1fr);
       gap: 5%; align-items: start }
@@ -83,7 +84,6 @@
     #install p { max-width: 58ch; color: var(--dim) }
     #install strong { color: var(--paper) }
     #install a { display: inline-block; margin-top: .7rem }
-    kbd { color: white; border: 1px solid #716953; border-bottom-width: 3px; padding: .07em .4em; border-radius: 4px }
     footer { padding-block: 1.6rem }
     dialog { padding: 0; border: 1px solid #696353; border-radius: 10px; background: var(--ink);
       width: min(96vw,1500px,max(300px,calc((100dvh - 108px)*16/9))); max-width: 96vw; color: var(--paper) }
@@ -128,15 +128,15 @@
     <header class="frame">
       <div class="brand">Steep Ridge Contracting · Test site</div>
       <nav aria-label="On this page">
-        <a href="#film">Gameplay</a>
+        <a href="#film">Extended trailer</a>
         <a href="#install">Installation</a>
       </nav>
     </header>
     <h1 id="title"><img fetchpriority="high" src="film/yard-3cfcb58c.jpg" width="1920" height="1080" alt="Excavate — Earthmoving Sandbox"></h1>
     <div class="actions">
       <div class="action">
-        <a class="btn play" id="watch" aria-haspopup="dialog" href="film/aurora-e5889c30.mp4" aria-describedby="warning">Play trailer <span>0:20</span></a>
-        <small id="warning">Aurora blast · Silent · Bright flashes</small>
+        <a class="btn play" id="watch" aria-haspopup="dialog" href="film/gameplay-45s-796d6600.mp4" aria-describedby="warning">Play trailer <span>0:45</span></a>
+        <small id="warning">Gameplay · Bright flashes</small>
       </div>
       <div class="action">
         <a class="btn" id="download" href="https://github.com/Barknard/excavate/releases/download/aurora-e5889c30/Excavate-Aurora-e5889c30.zip" aria-describedby="size">
@@ -146,6 +146,7 @@
         <small id="size">64-bit playtest · ZIP · 180 MB</small>
       </div>
     </div>
+    <a class="long" id="extended" href="#film">Watch the extended gameplay trailer · 2:30</a>
   </section>
   <div class="stripe"></div>
   <section class="story frame" aria-labelledby="valley">
@@ -191,12 +192,14 @@
     <div>
       <h2 class="label">Install the Windows playtest</h2>
       <p>Download the ZIP, extract the entire folder and open <strong>Excavate.exe</strong>. Keep the game files together.</p>
-      <a href="https://github.com/Barknard/excavate/releases/download/aurora-e5889c30/Excavate-Aurora-e5889c30.zip">Download Aurora for Windows x64</a>
+      <a href="https://github.com/Barknard/excavate/releases/download/aurora-e5889c30/Excavate-Aurora-e5889c30.zip">Download for Windows x64</a>
     </div>
     <div>
-      <h2 class="label">Try the Aurora blast</h2>
-      <p>In Advanced mode, press <kbd>K</kbd>, select <kbd>6</kbd>, choose <strong>Find</strong> and press <kbd>T</kbd>. Press <kbd>T</kbd> again to cancel the countdown. This effect includes bright flashes.</p>
-      <a href="film/aurora-e5889c30.mp4" download="Excavate-Aurora.mp4">Download the Aurora trailer</a>
+      <h2 class="label">Gameplay videos</h2>
+      <p>Keep the short trailer or watch the full run from the depot to the fire line.</p>
+      <div class="links"><a href="film/gameplay-45s-796d6600.mp4" download="Excavate-Teaser.mp4">Download teaser</a>
+        <a href="film/gameplay-45s-796d6600.vtt" download="Excavate-Teaser.en.vtt">English captions</a>
+        <a href="film/excavate.mp4?v=b4c1fdfa0494">Full trailer · 2:30</a></div>
     </div>
   </section>
 </main>
@@ -206,11 +209,13 @@
 </footer>
 <dialog id="screen" aria-labelledby="clipTitle">
   <div class="bar">
-    <strong id="clipTitle">Aurora · Bright flashes</strong>
+    <strong id="clipTitle">Excavate · Gameplay trailer</strong>
     <button type="button" autofocus>Close ✕</button>
   </div>
-  <video id="clip" controls playsinline preload="none" poster="film/aurora-e5889c30.jpg" src="film/aurora-e5889c30.mp4" aria-label="A silent in-game view of the Aurora blast expanding over the valley"></video>
-  <p id="problem" hidden>Playback stopped. <a href="film/aurora-e5889c30.mp4">Open the trailer directly</a>.</p>
+  <video id="clip" controls playsinline preload="none" poster="film/yard-3cfcb58c.jpg" src="film/gameplay-45s-796d6600.mp4" aria-label="45-second Excavate gameplay trailer with narration">
+    <track kind="captions" srclang="en" label="English" src="film/gameplay-45s-796d6600.vtt">
+  </video>
+  <p id="problem" hidden>Playback stopped. <a href="film/gameplay-45s-796d6600.mp4">Open the trailer directly</a>.</p>
 </dialog>
 <script>
   const film = document.querySelector('#film');
@@ -235,6 +240,11 @@
   clip.addEventListener('playing', () => problem.hidden = true);
 
   const fallback = () => notice.textContent = 'Playback stopped. Try the trailer download below.';
+  document.querySelector('#extended').addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (film.ended) film.currentTime = 0;
+    film.play().catch(fallback);
+  });
   film.addEventListener('error', fallback);
   if (film.error) fallback();
   film.addEventListener('playing', () => notice.textContent = '');
