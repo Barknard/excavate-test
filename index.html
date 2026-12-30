@@ -120,7 +120,10 @@
       figcaption.bar { gap: .2rem }
       dialog .bar { font-size: .9rem }
     }
-  </style>
+      #contact { color:var(--gold); scroll-margin-top:22vh }
+    #contact:hover { color:var(--paper) }
+    .copy .contact-caption { font-size:.95rem; margin-top:.4rem }
+</style>
 </head>
 <body>
 <main>
@@ -154,6 +157,8 @@
       <p class="kicker">Steep Ridge</p>
       <h2 id="valley">No road in.<br> <em>Build one.</em></h2>
       <p>Cut into the hillside, swing a bucket of gravel over the truck and haul it up the grade. Once the roller’s done, see how your road holds up in the snow.</p>
+      <a id="contact" aria-haspopup="dialog" href="film/contact-d72853308c.mp4">Follow a scoop of gravel ↗</a>
+      <p class="contact-caption">20 seconds · Silent. A newer test build tracks the first 494 litres from the teeth to the truck, then jumps to the fifth cut.</p>
       <a href="#install">Get started with the playtest ↓</a>
     </div>
     <figure>
@@ -207,6 +212,14 @@
   <span>Excavate · Steep Ridge Contracting · Test site</span>
   <a href="https://github.com/Barknard/excavate/releases/tag/aurora-e5889c30">Build notes &amp; checksum</a>
 </footer>
+<dialog id="study" aria-labelledby="study-title">
+  <div class="bar">
+    <strong id="study-title">Excavate · Packed gravel</strong>
+    <button type="button" autofocus>Close ✕</button>
+  </div>
+  <video controls muted playsinline preload="none" src="film/contact-d72853308c.mp4" aria-label="Silent gameplay showing the 313 digging, lifting and pouring gravel into a truck. Counters show the bucket, material in flight, truck and depth."></video>
+  <p hidden>Playback stopped. <a href="film/contact-d72853308c.mp4">Open the clip directly</a>.</p>
+</dialog>
 <dialog id="screen" aria-labelledby="clipTitle">
   <div class="bar">
     <strong id="clipTitle">Excavate · Gameplay trailer</strong>
@@ -260,6 +273,23 @@
     if (bounds.top < 0 || bounds.bottom > innerHeight) film.scrollIntoView({block:'center'});
   });
   for (const event of ['seeked','timeupdate','loadedmetadata']) film.addEventListener(event, mark);
+  const contact = document.querySelector('#contact');
+  const study = document.querySelector('#study');
+  const gravel = study.querySelector('video');
+  const studyFallback = study.querySelector('p');
+  contact.addEventListener('click', event => {
+    if (!study.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    for (const video of document.querySelectorAll('video')) if (video !== gravel) video.pause();
+    study.showModal();
+    if (gravel.ended) gravel.currentTime = 0;
+    gravel.play().catch(() => { if (study.open) studyFallback.hidden = false; });
+  });
+  study.querySelector('button').addEventListener('click', () => study.close());
+  study.addEventListener('close', () => gravel.pause());
+  gravel.addEventListener('playing', () => { studyFallback.hidden = true; });
+  gravel.addEventListener('error', () => { studyFallback.hidden = false; });
+
 </script>
 </body>
 </html>
